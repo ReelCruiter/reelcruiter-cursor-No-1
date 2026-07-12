@@ -34,6 +34,7 @@ import { useFollow } from "@/lib/follows";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { fetchProfileRow, PUBLIC_PROFILE_SELECT } from "@/lib/profileFields";
 import { fetchUserPosts, brandPostForEmployer, employerProfileByline } from "@/lib/posts";
 import { isActiveJobListing } from "@/lib/applications";
 import { fetchUserExperiences } from "@/lib/experiences";
@@ -147,11 +148,8 @@ const UserProfile = () => {
     let cancelled = false;
     (async () => {
       setLoadingProfile(true);
-      const profileFields =
-        "full_name, avatar_url, bio, location, company_location, role, active_mode, company_name, company_description, company_logo_url, company_linkedin, company_twitter, company_instagram, company_facebook, company_tiktok, company_youtube, company_whatsapp, intro_video_url, resume_url, last_active_at";
-
       const [{ data: prof, error: profErr }, posts, exps, skillsRes] = await Promise.all([
-        supabase.from("profiles").select(profileFields).eq("user_id", userId).maybeSingle(),
+        fetchProfileRow(userId, PUBLIC_PROFILE_SELECT),
         fetchUserPosts(userId),
         fetchUserExperiences(userId),
         supabase.from("user_skills").select("id, name").eq("user_id", userId).order("created_at", { ascending: true }),

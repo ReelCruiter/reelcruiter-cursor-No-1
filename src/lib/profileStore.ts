@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { fetchProfileRow, isMissingCompanyLocationColumn, OWN_PROFILE_SELECT } from "@/lib/profileFields";
 import { emptyExperiences as mockExperiences, emptyPosts as mockPosts } from "./models";
 import type { Experience, VideoPost } from "./models";
 import { supabase } from "@/integrations/supabase/client";
@@ -230,11 +231,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
       set({ loading: false, userId: null });
       return;
     }
-    const { data, error } = await supabase
-      .from("profiles")
-      .select("full_name, bio, location, company_location, avatar_url, company_name, company_description, company_website, company_industry, company_size, company_logo_url, company_linkedin, company_twitter, company_instagram, company_facebook, company_tiktok, company_youtube, company_whatsapp, intro_video_url, resume_url")
-      .eq("user_id", userId)
-      .maybeSingle();
+    const { data, error } = await fetchProfileRow(userId, OWN_PROFILE_SELECT);
     if (error) {
       console.error("loadProfileFromDb error", error);
       set({ loading: false, userId });
@@ -379,9 +376,15 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
       intro_video_url: introUrl || null,
       resume_url: resumeUrl || null,
     };
-    const { error } = await supabase
+    let { error } = await supabase
       .from("profiles")
       .upsert(payload, { onConflict: "user_id" });
+
+    if (error && isMissingCompanyLocationColumn(error)) {
+      const { company_location: _omit, ...legacyPayload } = payload;
+      ({ error } = await supabase.from("profiles").upsert(legacyPayload, { onConflict: "user_id" }));
+    }
+
     if (error) {
       console.error("saveProfileToDb error", error);
       return { error: error.message };
