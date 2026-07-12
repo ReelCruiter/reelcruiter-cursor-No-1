@@ -195,6 +195,10 @@ const Feed = () => {
 
   const availableCities = useCitiesForCountry(selectedCountry);
 
+  const searchPlaceholder = isHiring
+    ? "Search job seeker profiles by name or location…"
+    : "Search jobs, companies, location…";
+
   return (
     <Layout>
       <div className="container py-8">
@@ -203,32 +207,31 @@ const Feed = () => {
         {/* Search bar (primary action) with inline filter button (mobile) */}
         <div className="relative mb-3">
           {isHiring ? (
-            <UserSearch className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <UserSearch className="absolute left-2.5 sm:left-4 top-1/2 -translate-y-1/2 w-3.5 h-3.5 sm:w-4 sm:h-4 text-muted-foreground pointer-events-none" />
           ) : (
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <Search className="absolute left-2.5 sm:left-4 top-1/2 -translate-y-1/2 w-3.5 h-3.5 sm:w-4 sm:h-4 text-muted-foreground pointer-events-none" />
           )}
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder={
-              isHiring
-                ? "Search job seeker profiles by name or location…"
-                : "Search jobs, companies, location…"
-            }
-            className="w-full rounded-2xl border-2 border-border bg-muted/80 pl-11 pr-12 py-3 text-sm text-foreground shadow-sm placeholder:text-muted-foreground focus:outline-none focus:border-primary/40 focus:ring-2 focus:ring-primary/20 dark:bg-muted dark:border-border"
+            placeholder={searchPlaceholder}
+            aria-label={searchPlaceholder.replace(/…$/, "")}
+            className={`w-full rounded-2xl border-2 border-border bg-muted/80 pl-8 sm:pl-11 py-2 sm:py-3 text-[11px] sm:text-sm leading-snug text-foreground shadow-sm placeholder:text-muted-foreground focus:outline-none focus:border-primary/40 focus:ring-2 focus:ring-primary/20 dark:bg-muted dark:border-border ${
+              !isHiring && !search ? "pr-11 sm:pr-12" : "pr-9 sm:pr-12"
+            }`}
           />
           {search ? (
             <button
               onClick={() => setSearch("")}
-              className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              className="absolute right-2.5 sm:right-4 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
               aria-label="Clear search"
             >
-              <X className="w-4 h-4" />
+              <X className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
           ) : !isHiring ? (
             <button
               onClick={() => setShowFilters(!showFilters)}
-              className={`sm:hidden absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full flex items-center justify-center transition-all active:scale-95 ${
+              className={`sm:hidden absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center transition-all active:scale-95 ${
                 showFilters || hasActiveFilters
                   ? "bg-primary text-primary-foreground"
                   : "bg-muted text-foreground hover:bg-muted/70"
