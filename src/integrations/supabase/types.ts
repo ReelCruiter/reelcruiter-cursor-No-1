@@ -467,6 +467,7 @@ export type Database = {
           company_industry: string | null
           company_instagram: string | null
           company_linkedin: string | null
+          company_location: string | null
           company_logo_url: string | null
           company_name: string | null
           company_size: string | null

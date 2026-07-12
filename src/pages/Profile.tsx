@@ -11,7 +11,7 @@ import UserAvatar from "@/components/UserAvatar";
 import SecureVideo from "@/components/SecureVideo";
 import FollowListDialog from "@/components/FollowListDialog";
 import { Button } from "@/components/ui/button";
-import { useProfileStore } from "@/lib/profileStore";
+import { useProfileStore, profileLocationForMode } from "@/lib/profileStore";
 import { useFollow } from "@/lib/follows";
 import { useSavedJobs } from "@/lib/savedJobs";
 import { fetchReceivedApplicationsCount, isActiveJobListing } from "@/lib/applications";
@@ -155,6 +155,8 @@ const Profile = () => {
   const employerByline = isHiring
     ? employerProfileByline(profile.name, !!profile.companyName?.trim())
     : null;
+  const displayLocation = profileLocationForMode(profile, isHiring ? "hiring" : "job_seeker");
+  const locationLabel = [displayLocation.city, displayLocation.country].filter(Boolean).join(", ");
 
   const brandEmployerPost = (post: (typeof userPosts)[number]) =>
     brandPostForEmployer(post, {
@@ -203,7 +205,7 @@ const Profile = () => {
                 <div className="mt-2 flex items-start gap-1 text-xs text-muted-foreground">
                   <MapPin className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
                   <span className="break-words">
-                    {[profile.city, profile.country].filter(Boolean).join(", ") || "Add your location"}
+                    {locationLabel || (isHiring ? "Add company location" : "Add your location")}
                   </span>
                 </div>
               </div>

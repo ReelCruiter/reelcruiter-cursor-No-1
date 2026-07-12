@@ -52,6 +52,7 @@ type PublicProfile = {
   avatar_url: string | null;
   bio: string | null;
   location: string | null;
+  company_location: string | null;
   role: string | null;
   active_mode?: string | null;
   company_name?: string | null;
@@ -147,7 +148,7 @@ const UserProfile = () => {
     (async () => {
       setLoadingProfile(true);
       const profileFields =
-        "full_name, avatar_url, bio, location, role, active_mode, company_name, company_description, company_logo_url, company_linkedin, company_twitter, company_instagram, company_facebook, company_tiktok, company_youtube, company_whatsapp, intro_video_url, resume_url, last_active_at";
+        "full_name, avatar_url, bio, location, company_location, role, active_mode, company_name, company_description, company_logo_url, company_linkedin, company_twitter, company_instagram, company_facebook, company_tiktok, company_youtube, company_whatsapp, intro_video_url, resume_url, last_active_at";
 
       const [{ data: prof, error: profErr }, posts, exps, skillsRes] = await Promise.all([
         supabase.from("profiles").select(profileFields).eq("user_id", userId).maybeSingle(),
@@ -190,7 +191,8 @@ const UserProfile = () => {
   const introVideoUrl = profile?.intro_video_url || "";
   const resumeUrl = profile?.resume_url || "";
 
-  const [city, country] = (profile?.location || "").split(",").map((s) => s.trim());
+  const locationSource = isHiring ? profile?.company_location : profile?.location;
+  const [city, country] = (locationSource || "").split(",").map((s) => s.trim());
   const displayCity = city || fallback?.location.city || "";
   const displayCountry = country || fallback?.location.country || "";
 

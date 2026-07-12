@@ -71,9 +71,13 @@ export default function Onboarding() {
     try {
       const userId = await awaitCurrentUserId();
       if (userId && (bio.trim() || location.trim())) {
+        const locationField = role === "employer" ? "company_location" : "location";
         const { error } = await supabase
           .from("profiles")
-          .update({ bio: bio.trim() || null, location: location.trim() || null })
+          .update({
+            bio: bio.trim() || null,
+            [locationField]: location.trim() || null,
+          })
           .eq("user_id", userId);
         if (error) throw error;
       }

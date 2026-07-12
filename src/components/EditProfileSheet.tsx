@@ -17,7 +17,7 @@ import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useProfileStore } from "@/lib/profileStore";
+import { useProfileStore, profileLocationForMode } from "@/lib/profileStore";
 import { countries } from "@/lib/locations";
 import { useCitiesForCountry } from "@/lib/useCitiesForCountry";
 import SearchableCombobox from "@/components/SearchableCombobox";
@@ -48,13 +48,28 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
   const saveProfileToDb = useProfileStore((s) => s.saveProfileToDb);
   const { mode } = useUserMode();
   const isHiring = mode === "hiring";
+  const locationFields = profileLocationForMode(profile, isHiring ? "hiring" : "job_seeker");
+  const availableCities = useCitiesForCountry(locationFields.country);
+
+  const updateLocation = (patch: { city?: string; country?: string }) => {
+    if (isHiring) {
+      updateProfile({
+        companyCountry: patch.country ?? profile.companyCountry,
+        companyCity: patch.city ?? profile.companyCity,
+      });
+    } else {
+      updateProfile({
+        country: patch.country ?? profile.country,
+        city: patch.city ?? profile.city,
+      });
+    }
+  };
   const navigate = useNavigate();
   const [saving, setSaving] = useState(false);
   const [socialsOpen, setSocialsOpen] = useState(false);
   const [introRecorderOpen, setIntroRecorderOpen] = useState(false);
   const introRecordRef = useRef<HTMLInputElement>(null);
   const introGalleryRef = useRef<HTMLInputElement>(null);
-  const availableCities = useCitiesForCountry(profile.country);
 
   const isMobile =
     typeof window !== "undefined" &&
@@ -308,13 +323,18 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
             </section>
           )}
 
-          {/* Location */}
+          {/* Location — separate for job seeker vs company (hiring) */}
           <section className="space-y-2">
-            <Label>Location</Label>
+            <Label>{isHiring ? "Company location" : "Your location"}</Label>
+            {isHiring && (
+              <p className="text-xs text-muted-foreground -mt-1">
+                Where your company is based. This is separate from your personal job seeker location.
+              </p>
+            )}
             <div className="grid grid-cols-2 gap-3">
               <SearchableCombobox
-                value={profile.country}
-                onChange={(v) => updateProfile({ country: v, city: "" })}
+                value={locationFields.country}
+                onChange={(v) => updateLocation({ country: v, city: "" })}
                 options={countries}
                 placeholder="Country"
                 searchPlaceholder="Search countries…"
@@ -322,28 +342,28 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
               />
               {availableCities.length > 0 ? (
                 <SearchableCombobox
-                  value={profile.city}
-                  onChange={(v) => updateProfile({ city: v })}
+                  value={locationFields.city}
+                  onChange={(v) => updateLocation({ city: v })}
                   options={availableCities}
-                  placeholder={profile.country ? "City" : "Pick country first"}
+                  placeholder={locationFields.country ? "City" : "Pick country first"}
                   searchPlaceholder="Search cities…"
                   emptyText="Not listed? Type below"
-                  disabled={!profile.country}
+                  disabled={!locationFields.country}
                 />
               ) : (
                 <Input
-                  placeholder={profile.country ? "Enter your city" : "Pick country first"}
-                  value={profile.city}
-                  onChange={(e) => updateProfile({ city: e.target.value })}
-                  disabled={!profile.country}
+                  placeholder={locationFields.country ? "Enter your city" : "Pick country first"}
+                  value={locationFields.city}
+                  onChange={(e) => updateLocation({ city: e.target.value })}
+                  disabled={!locationFields.country}
                 />
               )}
             </div>
-            {profile.country && availableCities.length > 0 && (
+            {locationFields.country && availableCities.length > 0 && (
               <Input
                 placeholder="Can't find your city? Type it here"
-                value={!availableCities.includes(profile.city) ? profile.city : ""}
-                onChange={(e) => updateProfile({ city: e.target.value })}
+                value={!availableCities.includes(locationFields.city) ? locationFields.city : ""}
+                onChange={(e) => updateLocation({ city: e.target.value })}
               />
             )}
           </section>

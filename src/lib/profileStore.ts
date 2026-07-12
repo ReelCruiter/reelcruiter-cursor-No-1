@@ -42,6 +42,8 @@ export interface ProfileData {
   bio: string;
   city: string;
   country: string;
+  companyCity: string;
+  companyCountry: string;
   avatarUrl: string;
   introVideoUrl: string;
   companyName: string;
@@ -123,6 +125,17 @@ const parseLocation = (loc: string | null | undefined): { city: string; country:
 const formatLocation = (city: string, country: string): string =>
   [city, country].filter(Boolean).join(", ");
 
+/** Location fields for the active profile mode. */
+export function profileLocationForMode(
+  profile: Pick<ProfileData, "city" | "country" | "companyCity" | "companyCountry">,
+  mode: "hiring" | "job_seeker"
+): { city: string; country: string } {
+  if (mode === "hiring") {
+    return { city: profile.companyCity, country: profile.companyCountry };
+  }
+  return { city: profile.city, country: profile.country };
+}
+
 const INTRO_VIDEO_BUCKET = "post-videos";
 const RESUME_BUCKET = "resumes";
 
@@ -182,6 +195,8 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
     bio: "",
     city: "",
     country: "",
+    companyCity: "",
+    companyCountry: "",
     avatarUrl: "",
     introVideoUrl: "",
     companyName: "",
@@ -217,7 +232,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
     }
     const { data, error } = await supabase
       .from("profiles")
-      .select("full_name, bio, location, avatar_url, company_name, company_description, company_website, company_industry, company_size, company_logo_url, company_linkedin, company_twitter, company_instagram, company_facebook, company_tiktok, company_youtube, company_whatsapp, intro_video_url, resume_url")
+      .select("full_name, bio, location, company_location, avatar_url, company_name, company_description, company_website, company_industry, company_size, company_logo_url, company_linkedin, company_twitter, company_instagram, company_facebook, company_tiktok, company_youtube, company_whatsapp, intro_video_url, resume_url")
       .eq("user_id", userId)
       .maybeSingle();
     if (error) {
@@ -226,6 +241,9 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
       return;
     }
     const { city, country } = parseLocation(data?.location);
+    const { city: companyCity, country: companyCountry } = parseLocation(
+      (data as { company_location?: string | null })?.company_location
+    );
 
     // Restore pending draft saved before sign-in (if any)
     let pending: Partial<ProfileData> | null = null;
@@ -277,6 +295,8 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
         bio: data?.bio || "",
         city,
         country,
+        companyCity,
+        companyCountry,
         avatarUrl: data?.avatar_url || s.profile.avatarUrl,
         companyName: (data as any)?.company_name || "",
         companyDescription: (data as any)?.company_description || "",
@@ -341,6 +361,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
       full_name: profile.name,
       bio: profile.bio,
       location: formatLocation(profile.city, profile.country),
+      company_location: formatLocation(profile.companyCity, profile.companyCountry) || null,
       avatar_url: profile.avatarUrl,
       company_name: profile.companyName || null,
       company_description: profile.companyDescription || null,

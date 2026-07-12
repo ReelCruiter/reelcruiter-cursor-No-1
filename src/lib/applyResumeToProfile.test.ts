@@ -7,6 +7,8 @@ const baseProfile = (): ProfileData => ({
   bio: "",
   city: "London",
   country: "United Kingdom",
+  companyCity: "",
+  companyCountry: "",
   avatarUrl: "",
   companyName: "",
   companyDescription: "",
