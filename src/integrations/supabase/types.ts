@@ -462,6 +462,7 @@ export type Database = {
           active_mode: string
           avatar_url: string | null
           bio: string | null
+          bio_user_edited: boolean
           company_description: string | null
           company_facebook: string | null
           company_industry: string | null
@@ -493,11 +494,13 @@ export type Database = {
           active_mode?: string
           avatar_url?: string | null
           bio?: string | null
+          bio_user_edited?: boolean
           company_description?: string | null
           company_facebook?: string | null
           company_industry?: string | null
           company_instagram?: string | null
           company_linkedin?: string | null
+          company_location?: string | null
           company_logo_url?: string | null
           company_name?: string | null
           company_size?: string | null
@@ -523,11 +526,13 @@ export type Database = {
           active_mode?: string
           avatar_url?: string | null
           bio?: string | null
+          bio_user_edited?: boolean
           company_description?: string | null
           company_facebook?: string | null
           company_industry?: string | null
           company_instagram?: string | null
           company_linkedin?: string | null
+          company_location?: string | null
           company_logo_url?: string | null
           company_name?: string | null
           company_size?: string | null

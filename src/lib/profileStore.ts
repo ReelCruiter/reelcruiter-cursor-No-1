@@ -1,5 +1,10 @@
 import { create } from "zustand";
-import { fetchProfileRow, isMissingCompanyLocationColumn, OWN_PROFILE_SELECT } from "@/lib/profileFields";
+import {
+  fetchProfileRow,
+  isMissingBioUserEditedColumn,
+  isMissingCompanyLocationColumn,
+  OWN_PROFILE_SELECT,
+} from "@/lib/profileFields";
 import { emptyExperiences as mockExperiences, emptyPosts as mockPosts } from "./models";
 import type { Experience, VideoPost } from "./models";
 import { supabase } from "@/integrations/supabase/client";
@@ -41,6 +46,9 @@ export interface Certificate {
 export interface ProfileData {
   name: string;
   bio: string;
+  /** Step 1.1: true when the bio was written/edited by the user by hand.
+   * CV uploads must ask before replacing such a bio. */
+  bioUserEdited: boolean;
   city: string;
   country: string;
   companyCity: string;
@@ -111,6 +119,12 @@ interface ProfileStore {
   updateExperience: (id: string, patch: Partial<Experience>) => Promise<{ error: string | null }>;
   removeExperience: (id: string) => Promise<{ error: string | null }>;
   applyResumeFromFile: (file: File) => Promise<ApplyResumeResult>;
+  /** Step 1.1: CV text extracted at upload time and retained via
+   * resumeTextCache, instead of re-extracting from the stored PDF, whose
+   * phone-blurred copy is image-only and has no text layer. */
+  resumeText: string;
+  setResumeText: (text: string) => void;
+  // Step 1.1 bio review (Accept / Edit / Discard after a CV upload)
   // posts
   removePost: (id: string) => Promise<void>;
 }
@@ -194,6 +208,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
   profile: {
     name: "",
     bio: "",
+    bioUserEdited: false,
     city: "",
     country: "",
     companyCity: "",
@@ -223,6 +238,8 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
   posts: [],
   userId: null,
   loading: false,
+  resumeText: "",
+  setResumeText: (text) => set({ resumeText: text }),
 
   loadProfileFromDb: async () => {
     set({ loading: true });
@@ -279,9 +296,12 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
       delete pendingSafe.resumeUrl;
     }
 
+    const { loadCachedResumeText } = await import("./resumeTextCache");
+
     set((s) => ({
       userId,
       loading: false,
+      resumeText: s.resumeText || loadCachedResumeText(userId),
       profile: {
         ...s.profile,
         name:
@@ -290,6 +310,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
           getCurrentUser()?.email?.split("@")[0] ||
           "",
         bio: data?.bio || "",
+        bioUserEdited: Boolean((data as any)?.bio_user_edited),
         city,
         country,
         companyCity,
@@ -357,6 +378,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
       user_id: userId,
       full_name: profile.name,
       bio: profile.bio,
+      bio_user_edited: profile.bioUserEdited,
       location: formatLocation(profile.city, profile.country),
       company_location: formatLocation(profile.companyCity, profile.companyCountry) || null,
       avatar_url: profile.avatarUrl,
@@ -380,8 +402,10 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
       .from("profiles")
       .upsert(payload, { onConflict: "user_id" });
 
-    if (error && isMissingCompanyLocationColumn(error)) {
-      const { company_location: _omit, ...legacyPayload } = payload;
+    if (error && (isMissingCompanyLocationColumn(error) || isMissingBioUserEditedColumn(error))) {
+      // Retry without not-yet-migrated columns so saving keeps working
+      // before the migrations are applied.
+      const { company_location: _omitLocation, bio_user_edited: _omitBioFlag, ...legacyPayload } = payload;
       ({ error } = await supabase.from("profiles").upsert(legacyPayload, { onConflict: "user_id" }));
     }
 
@@ -447,7 +471,21 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
   },
 
   updateProfile: (patch) =>
-    set((s) => ({ profile: { ...s.profile, ...patch } })),
+    set((s) => {
+      // Step 1.1: a manual bio change marks the bio as user-edited, unless
+      // the caller sets the flag explicitly (CV apply / review actions do).
+      const bioEditedByHand =
+        patch.bio !== undefined &&
+        patch.bioUserEdited === undefined &&
+        patch.bio !== s.profile.bio;
+      return {
+        profile: {
+          ...s.profile,
+          ...patch,
+          ...(bioEditedByHand ? { bioUserEdited: true } : {}),
+        },
+      };
+    }),
 
   addSkill: (name) =>
     set((s) => ({
@@ -543,10 +581,31 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
     await preloadCitiesData();
     const text = await extractTextFromPdf(file);
     if (!text || text.length < 40) {
-      throw new Error("Could not read enough text from this PDF");
+      // Step 1.1 404 fix: an image-only PDF yields no browser-side text.
+      // Do not fail the upload — save the file + profile first, then let
+      // uploadResumeFile analyse the stored CV server-side (the edge
+      // function downloads it from the "resumes" bucket). Analysing
+      // before the save is what produced "No CV found" 404s.
+      set({ resumeText: "" });
+      return {
+        bio: false,
+        name: false,
+        location: false,
+        skills: 0,
+        experiences: 0,
+        needsStoredCvAnalysis: true,
+      };
     }
 
     const parsed = parseResumeText(text);
+
+    // Step 1.1: remember the extracted text for any later stored-CV
+    // analysis. The stored PDF may be the phone-blurred,
+    // image-only copy, which has no text layer to re-extract from.
+    set({ resumeText: text });
+    const { cacheResumeText } = await import("./resumeTextCache");
+    cacheResumeText(get().userId, text);
+
     const aiProfile = await analyzeResumeWithAi(text, parsed);
     const { profile } = get();
     const result: ApplyResumeResult = {
@@ -561,9 +620,16 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
 
     const patch = buildProfilePatchFromResume(profile, parsed, {
       aiBio: aiProfile.bio || undefined,
-      replaceBioOnUpload: Boolean(aiProfile.bio?.trim()),
     });
     if (patch.bio) result.bio = true;
+    result.bioSource = patch.bio
+      ? aiProfile.source === "ai"
+        ? "ai"
+        : "cv_summary"
+      : "none";
+    // Update 10: on re-upload an existing bio stays untouched and
+    // no review dialog interrupts — buildProfilePatchFromResume
+    // simply does not patch the bio when one is present.
     if (patch.name) result.name = true;
     if (patch.city || patch.country) result.location = true;
 

@@ -17,14 +17,20 @@ Rules:
 
 Output ONLY valid JSON with:
 
-1. "bio": A brand-new professional About summary of 50–100 words (4–6 sentences). Write in FIRST PERSON using "I", "my", and "me" — as if the candidate wrote their own profile. Never write in third person (no "he/she/they", no "[Name] is…"). Recruiter-friendly English. Highlight experience level, industries, strengths, and value to employers. Must be original prose.
+1. "bio": A brand-new About summary of 2–3 complete sentences, 40–70 words and never more than 100 words (the About field holds at most 100 words, so write a shorter fresh version that fits). Complete sentences only — never end mid-sentence. Write in FIRST PERSON using "I", "my", and "me" — as if the candidate wrote their own profile. Never write in third person (no "he/she/they", no "[Name] is…"). Warm, plain, recruiter-friendly English. Base it only on facts in the CV: the candidate's role, experience, and strengths. Never invent facts, employers, years, or qualifications that are not in the CV. IMPORTANT: if the CV contains its own summary/objective section, treat it only as a source of facts — do NOT copy or closely rephrase its wording. Employers will read the CV itself, so this bio must say it freshly in different words. Must be original prose.
 
 2. "skills": Six to eight INFERRED professional competencies (Title Case). Derive these from the WHOLE CV — including duties and roles even when not listed under a Skills heading. Examples: Customer Service, Team Leadership, Operations Management, Communication, Problem Solving. Never use years, dates, numbers, company names, cities, job titles, months, or CV section labels.
 
 Bad skills (never output): "2022", "Work History", "Restaurant Manager at Bistro"
 Good skills: "Customer Service", "Team Leadership", "Operations Management"
 
-{"bio":"...","skills":["Customer Service","Team Leadership"]}`;
+3. "current_role": The candidate's current or most recent job title as a short title only (for example "Barista" or "Retail Sales Associate"), taken from the CV. Use "" if the CV does not make it clear. Never invent a title, and never include an employer name, dates, or contact details.
+
+4. "experiences": The candidate's work history as an array (newest first, at most 8 entries), taken only from the CV's work-history section. Each entry: "title" (job title), "company" (employer name), "start_date" ("YYYY-MM", or "YYYY" when only the year is known), "end_date" ("YYYY-MM" or "YYYY", or null when still in the role), "is_current" (true when still in the role), "category" (exactly one of: Hospitality, Construction, IT / Technology, Software Engineering, Data & Analytics, Design & Creative, Product Management, Marketing, Sales, Customer Service, Healthcare, Logistics & Supply Chain, Finance & Accounting, Education & Training, Engineering, Manufacturing, Retail, Administration & Office, Human Resources, Legal, Real Estate, Media & Communications, Transportation & Driving, Agriculture, Security, Cleaning & Facilities, Beauty & Wellness, Sports & Fitness, Arts & Entertainment, Government & Public Sector, Non-profit & NGO, Other; use "" when none fits). Never invent roles, employers, or dates. Skip any role whose start date is not in the CV. Use [] when the CV has no clear work history.
+
+5. "experience_level": Exactly one of "Entry level", "Mid level", "Senior", "Executive", judged from the CV's years and seniority of experience. Use "" when the CV does not make it clear. Never invent seniority the CV does not support.
+
+{"bio":"...","skills":["Customer Service","Team Leadership"],"current_role":"Barista","experience_level":"Mid level","experiences":[{"title":"Barista","company":"Cafe Central","start_date":"2023-04","end_date":null,"is_current":true,"category":"Hospitality"}]}`;
 
 const MONTH_NAMES =
   /^(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)$/i;
@@ -86,19 +92,20 @@ function bioLooksCopiedFromCv(bio: string, cvText: string): boolean {
   const cvNorm = normalizeForCompare(cvText);
   if (!bioNorm || !cvNorm) return false;
 
+  // A verbatim run of 7+ words (40+ chars) is real copying. Shorter overlaps
+  // ("customer service in a busy cafe") are normal shared vocabulary between
+  // a fresh bio and the CV it summarises, and must not reject a good bio.
   const bioWords = bioNorm.split(/\s+/).filter(Boolean);
-  for (let size = 8; size >= 5; size--) {
-    for (let i = 0; i <= bioWords.length - size; i++) {
-      const phrase = bioWords.slice(i, i + size).join(" ");
-      if (phrase.length >= 28 && cvNorm.includes(phrase)) return true;
-    }
+  for (let i = 0; i <= bioWords.length - 7; i++) {
+    const phrase = bioWords.slice(i, i + 7).join(" ");
+    if (phrase.length >= 40 && cvNorm.includes(phrase)) return true;
   }
 
   return false;
 }
 
 function bioUsesFirstPerson(bio: string): boolean {
-  return /\b(I'm|I am|I have|I bring|I've|My |me,|me\.|me to)\b/i.test(bio.trim());
+  return /\b(I|I'm|I've|my|me)\b/.test(bio.trim());
 }
 
 function bioUsesThirdPerson(bio: string): boolean {
@@ -108,23 +115,173 @@ function bioUsesThirdPerson(bio: string): boolean {
   return false;
 }
 
-function sanitizeBio(raw: unknown, cvText: string): string {
-  if (typeof raw !== "string") return "";
+type BioCheck = { bio: string; reason: string };
+
+function checkBio(raw: unknown, cvText: string): BioCheck {
+  if (typeof raw !== "string" || !raw.trim()) return { bio: "", reason: "the bio was empty" };
   const bio = raw.trim().replace(/\s+/g, " ").slice(0, 1200);
-  if (isGarbledBio(bio)) return "";
-  if (!bioUsesFirstPerson(bio) || bioUsesThirdPerson(bio)) return "";
+  if (isGarbledBio(bio)) return { bio: "", reason: "the bio looked garbled or contained contact details" };
+  if (!bioUsesFirstPerson(bio) || bioUsesThirdPerson(bio)) {
+    return { bio: "", reason: "the bio was not written in first person (I/my/me)" };
+  }
   const words = bio.split(/\s+/).filter(Boolean);
-  if (words.length < 28 || words.length > 130) return "";
-  if (bioLooksCopiedFromCv(bio, cvText)) return "";
-  return bio;
+  if (words.length < 20 || words.length > 100) {
+    return { bio: "", reason: `the bio had ${words.length} words; write 2-3 complete sentences of 40-70 words, never more than 100` };
+  }
+  if (!/[.!?]["')\]]*$/.test(bio)) {
+    return { bio: "", reason: "the bio did not end with a complete sentence; finish the last sentence with a full stop" };
+  }
+  if (bioLooksCopiedFromCv(bio, cvText)) {
+    return { bio: "", reason: "the bio reused wording from the CV; rewrite it in completely fresh words" };
+  }
+  return { bio, reason: "" };
+}
+
+/** Models sometimes wrap JSON in code fences or add stray text; extract the object. */
+function extractJsonObject(content: string): unknown | null {
+  const cleaned = content.replace(/```(?:json)?/gi, "").trim();
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const start = cleaned.indexOf("{");
+    const end = cleaned.lastIndexOf("}");
+    if (start === -1 || end <= start) return null;
+    try {
+      return JSON.parse(cleaned.slice(start, end + 1));
+    } catch {
+      return null;
+    }
+  }
 }
 
 type AiConfig = {
   apiKey: string;
   baseUrl: string;
-  model: string;
+  models: string[];
   providerLabel: string;
 };
+
+/**
+ * Step 1.1 Groq model fix: Groq rejected "llama-3.3-70b-versatile" with
+ * HTTP 404 model_not_found, and the old fallback only triggered on
+ * HTTP 400, so every AI call failed. Models are now tried as a chain —
+ * "llama-3.1-8b-instant" first (widely available on Groq), then
+ * "llama-3.3-70b-versatile". A model-unavailable response moves to the
+ * next model; transient failures retry the same model once; quota/auth
+ * failures stop immediately. An env override (GROQ_MODEL /
+ * OPENAI_MODEL / AI_MODEL) goes first in the chain. Mirrors
+ * buildModelChain / isModelUnavailableError / runModelChain in
+ * src/lib/analyzeResumeContract.ts — keep in sync.
+ */
+const GROQ_MODEL_CHAIN = ["llama-3.1-8b-instant", "llama-3.3-70b-versatile"];
+const OPENAI_MODEL_CHAIN = ["gpt-4o-mini"];
+
+function buildModelChain(providerLabel: string, envModel?: string | null): string[] {
+  const defaults = providerLabel === "Groq" ? GROQ_MODEL_CHAIN : OPENAI_MODEL_CHAIN;
+  const override = typeof envModel === "string" ? envModel.trim() : "";
+  const chain = override ? [override, ...defaults] : [...defaults];
+  return [...new Set(chain)];
+}
+
+function isModelUnavailableError(status: number, bodyText: string): boolean {
+  if (status !== 404 && status !== 400) return false;
+  const lower = bodyText.toLowerCase();
+  if (!lower.includes("model")) return false;
+  return (
+    lower.includes("model_not_found") ||
+    lower.includes("does not exist") ||
+    lower.includes("not found") ||
+    lower.includes("decommission") ||
+    lower.includes("invalid") ||
+    lower.includes("no access") ||
+    lower.includes("not available")
+  );
+}
+
+type ModelAttemptOutcome<T> =
+  | { kind: "success"; value: T }
+  | { kind: "model_unavailable"; error: string; providerStatus?: number }
+  | { kind: "transient"; error: string; providerStatus?: number }
+  | { kind: "content_rejected"; error: string; code: string }
+  | { kind: "fatal"; error: string; code: string; providerStatus?: number };
+
+type ModelChainResult<T> =
+  | { ok: true; value: T; model: string; attempts: number }
+  | {
+      ok: false;
+      code: string;
+      error: string;
+      attempts: number;
+      providerStatus?: number;
+      model: string;
+    };
+
+async function runModelChain<T>(
+  chain: string[],
+  attemptModel: (
+    model: string,
+    ctx: { attempt: number; feedback: string | null }
+  ) => Promise<ModelAttemptOutcome<T>>
+): Promise<ModelChainResult<T>> {
+  let attempts = 0;
+  let feedback: string | null = null;
+  let lastError = "AI analysis failed";
+  let lastCode = "provider_error";
+  let lastProviderStatus: number | undefined;
+  let lastModel = chain[0] ?? "";
+
+  for (const model of chain) {
+    let modelAttempts = 0;
+    while (modelAttempts < 2) {
+      attempts++;
+      modelAttempts++;
+      lastModel = model;
+      const outcome = await attemptModel(model, { attempt: attempts, feedback });
+
+      if (outcome.kind === "success") {
+        return { ok: true, value: outcome.value, model, attempts };
+      }
+      if (outcome.kind === "fatal") {
+        return {
+          ok: false,
+          code: outcome.code,
+          error: outcome.error,
+          attempts,
+          providerStatus: outcome.providerStatus,
+          model,
+        };
+      }
+      if (outcome.kind === "model_unavailable") {
+        lastError = outcome.error;
+        lastCode = "provider_error";
+        lastProviderStatus = outcome.providerStatus;
+        feedback = null;
+        break; // next model — retrying a missing model cannot help
+      }
+      if (outcome.kind === "transient") {
+        lastError = outcome.error;
+        lastCode = "provider_error";
+        lastProviderStatus = outcome.providerStatus;
+        feedback = null;
+        continue; // retry same model once, then fall through to next
+      }
+      // content_rejected: retry with feedback, then try the next model
+      lastError = outcome.error;
+      lastCode = outcome.code;
+      lastProviderStatus = undefined;
+      feedback = outcome.error;
+    }
+  }
+
+  return {
+    ok: false,
+    code: lastCode,
+    error: lastError,
+    attempts,
+    providerStatus: lastProviderStatus,
+    model: lastModel,
+  };
+}
 
 function getAiConfig(): AiConfig | null {
   const provider = (Deno.env.get("AI_PROVIDER") ?? "").trim().toLowerCase();
@@ -135,7 +292,7 @@ function getAiConfig(): AiConfig | null {
     return {
       apiKey,
       baseUrl: "https://api.groq.com/openai/v1",
-      model: Deno.env.get("GROQ_MODEL") ?? Deno.env.get("AI_MODEL") ?? "llama-3.3-70b-versatile",
+      models: buildModelChain("Groq", Deno.env.get("GROQ_MODEL") ?? Deno.env.get("AI_MODEL")),
       providerLabel: "Groq",
     };
   }
@@ -146,7 +303,7 @@ function getAiConfig(): AiConfig | null {
     return {
       apiKey,
       baseUrl: "https://api.openai.com/v1",
-      model: Deno.env.get("OPENAI_MODEL") ?? Deno.env.get("AI_MODEL") ?? "gpt-4o-mini",
+      models: buildModelChain("OpenAI", Deno.env.get("OPENAI_MODEL") ?? Deno.env.get("AI_MODEL")),
       providerLabel: "OpenAI",
     };
   }
@@ -156,7 +313,7 @@ function getAiConfig(): AiConfig | null {
     return {
       apiKey: groqKey,
       baseUrl: "https://api.groq.com/openai/v1",
-      model: Deno.env.get("GROQ_MODEL") ?? Deno.env.get("AI_MODEL") ?? "llama-3.3-70b-versatile",
+      models: buildModelChain("Groq", Deno.env.get("GROQ_MODEL") ?? Deno.env.get("AI_MODEL")),
       providerLabel: "Groq",
     };
   }
@@ -166,12 +323,921 @@ function getAiConfig(): AiConfig | null {
     return {
       apiKey: openAiKey,
       baseUrl: "https://api.openai.com/v1",
-      model: Deno.env.get("OPENAI_MODEL") ?? Deno.env.get("AI_MODEL") ?? "gpt-4o-mini",
+      models: buildModelChain("OpenAI", Deno.env.get("OPENAI_MODEL") ?? Deno.env.get("AI_MODEL")),
       providerLabel: "OpenAI",
     };
   }
 
   return null;
+}
+
+/**
+ * Step 1.1 contract fix: the caller is identified from the Authorization
+ * JWT (primary source). The body's userId is accepted only as a fallback;
+ * when both are present they must match, otherwise the call is rejected
+ * with 403 so one account can never analyse as another. Mirrors
+ * resolveAnalyzeUserId in src/lib/analyzeResumeContract.ts — keep in sync.
+ */
+function resolveAnalyzeUserId(
+  jwtUserId: string | null | undefined,
+  bodyUserId: unknown
+): { ok: true; userId: string } | { ok: false; status: 401 | 403; code: string } {
+  const jwtId = typeof jwtUserId === "string" ? jwtUserId.trim() : "";
+  const bodyId = typeof bodyUserId === "string" ? bodyUserId.trim() : "";
+
+  if (jwtId && bodyId && jwtId !== bodyId) {
+    return { ok: false, status: 403, code: "user_mismatch" };
+  }
+  if (jwtId) return { ok: true, userId: jwtId };
+  if (bodyId) return { ok: true, userId: bodyId };
+  return { ok: false, status: 401, code: "unauthorized" };
+}
+
+/** The bucket CV PDFs actually live in (client: ensureResumeUploaded). */
+const RESUME_BUCKET = "resumes";
+
+/**
+ * The profile records the CV as profiles.resume_url — a public storage
+ * URL into the "resumes" bucket. Recover the storage path from it.
+ * Mirrors parseResumeStoragePath in src/lib/analyzeResumeContract.ts.
+ */
+function parseResumeStoragePath(url: string): { bucket: string; path: string } | null {
+  try {
+    const u = new URL(url);
+    for (const marker of ["/storage/v1/object/public/", "/storage/v1/object/sign/"]) {
+      const idx = u.pathname.indexOf(marker);
+      if (idx === -1) continue;
+      const rest = u.pathname.slice(idx + marker.length);
+      const slash = rest.indexOf("/");
+      if (slash === -1) continue;
+      const bucket = rest.slice(0, slash);
+      const path = decodeURIComponent(rest.slice(slash + 1));
+      if (bucket && path) return { bucket, path };
+    }
+  } catch {
+    /* not a URL */
+  }
+  return null;
+}
+
+/**
+ * Decide which stored CV this caller may read. An explicit body
+ * resumePath is honoured only when it belongs to the caller: exactly the
+ * path recorded on their profile, or under their own auth-user folder.
+ * Mirrors resolveResumePathForUser in the client contract.
+ */
+function resolveResumePathForUser(
+  authUserId: string,
+  profileResumePath: string,
+  bodyResumePath: unknown
+): { ok: true; path: string; source: string } | { ok: false; status: 403; code: string } {
+  const profilePath = profileResumePath.trim();
+  const bodyPath = typeof bodyResumePath === "string" ? bodyResumePath.trim() : "";
+
+  if (bodyPath) {
+    const owned =
+      (profilePath && bodyPath === profilePath) ||
+      (authUserId && bodyPath.startsWith(`${authUserId}/`));
+    if (!owned) return { ok: false, status: 403, code: "resume_path_mismatch" };
+    return { ok: true, path: bodyPath, source: "body" };
+  }
+  if (profilePath) return { ok: true, path: profilePath, source: "profile" };
+  return { ok: true, path: "", source: "none" };
+}
+
+/**
+ * Step 1.1 404 fix: during sign-up onboarding the client sends extracted
+ * CV text BEFORE the file/profile record is fully stored
+ * (profiles.resume_url is still empty then). Sufficient provided text is
+ * analysed directly and never gated on a stored CV. Mirrors
+ * hasSufficientCvText / resolveCvTextSource / mergeProfileLookupResults
+ * in src/lib/analyzeResumeContract.ts — keep in sync.
+ */
+const MIN_SUFFICIENT_CV_TEXT = 200;
+const MIN_USABLE_CV_TEXT = 40;
+
+function hasSufficientCvText(text: string): boolean {
+  return text.trim().length >= MIN_SUFFICIENT_CV_TEXT;
+}
+
+function resolveCvTextSource(input: {
+  providedText: string;
+  storedText: string;
+}): { source: "text_provided" | "stored_cv" | "none"; text: string } {
+  const provided = input.providedText.trim();
+  const stored = input.storedText.trim();
+
+  if (provided.length >= MIN_SUFFICIENT_CV_TEXT) {
+    return { source: "text_provided", text: provided };
+  }
+  if (stored.length >= MIN_USABLE_CV_TEXT) {
+    return { source: "stored_cv", text: stored };
+  }
+  if (provided.length >= MIN_USABLE_CV_TEXT) {
+    return { source: "text_provided", text: provided };
+  }
+  return { source: "none", text: "" };
+}
+
+type ProfileLookupResult = {
+  data: { resume_url?: string | null } | null;
+  error: { code?: string; message?: string } | null;
+};
+
+function mergeProfileLookupResults(
+  byUserId: ProfileLookupResult,
+  byId: ProfileLookupResult | null
+): {
+  found: boolean;
+  lookup: "found_by_user_id" | "found_by_id" | "not_found" | "query_error";
+  resumeUrl: string;
+  errorCode: string | null;
+} {
+  if (byUserId.data) {
+    return {
+      found: true,
+      lookup: "found_by_user_id",
+      resumeUrl: byUserId.data.resume_url ?? "",
+      errorCode: null,
+    };
+  }
+  if (byId?.data) {
+    return {
+      found: true,
+      lookup: "found_by_id",
+      resumeUrl: byId.data.resume_url ?? "",
+      errorCode: null,
+    };
+  }
+  const error = byUserId.error ?? byId?.error ?? null;
+  if (error) {
+    return {
+      found: false,
+      lookup: "query_error",
+      resumeUrl: "",
+      errorCode: error.code ?? "unknown",
+    };
+  }
+  return { found: false, lookup: "not_found", resumeUrl: "", errorCode: null };
+}
+
+/**
+ * Step 1.1 profile-save fix: deployed variants of this function have
+ * twice failed every save AFTER the AI call had succeeded — first with
+ * "Could not find the 'current_role' column of 'profiles'", then with
+ * "Could not find the 'experience_level' column of 'profiles'"
+ * (PostgREST PGRST204) — returning a bare HTTP 500 so a good bio never
+ * reached the client. Both fields were written by code paths that
+ * bypassed the whitelist/fallback below and rethrew the raw update
+ * error.
+ *
+ * Live profiles columns (verified in the Table Editor, 2026-12-18):
+ * id, user_id, full_name, bio, location, role, avatar_url,
+ * created_at, updated_at, active_mode, company_name,
+ * company_website, company_description, resume_url, industry,
+ * last_active_at, date_of_birth, gender, languages, open_to_work,
+ * availability, email_notifications_enabled,
+ * push_notifications_enabled, company_location, bio_user_edited.
+ * There is NO current_role and NO experience_level column: `role` is
+ * the account type ('job_seeker' / 'employer', set at sign-up) and
+ * skills live in user_skills. The AI's current_role and
+ * experience_level are therefore returned in the response only and are
+ * NEVER written to profiles (a job title in `role` would corrupt the
+ * account type).
+ *
+ * Hard guarantee: the ONLY profiles write in this function is the
+ * single update inside saveGeneratedBio, built from the whitelist
+ * below (["bio"]) and run through updateProfileWithColumnFallback,
+ * which drops a PGRST204-named column and retries and converts even a
+ * thrown client error into a non-fatal outcome. After a successful AI
+ * parse the function ALWAYS returns HTTP 200 with the bio — the only
+ * non-200 responses are auth (401/403), no_cv (404, only when there
+ * is truly no CV/text), resume_unreadable (422), not_configured
+ * (503), and provider_error (502, only when the AI itself failed).
+ * Mirrors the helpers in src/lib/analyzeResumeContract.ts — keep in
+ * sync.
+ */
+const PROFILE_AI_UPDATE_COLUMNS = ["bio"];
+
+/** Experience levels the AI may report; anything else sanitises to "". */
+const EXPERIENCE_LEVELS = ["Entry level", "Mid level", "Senior", "Executive"];
+
+/**
+ * Clean the AI's experience_level to one of EXPERIENCE_LEVELS, or ""
+ * when unusable. Returned to the client only — profiles has no
+ * experience_level column, so it is never written there.
+ */
+function sanitizeExperienceLevel(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const value = raw.trim().replace(/\s+/g, " ").toLowerCase();
+  return EXPERIENCE_LEVELS.find((level) => level.toLowerCase() === value) ?? "";
+}
+
+/** Clean the AI's current_role into a short job title, or "" when unusable. */
+function sanitizeCurrentRole(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const title = raw.trim().replace(/\s+/g, " ");
+  if (title.length < 2 || title.length > 80) return "";
+  if (!/[a-zA-Z]/.test(title)) return "";
+  if (/@|https?:|mailto:|tel:/i.test(title)) return "";
+  if (/\+?\d[\d\s\-()]{5,}\d/.test(title)) return "";
+  if (/^(skills?|experience|work history|education|summary|profile|contact|cv|resume)$/i.test(title)) {
+    return "";
+  }
+  return title;
+}
+
+/**
+ * Build the profiles update payload from candidate AI fields, keeping
+ * only whitelisted columns that exist in the real schema. current_role
+ * and role are excluded by design (see above); an empty bio is dropped
+ * so a failed generation can never blank a stored bio.
+ */
+function buildProfileUpdatePayload(
+  fields: Record<string, unknown>
+): Record<string, unknown> {
+  const payload: Record<string, unknown> = {};
+  for (const column of PROFILE_AI_UPDATE_COLUMNS) {
+    const value = fields[column];
+    if (typeof value === "string" && !value.trim()) continue;
+    if (value === undefined || value === null) continue;
+    payload[column] = value;
+  }
+  return payload;
+}
+
+type PostgrestLikeError = { code?: string; message?: string };
+
+/**
+ * Extract the column named by a PostgREST "column not found" error
+ * (PGRST204: "Could not find the 'current_role' column of 'profiles'
+ * in the schema cache"). Returns null for any other error.
+ */
+function extractMissingColumn(error: PostgrestLikeError | null | undefined): string | null {
+  if (!error) return null;
+  const message = typeof error.message === "string" ? error.message : "";
+  const match = message.match(/Could not find the '([^']+)' column/);
+  if (!match) return null;
+  if (error.code && error.code !== "PGRST204") return null;
+  return match[1];
+}
+
+type ProfileSaveOutcome = {
+  saved: boolean;
+  droppedColumns: string[];
+  reason: "saved" | "empty_payload" | "update_error";
+};
+
+/**
+ * Run a profiles update that survives schema drift: when PostgREST
+ * reports a missing column (PGRST204), drop that column from the
+ * payload and retry, so the remaining fields (the bio) still save.
+ * Any other error stops immediately. Never throws — a runUpdate that
+ * throws (network failure, client exception) is converted into an
+ * update_error outcome here, so no caller can accidentally turn a
+ * save hiccup into a 500 that loses a good bio. (The v14 failure
+ * escaped exactly this way: a write path outside this fallback
+ * rethrew the raw PGRST204 as a bare 500.)
+ */
+async function updateProfileWithColumnFallback(
+  payload: Record<string, unknown>,
+  runUpdate: (
+    payload: Record<string, unknown>
+  ) => Promise<{ error: PostgrestLikeError | null }>,
+  onDrop?: (column: string) => void
+): Promise<ProfileSaveOutcome> {
+  const current: Record<string, unknown> = { ...payload };
+  const droppedColumns: string[] = [];
+
+  while (Object.keys(current).length > 0) {
+    let error: PostgrestLikeError | null;
+    try {
+      ({ error } = await runUpdate({ ...current }));
+    } catch {
+      return { saved: false, droppedColumns, reason: "update_error" };
+    }
+    if (!error) return { saved: true, droppedColumns, reason: "saved" };
+
+    const missing = extractMissingColumn(error);
+    if (!missing || !(missing in current)) {
+      return { saved: false, droppedColumns, reason: "update_error" };
+    }
+    delete current[missing];
+    droppedColumns.push(missing);
+    onDrop?.(missing);
+  }
+
+  return { saved: false, droppedColumns, reason: "empty_payload" };
+}
+
+type BioSaveAction = "save" | "protected" | "no_profile";
+
+/**
+ * Decide whether a generated bio may be written to profiles. A
+ * hand-edited bio (bio_user_edited = true) is protected: the generated
+ * bio is returned to the client for its Accept/Edit/Discard review
+ * instead of being saved over the user's words. A missing profile row
+ * (possible during sign-up) is also a skip — the client's own upsert
+ * creates the row with the bio included.
+ */
+function resolveBioSaveAction(
+  profile:
+    | { id?: string; bio?: string | null; bio_user_edited?: boolean | null }
+    | null
+    | undefined
+): BioSaveAction {
+  if (!profile || !profile.id) return "no_profile";
+  // Update 10 (Muhammad's decision): an existing bio — AI-written or
+  // hand-edited — is never overwritten on re-upload. The generated
+  // bio is only saved when the profile bio is empty. bio_user_edited
+  // stays tracked but no longer drives this decision.
+  if (typeof profile.bio === "string" && profile.bio.trim()) return "protected";
+  if (profile.bio_user_edited) return "protected";
+  return "save";
+}
+
+type BioSaveResult = {
+  saved: boolean;
+  bioProtected: boolean;
+  droppedColumns: string[];
+  reason: string;
+};
+
+/**
+ * Persist a generated bio to profiles (whitelisted columns only),
+ * honouring bio protection. Every outcome is non-fatal and logged
+ * (outcome fields only, never the bio text): the AI result is returned
+ * to the client regardless, and the client saves through its own path
+ * too, so a server-side save hiccup can never lose a good bio.
+ */
+async function saveGeneratedBio(
+  // deno-lint-ignore no-explicit-any
+  userClient: any,
+  userId: string,
+  bio: string
+): Promise<BioSaveResult> {
+  const skip = (reason: string, bioProtected = false): BioSaveResult => ({
+    saved: false,
+    bioProtected,
+    droppedColumns: [],
+    reason,
+  });
+
+  if (!userClient) return skip("no_client");
+
+  // Never throws: every step (lookup, protection check, whitelisted
+  // update) is contained here so the caller can always return the AI
+  // bio with HTTP 200. The update payload comes only from
+  // buildProfileUpdatePayload (whitelist ["bio"] — current_role and
+  // experience_level have no profiles column and are never written)
+  // and runs only through updateProfileWithColumnFallback.
+  try {
+    let profile: { id?: string; bio?: string | null; bio_user_edited?: boolean | null } | null =
+      null;
+    const byUserId = await userClient
+      .from("profiles")
+      .select("id, bio, bio_user_edited")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (byUserId.data) {
+      profile = byUserId.data;
+    } else if (!byUserId.error) {
+      const byId = await userClient
+        .from("profiles")
+        .select("id, bio, bio_user_edited")
+        .eq("id", userId)
+        .maybeSingle();
+      if (byId.data) profile = byId.data;
+      else if (byId.error) {
+        console.error("[analyze-resume] profile save lookup failed", {
+          code: byId.error.code ?? "unknown",
+          message: byId.error.message?.slice(0, 300),
+        });
+        return skip("lookup_error");
+      }
+    } else {
+      console.error("[analyze-resume] profile save lookup failed", {
+        code: byUserId.error.code ?? "unknown",
+        message: byUserId.error.message?.slice(0, 300),
+      });
+      return skip("lookup_error");
+    }
+
+    const action = resolveBioSaveAction(profile);
+    if (action === "no_profile") return skip("no_profile");
+    if (action === "protected") return skip("bio_present", true);
+
+    const profileId = profile!.id as string;
+    const payload = buildProfileUpdatePayload({ bio });
+    const outcome = await updateProfileWithColumnFallback(
+      payload,
+      async (p) => {
+        const { error } = await userClient.from("profiles").update(p).eq("id", profileId);
+        return { error };
+      },
+      (column) =>
+        console.error("[analyze-resume] profile save dropped missing column", { column })
+    );
+
+    if (!outcome.saved) {
+      console.error("[analyze-resume] profile save failed (non-fatal)", {
+        reason: outcome.reason,
+        droppedColumns: outcome.droppedColumns,
+      });
+    }
+    return {
+      saved: outcome.saved,
+      bioProtected: false,
+      droppedColumns: outcome.droppedColumns,
+      reason: outcome.reason,
+    };
+  } catch (err) {
+    console.error("[analyze-resume] profile save failed (non-fatal)", {
+      reason: "exception",
+      error: err instanceof Error ? err.message.slice(0, 300) : "unknown",
+    });
+    return skip("exception");
+  }
+}
+
+/**
+ * Step 1.1 experiences fix (Update 10): after a successful AI call
+ * the deployed function inserted CV experiences with columns the
+ * live table does not have (description/location/sort_order), got
+ * PGRST204, and returned HTTP 500 — discarding a good AI bio. The
+ * VERIFIED live `experiences` columns (2026-12-18) are exactly:
+ * id, user_id, title, company, start_date (text, NOT NULL), end_date,
+ * is_current, video_url, category (text, NOT NULL, default
+ * 'Engineering'), created_at, updated_at. There is NO description,
+ * NO sort_order and NO location column, so the insert payload uses
+ * ONLY user_id, title, company, start_date, end_date, is_current
+ * and (when valid) category. The PGRST204 column-drop retry stays
+ * as belt-and-braces. The write is non-fatal, never deletes or
+ * updates rows, and dedupes on (user_id, title, company, start_date)
+ * so re-uploads cannot duplicate entries and manual rows are never
+ * touched. Mirrors the helpers in
+ * src/lib/analyzeResumeContract.ts — keep in sync.
+ */
+const EXPERIENCE_CATEGORIES: string[] = [
+  "Hospitality",
+  "Construction",
+  "IT / Technology",
+  "Software Engineering",
+  "Data & Analytics",
+  "Design & Creative",
+  "Product Management",
+  "Marketing",
+  "Sales",
+  "Customer Service",
+  "Healthcare",
+  "Logistics & Supply Chain",
+  "Finance & Accounting",
+  "Education & Training",
+  "Engineering",
+  "Manufacturing",
+  "Retail",
+  "Administration & Office",
+  "Human Resources",
+  "Legal",
+  "Real Estate",
+  "Media & Communications",
+  "Transportation & Driving",
+  "Agriculture",
+  "Security",
+  "Cleaning & Facilities",
+  "Beauty & Wellness",
+  "Sports & Fitness",
+  "Arts & Entertainment",
+  "Government & Public Sector",
+  "Non-profit & NGO",
+  "Other",
+];
+
+type CvExperience = {
+  title: string;
+  company: string;
+  startDate: string;
+  endDate: string | null;
+  isCurrent: boolean;
+  /** Valid app category, or null = omit from the insert so the
+   * table default ('Engineering') applies. Never sent as null. */
+  category: string | null;
+};
+
+const EXPERIENCE_MONTHS: Record<string, number> = {
+  jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3,
+  apr: 4, april: 4, may: 5, jun: 6, june: 6, jul: 7, july: 7,
+  aug: 8, august: 8, sep: 9, sept: 9, september: 9, oct: 10,
+  october: 10, nov: 11, november: 11, dec: 12, december: 12,
+};
+
+/**
+ * Normalise an AI-provided date to the live text format: "YYYY-MM"
+ * when the month is known, plain "YYYY" when only the year is known
+ * (start_date is NOT NULL text, so a bare year is a usable value).
+ * Returns "" when no plausible year can be read — callers skip
+ * entries whose start date normalises to "".
+ */
+function normalizeExperienceDate(raw: unknown): string {
+  const validYear = (year: number) => year >= 1950 && year <= 2100;
+  const valid = (year: number, month: number) =>
+    validYear(year) && month >= 1 && month <= 12
+      ? `${year}-${String(month).padStart(2, "0")}`
+      : "";
+
+  if (typeof raw === "number" && Number.isInteger(raw)) {
+    return validYear(raw) ? `${raw}` : "";
+  }
+  if (typeof raw !== "string") return "";
+  const t = raw.trim();
+
+  const iso = t.match(/^(\d{4})-(\d{1,2})(?:-\d{1,2})?$/);
+  if (iso) return valid(Number(iso[1]), Number(iso[2]));
+  const slash = t.match(/^(\d{1,2})\/(\d{4})$/);
+  if (slash) return valid(Number(slash[2]), Number(slash[1]));
+  const monthYear = t.match(/^([A-Za-z]+)\.?\s+(\d{4})$/);
+  if (monthYear) {
+    const month = EXPERIENCE_MONTHS[monthYear[1].toLowerCase()];
+    if (month) return valid(Number(monthYear[2]), month);
+    return "";
+  }
+  const yearOnly = t.match(/^(\d{4})$/);
+  if (yearOnly) return validYear(Number(yearOnly[1])) ? yearOnly[1] : "";
+  return "";
+}
+
+function cleanExperienceText(raw: unknown, maxLength: number): string {
+  if (typeof raw !== "string") return "";
+  const text = raw.trim().replace(/\s+/g, " ").slice(0, maxLength);
+  if (/@|https?:|mailto:|tel:/i.test(text)) return "";
+  if (/\+?\d[\d\s\-()]{6,}\d/.test(text)) return "";
+  return text;
+}
+
+/**
+ * Clean the AI's experiences array into insertable entries. An entry
+ * needs a usable title and a start date with a readable year
+ * (start_date is NOT NULL); entries without one are skipped. A
+ * missing company falls back to "Unknown employer" like the client
+ * parser. Categories are validated against the app's category list
+ * (src/lib/categories.ts); an unmatched category becomes null, which
+ * the insert builder omits so the table default applies (category
+ * is NOT NULL and must never be sent as null). Capped at 12,
+ * deduped within the list.
+ */
+function sanitizeCvExperiences(raw: unknown): CvExperience[] {
+  if (!Array.isArray(raw)) return [];
+  const out: CvExperience[] = [];
+  const seen = new Set<string>();
+
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const title = cleanExperienceText(rec.title, 120);
+    if (title.length < 2) continue;
+    const startDate = normalizeExperienceDate(rec.start_date ?? rec.startDate);
+    if (!startDate) continue;
+    const company = cleanExperienceText(rec.company, 120) || "Unknown employer";
+    const isCurrent =
+      rec.is_current === true ||
+      rec.isCurrent === true ||
+      (typeof rec.end_date === "string" && /present|current|now/i.test(rec.end_date));
+    const endDate = isCurrent ? null : normalizeExperienceDate(rec.end_date ?? rec.endDate) || null;
+    const categoryRaw = typeof rec.category === "string" ? rec.category.trim() : "";
+    const category =
+      EXPERIENCE_CATEGORIES.find((c) => c.toLowerCase() === categoryRaw.toLowerCase()) ??
+      null;
+
+    const key = `${title.toLowerCase()}|${company.toLowerCase()}|${startDate}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    out.push({
+      title,
+      company,
+      startDate,
+      endDate,
+      isCurrent,
+      category,
+    });
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
+/** Dedupe key for (user_id, title, company, start_date), case-insensitive. */
+function experienceDedupeKey(
+  userId: string,
+  title: string,
+  company: string,
+  startDate: string
+): string {
+  const norm = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+  return `${norm(userId)}|${norm(title)}|${norm(company)}|${norm(startDate)}`;
+}
+
+/** Insert row for the verified live `experiences` schema: ONLY
+ * these fields may ever be sent (no description/sort_order/location/
+ * video_url — those columns do not exist or are not ours to set). */
+type ExperienceInsertRow = {
+  user_id: string;
+  title: string;
+  company: string;
+  start_date: string;
+  end_date: string | null;
+  is_current: boolean;
+  /** Present only when the AI category matched the app list;
+   * omitted otherwise so the NOT NULL column default applies. */
+  category?: string;
+};
+
+/**
+ * Build `experiences` insert rows from the verified live columns
+ * only, skipping anything whose dedupe key already exists (existing
+ * rows or earlier in this batch). Existing rows are never modified
+ * or deleted. is_current rows always get end_date null.
+ */
+function buildExperienceInsertRows(
+  userId: string,
+  experiences: CvExperience[],
+  existingKeys: Set<string>
+): ExperienceInsertRow[] {
+  const rows: ExperienceInsertRow[] = [];
+  const seen = new Set(existingKeys);
+  for (const exp of experiences) {
+    const key = experienceDedupeKey(userId, exp.title, exp.company, exp.startDate);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const row: ExperienceInsertRow = {
+      user_id: userId,
+      title: exp.title,
+      company: exp.company,
+      start_date: exp.startDate,
+      end_date: exp.isCurrent ? null : exp.endDate,
+      is_current: exp.isCurrent,
+    };
+    if (exp.category) row.category = exp.category;
+    rows.push(row);
+  }
+  return rows;
+}
+
+type ExperiencesSaveOutcome = {
+  saved: boolean;
+  inserted: number;
+  droppedColumns: string[];
+  reason: "saved" | "no_new" | "insert_error" | "empty_rows";
+  /** Last PostgREST/client error detail, for logging. */
+  errorCode?: string;
+  errorMessage?: string;
+};
+
+/**
+ * Insert experience rows, surviving schema drift: when PostgREST
+ * reports a missing column (PGRST204), drop that column from every row
+ * and retry, so the core columns still save. Never throws — callers
+ * treat any failure as non-fatal.
+ */
+async function insertExperiencesWithColumnFallback(
+  rows: ExperienceInsertRow[],
+  runInsert: (
+    rows: Array<Record<string, unknown>>
+  ) => Promise<{ error: PostgrestLikeError | null }>,
+  onDrop?: (column: string) => void
+): Promise<ExperiencesSaveOutcome> {
+  if (rows.length === 0) {
+    return { saved: true, inserted: 0, droppedColumns: [], reason: "no_new" };
+  }
+  let current: Array<Record<string, unknown>> = rows.map((r) => ({ ...r }));
+  const droppedColumns: string[] = [];
+
+  while (current.length > 0 && Object.keys(current[0]).length > 0) {
+    let error: PostgrestLikeError | null;
+    try {
+      ({ error } = await runInsert(current.map((r) => ({ ...r }))));
+    } catch (err) {
+      // A thrown client/network error is an insert_error outcome, never
+      // an exception escaping into the response path.
+      return {
+        saved: false,
+        inserted: 0,
+        droppedColumns,
+        reason: "insert_error",
+        errorCode: "thrown",
+        errorMessage: err instanceof Error ? err.message.slice(0, 300) : "unknown",
+      };
+    }
+    if (!error) {
+      return { saved: true, inserted: rows.length, droppedColumns, reason: "saved" };
+    }
+    const missing = extractMissingColumn(error);
+    if (!missing || !(missing in current[0])) {
+      return {
+        saved: false,
+        inserted: 0,
+        droppedColumns,
+        reason: "insert_error",
+        errorCode: error.code ?? "unknown",
+        errorMessage: error.message?.slice(0, 300),
+      };
+    }
+    current = current.map((r) => {
+      const copy = { ...r };
+      delete copy[missing];
+      return copy;
+    });
+    droppedColumns.push(missing);
+    onDrop?.(missing);
+  }
+
+  return { saved: false, inserted: 0, droppedColumns, reason: "empty_rows" };
+}
+
+/** Shape of the HTTP 200 body returned after a successful AI call. */
+type AnalyzeSuccessBody = {
+  bio: string;
+  /** Where the bio came from. The function only ever produces "ai"
+   * (or "none" when no bio exists); "cv_summary" is set client-side
+   * when the CV-summary fallback is applied. */
+  bioSource: "ai" | "cv_summary" | "none";
+  skills: string[];
+  currentRole: string;
+  experienceLevel: string;
+  profileSaved: boolean;
+  bioProtected: boolean;
+  droppedColumns: string[];
+  experiencesSaved: boolean;
+  experiencesInserted: number;
+};
+
+type PostAiSaveDeps = {
+  saveProfile: () => Promise<{
+    saved: boolean;
+    bioProtected: boolean;
+    droppedColumns: string[];
+  }>;
+  saveExperiences: () => Promise<{ saved: boolean; inserted: number }>;
+  onProfileSaveError?: (err: unknown) => void;
+  onExperiencesSaveError?: (err: unknown) => void;
+};
+
+/**
+ * Structural non-fatal guarantee (Update 10): the HTTP 200 body is
+ * constructed FIRST from the AI result, then the profile and
+ * experiences saves are attempted, each in its own try/catch. Any
+ * save failure — returned error or thrown exception — only flips
+ * its `*Saved` flag; the bio always reaches the client with
+ * status 200. There is no path from here to a 500.
+ */
+async function runPostAiSaves(
+  ai: { bio: string; skills: string[]; currentRole: string; experienceLevel: string },
+  deps: PostAiSaveDeps
+): Promise<{ status: 200; body: AnalyzeSuccessBody }> {
+  const body: AnalyzeSuccessBody = {
+    bio: ai.bio,
+    bioSource: ai.bio.trim() ? "ai" : "none",
+    skills: ai.skills,
+    currentRole: ai.currentRole,
+    experienceLevel: ai.experienceLevel,
+    profileSaved: false,
+    bioProtected: false,
+    droppedColumns: [],
+    experiencesSaved: false,
+    experiencesInserted: 0,
+  };
+  try {
+    const save = await deps.saveProfile();
+    body.profileSaved = save.saved;
+    body.bioProtected = save.bioProtected;
+    body.droppedColumns = save.droppedColumns;
+  } catch (err) {
+    deps.onProfileSaveError?.(err);
+  }
+  try {
+    const experiencesSave = await deps.saveExperiences();
+    body.experiencesSaved = experiencesSave.saved;
+    body.experiencesInserted = experiencesSave.inserted;
+  } catch (err) {
+    deps.onExperiencesSaveError?.(err);
+  }
+  return { status: 200, body };
+}
+
+
+type ExperiencesSaveResult = {
+  saved: boolean;
+  inserted: number;
+  droppedColumns: string[];
+  reason: string;
+};
+
+/**
+ * Persist CV experiences to the real `experiences` table. Existing
+ * rows are read first for dedupe and are never modified or deleted,
+ * so manual entries survive every CV re-upload. Fully non-fatal and
+ * logged: any failure returns saved:false and the caller still
+ * returns the AI bio with HTTP 200.
+ */
+async function saveCvExperiences(
+  // deno-lint-ignore no-explicit-any
+  userClient: any,
+  userId: string,
+  experiences: CvExperience[]
+): Promise<ExperiencesSaveResult> {
+  const fail = (reason: string): ExperiencesSaveResult => ({
+    saved: false,
+    inserted: 0,
+    droppedColumns: [],
+    reason,
+  });
+
+  if (!userClient) return fail("no_client");
+  if (experiences.length === 0) {
+    return { saved: true, inserted: 0, droppedColumns: [], reason: "none_provided" };
+  }
+
+  try {
+    const { data: existing, error: selectError } = await userClient
+      .from("experiences")
+      .select("title, company, start_date")
+      .eq("user_id", userId);
+    if (selectError) {
+      console.error("[analyze-resume] experiences save", {
+        ok: false,
+        stage: "lookup",
+        code: selectError.code ?? "unknown",
+        message: selectError.message?.slice(0, 300),
+      });
+      return fail("lookup_error");
+    }
+
+    const existingRows = Array.isArray(existing) ? existing : [];
+    const existingKeys = new Set(
+      existingRows.map((r: { title?: string; company?: string; start_date?: string }) =>
+        experienceDedupeKey(userId, r.title ?? "", r.company ?? "", r.start_date ?? "")
+      )
+    );
+    const rows = buildExperienceInsertRows(userId, experiences, existingKeys);
+
+    const outcome = await insertExperiencesWithColumnFallback(
+      rows,
+      async (batch) => {
+        const { error } = await userClient.from("experiences").insert(batch);
+        if (error) {
+          console.error("[analyze-resume] experiences save insert failed", {
+            code: error.code ?? "unknown",
+            message: error.message?.slice(0, 300),
+          });
+        }
+        return { error };
+      },
+      (column) =>
+        console.error("[analyze-resume] experiences save dropped missing column", { column })
+    );
+
+    console.log("[analyze-resume] experiences save", {
+      ok: outcome.saved,
+      stage: "insert",
+      saved: outcome.saved,
+      inserted: outcome.inserted,
+      droppedColumns: outcome.droppedColumns,
+      reason: outcome.reason,
+      ...(outcome.saved
+        ? {}
+        : { code: outcome.errorCode ?? "unknown", message: outcome.errorMessage }),
+    });
+    return outcome;
+  } catch (err) {
+    console.error("[analyze-resume] experiences save", {
+      ok: false,
+      stage: "exception",
+      code: "thrown",
+      message: err instanceof Error ? err.message.slice(0, 300) : "unknown",
+    });
+    console.error("[analyze-resume] experiences save failed (non-fatal)", {
+      error: err instanceof Error ? err.message.slice(0, 300) : "unknown",
+    });
+    return fail("exception");
+  }
+}
+
+/** Extract plain text from PDF bytes (fallback path only). */
+async function extractTextFromPdfBytes(bytes: Uint8Array): Promise<string> {
+  const pdfjs = await import("https://esm.sh/pdfjs-dist@4.2.67/build/pdf.mjs");
+  pdfjs.GlobalWorkerOptions.workerSrc =
+    "https://esm.sh/pdfjs-dist@4.2.67/build/pdf.worker.mjs";
+  const doc = await pdfjs.getDocument({ data: bytes }).promise;
+  const pages: string[] = [];
+  for (let i = 1; i <= doc.numPages; i++) {
+    const page = await doc.getPage(i);
+    const content = await page.getTextContent();
+    pages.push(
+      content.items
+        .map((item: { str?: string }) => (typeof item.str === "string" ? item.str : ""))
+        .join(" ")
+    );
+  }
+  return pages.join("\n").replace(/\s+/g, " ").trim();
 }
 
 Deno.serve(async (req) => {
@@ -180,26 +1246,35 @@ Deno.serve(async (req) => {
   }
 
   try {
+    const body = await req.json().catch(() => null);
+
     const authHeader = req.headers.get("Authorization");
-    if (!authHeader) {
-      return new Response(JSON.stringify({ error: "Unauthorized" }), {
-        status: 401,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
+    let jwtUserId: string | null = null;
+    // deno-lint-ignore no-explicit-any
+    let userClient: any = null;
+    if (authHeader) {
+      const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+      const anonKey =
+        Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? Deno.env.get("SUPABASE_ANON_KEY")!;
+      userClient = createClient(supabaseUrl, anonKey, {
+        global: { headers: { Authorization: authHeader } },
       });
+      const { data: userData } = await userClient.auth.getUser();
+      jwtUserId = userData.user?.id ?? null;
     }
 
-    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const anonKey =
-      Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? Deno.env.get("SUPABASE_ANON_KEY")!;
-    const userClient = createClient(supabaseUrl, anonKey, {
-      global: { headers: { Authorization: authHeader } },
-    });
-    const { data: userData, error: userError } = await userClient.auth.getUser();
-    if (userError || !userData.user) {
-      return new Response(JSON.stringify({ error: "Unauthorized" }), {
-        status: 401,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+    const identity = resolveAnalyzeUserId(jwtUserId, body?.userId);
+    if (!identity.ok) {
+      return new Response(
+        JSON.stringify({
+          error: identity.code === "user_mismatch" ? "userId does not match the signed-in user" : "Unauthorized",
+          code: identity.code,
+        }),
+        {
+          status: identity.status,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        }
+      );
     }
 
     const ai = getAiConfig();
@@ -209,15 +1284,148 @@ Deno.serve(async (req) => {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
+    // CV text resolution (Step 1.1 404 fix). During sign-up onboarding
+    // the client sends the CV text it extracted in the browser BEFORE the
+    // file/profile record is fully stored, so profiles.resume_url is
+    // still empty at that moment. Sufficient provided text is therefore
+    // analysed directly and NEVER gated on a stored CV or profile row.
+    // Only when the provided text is missing/insufficient do we fall back
+    // to the stored CV (profile lookup by user_id, then id; resume_url;
+    // "resumes" bucket). Diagnostics (lengths/outcomes only — never CV
+    // text or secrets) make every outcome conclusive from the logs.
+    const providedText = typeof body?.text === "string" ? body.text.trim() : "";
+    const diagnostics: {
+      cvSource: string;
+      providedTextLength: number;
+      profileLookup: string;
+      profileErrorCode: string | null;
+      resumeUrlPresent: boolean;
+      derivedPathOk: boolean;
+      resumePathSource: string;
+      storedTextLength: number;
+    } = {
+      cvSource: "no_cv",
+      providedTextLength: providedText.length,
+      profileLookup: "skipped",
+      profileErrorCode: null,
+      resumeUrlPresent: false,
+      derivedPathOk: false,
+      resumePathSource: "none",
+      storedTextLength: 0,
+    };
 
-    const body = await req.json();
-    const text = typeof body?.text === "string" ? body.text.trim() : "";
-    if (!text || text.length < 40) {
-      return new Response(JSON.stringify({ error: "Resume text is too short" }), {
-        status: 400,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+    let text = "";
+    if (hasSufficientCvText(providedText)) {
+      // Text-provided path: no profile lookup, no stored-CV requirement.
+      text = providedText;
+      diagnostics.cvSource = "text_provided";
+    } else {
+      // Stored-CV fallback: resolve the profile by user_id (the schema's
+      // auth-user column), then by id as a defensive fallback. Query
+      // errors are captured, not collapsed into "not found".
+      let profileResumePath = "";
+      if (userClient) {
+        const byUserId = await userClient
+          .from("profiles")
+          .select("resume_url")
+          .eq("user_id", identity.userId)
+          .maybeSingle();
+        let byId: ProfileLookupResult | null = null;
+        if (!byUserId.data) {
+          byId = await userClient
+            .from("profiles")
+            .select("resume_url")
+            .eq("id", identity.userId)
+            .maybeSingle();
+        }
+        const merged = mergeProfileLookupResults(byUserId, byId);
+        diagnostics.profileLookup = merged.lookup;
+        diagnostics.profileErrorCode = merged.errorCode;
+        diagnostics.resumeUrlPresent = Boolean(merged.resumeUrl);
+        const parsedPath = parseResumeStoragePath(merged.resumeUrl);
+        if (parsedPath && parsedPath.bucket === RESUME_BUCKET) {
+          profileResumePath = parsedPath.path;
+          diagnostics.derivedPathOk = true;
+        }
+      } else {
+        diagnostics.profileLookup = "no_client";
+      }
+
+      const resumeResolution = resolveResumePathForUser(
+        identity.userId,
+        profileResumePath,
+        body?.resumePath
+      );
+      if (!resumeResolution.ok) {
+        console.log("[analyze-resume] cv resolution", diagnostics);
+        return new Response(
+          JSON.stringify({
+            error: "resumePath does not belong to the signed-in user",
+            code: resumeResolution.code,
+          }),
+          {
+            status: resumeResolution.status,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          }
+        );
+      }
+      diagnostics.resumePathSource = resumeResolution.source;
+
+      let storedText = "";
+      let storedAttempted = false;
+      if (resumeResolution.path && userClient) {
+        storedAttempted = true;
+        const { data: fileData, error: downloadError } = await userClient.storage
+          .from(RESUME_BUCKET)
+          .download(resumeResolution.path);
+        if (downloadError || !fileData) {
+          console.error("[analyze-resume] stored CV download failed", {
+            source: resumeResolution.source,
+            error: downloadError?.message?.slice(0, 300),
+          });
+        } else {
+          try {
+            storedText = await extractTextFromPdfBytes(
+              new Uint8Array(await fileData.arrayBuffer())
+            );
+          } catch (err) {
+            console.error("[analyze-resume] stored CV text extraction failed", {
+              source: resumeResolution.source,
+              error: err instanceof Error ? err.message.slice(0, 300) : "unknown",
+            });
+            storedText = "";
+          }
+        }
+      }
+      diagnostics.storedTextLength = storedText.trim().length;
+
+      const resolved = resolveCvTextSource({ providedText, storedText });
+      if (resolved.source === "none") {
+        console.log("[analyze-resume] cv resolution", diagnostics);
+        if (storedAttempted) {
+          return new Response(
+            JSON.stringify({
+              error: "Stored CV could not be read (it may be the phone-blurred image copy)",
+              code: "resume_unreadable",
+            }),
+            {
+              status: 422,
+              headers: { ...corsHeaders, "Content-Type": "application/json" },
+            }
+          );
+        }
+        return new Response(
+          JSON.stringify({ error: "No CV found for this user", code: "no_cv" }),
+          {
+            status: 404,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          }
+        );
+      }
+      text = resolved.text;
+      diagnostics.cvSource = resolved.source;
     }
+    console.log("[analyze-resume] cv resolution", diagnostics);
 
     const hints = body?.hints && typeof body.hints === "object" ? body.hints : {};
     const name = typeof hints.name === "string" ? hints.name.trim() : "";
@@ -234,81 +1442,224 @@ Deno.serve(async (req) => {
       .filter(Boolean)
       .join("\n");
 
-    const res = await fetch(`${ai.baseUrl}/chat/completions`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${ai.apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: ai.model,
-        messages: [
+    // Model chain: each model gets up to two attempts. A
+    // model-unavailable response (Groq 404 model_not_found, 400 invalid
+    // model) moves to the next model; transient failures (5xx, network,
+    // timeout) retry the same model once; a rejected response retries
+    // with feedback about what was wrong. Quota/auth failures stop
+    // immediately (retrying cannot fix billing or a bad key).
+    const chainResult = await runModelChain<{
+      bio: string;
+      skills: string[];
+      currentRole: string;
+      experienceLevel: string;
+      experiences: CvExperience[];
+    }>(
+      ai.models,
+      async (model, ctx) => {
+        const messages: Array<{ role: string; content: string }> = [
           { role: "system", content: SYSTEM_PROMPT },
           { role: "user", content: userContent },
-        ],
-        response_format: { type: "json_object" },
-        temperature: 0.2,
-        max_tokens: 700,
+        ];
+        if (ctx.feedback) {
+          messages.push({
+            role: "user",
+            content: `Your previous response could not be used because ${ctx.feedback}. Respond again with ONLY the JSON object: a fresh first-person bio of 2-3 complete sentences (40-70 words, never more than 100) based on the CV facts, in completely new wording that does not copy the CV, plus 6-8 skills, the current_role title (or "" if unclear), the experience_level (or "" if unclear), and the experiences array from the CV work history.`,
+          });
+        }
+
+        let res: Response;
+        try {
+          res = await fetch(`${ai.baseUrl}/chat/completions`, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${ai.apiKey}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              model,
+              messages,
+              response_format: { type: "json_object" },
+              temperature: 0.2,
+              max_tokens: 1200,
+            }),
+            signal: AbortSignal.timeout(25000),
+          });
+        } catch (err) {
+          const error =
+            err instanceof Error ? err.message : "network error reaching the AI provider";
+          console.error("[analyze-resume] provider fetch failed", {
+            attempt: ctx.attempt,
+            provider: ai.providerLabel,
+            model,
+            error: error.slice(0, 300),
+          });
+          return { kind: "transient", error };
+        }
+
+        if (!res.ok) {
+          const errBody = await res.text();
+          const lower = errBody.toLowerCase();
+          const isQuota =
+            res.status === 429 ||
+            res.status === 402 ||
+            lower.includes("quota") ||
+            lower.includes("rate_limit") ||
+            lower.includes("insufficient") ||
+            lower.includes("billing") ||
+            lower.includes("credits");
+          const isProviderAuth = res.status === 401 || res.status === 403;
+          const modelUnavailable = isModelUnavailableError(res.status, errBody);
+          const code = isQuota
+            ? "provider_quota"
+            : isProviderAuth
+              ? "provider_auth"
+              : modelUnavailable
+                ? "model_not_found"
+                : "provider_error";
+          const error = errBody || `${ai.providerLabel} HTTP ${res.status}`;
+          // Log the real provider failure (provider, model, status,
+          // code + truncated body, never the API key) so Supabase logs
+          // show the actual cause of every attempt.
+          console.error("[analyze-resume] provider rejected request", {
+            attempt: ctx.attempt,
+            provider: ai.providerLabel,
+            model,
+            status: res.status,
+            code,
+            body: errBody.slice(0, 500),
+          });
+          if (isQuota) return { kind: "fatal", error, code, providerStatus: res.status };
+          if (isProviderAuth) return { kind: "fatal", error, code, providerStatus: res.status };
+          if (modelUnavailable) {
+            return { kind: "model_unavailable", error, providerStatus: res.status };
+          }
+          if (res.status >= 500) return { kind: "transient", error, providerStatus: res.status };
+          return { kind: "fatal", error, code, providerStatus: res.status };
+        }
+
+        console.log("[analyze-resume] provider attempt succeeded", {
+          attempt: ctx.attempt,
+          provider: ai.providerLabel,
+          model,
+          status: res.status,
+        });
+
+        const completion = await res.json().catch(() => null);
+        const content = completion?.choices?.[0]?.message?.content;
+        if (typeof content !== "string" || !content.trim()) {
+          return {
+            kind: "content_rejected",
+            error: "the AI returned an empty response",
+            code: "provider_error",
+          };
+        }
+
+        const parsed = extractJsonObject(content) as {
+          bio?: unknown;
+          skills?: unknown;
+          current_role?: unknown;
+          experience_level?: unknown;
+          experiences?: unknown;
+        } | null;
+        if (!parsed) {
+          return {
+            kind: "content_rejected",
+            error: "the AI response was not valid JSON",
+            code: "provider_error",
+          };
+        }
+
+        const { bio, reason } = checkBio(parsed.bio, text);
+        if (!bio) {
+          return { kind: "content_rejected", error: reason, code: "bio_rejected" };
+        }
+
+        // A good bio is returned even when few skills survive filtering; the
+        // client fills skills from its own CV inference in that case.
+        // current_role and experience_level are sanitised and returned
+        // for the client only — profiles has neither column (verified
+        // live schema), so they are never written there.
+        return {
+          kind: "success",
+          value: {
+            bio,
+            skills: sanitizeSkills(parsed.skills),
+            currentRole: sanitizeCurrentRole(parsed.current_role),
+            experienceLevel: sanitizeExperienceLevel(parsed.experience_level),
+            experiences: sanitizeCvExperiences(parsed.experiences),
+          },
+        };
+      }
+    );
+
+    if (chainResult.ok) {
+      // The AI succeeded. runPostAiSaves builds the HTTP 200 body
+      // from the AI result FIRST, then attempts the profile save
+      // (whitelisted columns, bio protection, PGRST204-resilient)
+      // and the experiences save (verified live columns only,
+      // deduped, never deleting), each in its own try/catch. Any
+      // save failure only flips its *Saved flag — there is no path
+      // from here to a 500, so a good bio can never be discarded
+      // by an unrelated write again (the v15 failure).
+      const aiResult = chainResult.value;
+      const postAi = await runPostAiSaves(aiResult, {
+        saveProfile: async () => {
+          const save = await saveGeneratedBio(userClient, identity.userId, aiResult.bio);
+          console.log("[analyze-resume] profile save", {
+            saved: save.saved,
+            bioProtected: save.bioProtected,
+            droppedColumns: save.droppedColumns,
+            reason: save.reason,
+          });
+          return save;
+        },
+        saveExperiences: () =>
+          saveCvExperiences(userClient, identity.userId, aiResult.experiences),
+        onProfileSaveError: (err) =>
+          console.error("[analyze-resume] profile save failed (non-fatal)", {
+            error: err instanceof Error ? err.message.slice(0, 300) : "unknown",
+          }),
+        onExperiencesSaveError: (err) =>
+          console.error("[analyze-resume] experiences save failed (non-fatal)", {
+            error: err instanceof Error ? err.message.slice(0, 300) : "unknown",
+          }),
+      });
+      return new Response(JSON.stringify(postAi.body), {
+        status: postAi.status,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    console.error("[analyze-resume] all attempts failed", {
+      code: chainResult.code,
+      providerStatus: chainResult.providerStatus,
+      provider: ai.providerLabel,
+      model: chainResult.model,
+      attempts: chainResult.attempts,
+      error: chainResult.error.slice(0, 500),
+    });
+    return new Response(
+      JSON.stringify({
+        error: chainResult.error,
+        code: chainResult.code,
+        providerStatus: chainResult.providerStatus,
+        attempts: chainResult.attempts,
       }),
-    });
-
-    if (!res.ok) {
-      const errBody = await res.text();
-      const lower = errBody.toLowerCase();
-      const code =
-        res.status === 429 ||
-        res.status === 402 ||
-        lower.includes("quota") ||
-        lower.includes("rate_limit") ||
-        lower.includes("insufficient") ||
-        lower.includes("billing") ||
-        lower.includes("credits")
-          ? "provider_quota"
-          : "provider_error";
-      return new Response(
-        JSON.stringify({
-          error: errBody || `${ai.providerLabel} HTTP ${res.status}`,
-          code,
-        }),
-        { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
-    }
-
-    const completion = await res.json();
-    const content = completion?.choices?.[0]?.message?.content;
-    if (typeof content !== "string" || !content.trim()) {
-      return new Response(JSON.stringify({ error: "Empty AI response" }), {
+      {
         status: 502,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    let parsed: { bio?: unknown; skills?: unknown };
-    try {
-      parsed = JSON.parse(content);
-    } catch {
-      return new Response(JSON.stringify({ error: "Invalid AI response" }), {
-        status: 502,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    const bio = sanitizeBio(parsed.bio, text);
-    const skills = sanitizeSkills(parsed.skills);
-
-    if (!bio) {
-      return new Response(JSON.stringify({ error: "AI bio was not acceptable" }), {
-        status: 502,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    return new Response(JSON.stringify({ bio, skills }), {
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+      }
+    );
   } catch (err) {
+    // Pre-AI failures only reach here (every post-AI step is caught
+    // above and returns 200 with the bio). Log the cause — a bare,
+    // silent 500 is what made the experiences failure undebuggable.
     const message = err instanceof Error ? err.message : "Unexpected error";
-    return new Response(JSON.stringify({ error: message }), {
+    console.error("[analyze-resume] unexpected error", {
+      error: message.slice(0, 500),
+    });
+    return new Response(JSON.stringify({ error: message, code: "internal_error" }), {
       status: 500,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });

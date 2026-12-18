@@ -1,16 +1,33 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/integrations/supabase/client", () => ({
+  supabase: {
+    functions: { invoke: vi.fn() },
+    auth: {
+      getUser: vi.fn(async () => ({
+        data: { user: { id: "test-user-id" } },
+        error: null,
+      })),
+      getSession: vi.fn(async () => ({
+        data: { session: { user: { id: "test-user-id" } } },
+        error: null,
+      })),
+    },
+  },
+}));
 import {
   isGarbledBio,
   parseResumeText,
   repairFragmentedLine,
 } from "@/lib/resumeParse";
-import { buildFallbackBio, inferSkillsFromResume } from "@/lib/resumeSkillInference";
-import { buildProfilePatchFromResume, shouldApplyAiBio } from "@/lib/applyResumeToProfile";
+import { inferSkillsFromResume } from "@/lib/resumeSkillInference";
+import { buildProfilePatchFromResume } from "@/lib/applyResumeToProfile";
 import type { ProfileData } from "@/lib/profileStore";
 
 const baseProfile = (): ProfileData => ({
   name: "Jane Doe",
   bio: "",
+  bioUserEdited: false,
   city: "London",
   country: "United Kingdom",
   companyCity: "",
@@ -101,34 +118,544 @@ describe("buildProfilePatchFromResume AI bio", () => {
     expect(patch.bio).toContain("I'm an experienced");
   });
 
-  it("replaces garbled existing bio", () => {
+  it("replaces a garbled existing bio on first upload", () => {
     const profile = {
       ...baseProfile(),
       bio: "M d M o n i r monirrazib13430@gmail.com WORK HISTORY SKILLS",
     };
-    expect(shouldApplyAiBio(profile.bio, "I'm a polished professional with hands-on experience.")).toBe(true);
+    const patch = buildProfilePatchFromResume(profile, { skills: [], experiences: [] }, {
+      aiBio: "I'm a polished professional with hands-on experience.",
+    });
+    expect(patch.bio).toBe("I'm a polished professional with hands-on experience.");
   });
 });
 
-describe("buildFallbackBio", () => {
-  it("writes a summary from parsed experience", () => {
-    const bio = buildFallbackBio({
-      name: "Jane Smith",
-      skills: [],
-      experiences: [
-        {
-          title: "Restaurant Manager",
-          company: "Bistro Central",
-          startDate: "2018-01",
-          endDate: null,
-          isCurrent: true,
-          category: "Hospitality",
-        },
-      ],
+vi.mock("@/lib/profileStore", () => ({
+  useProfileStore: {
+    getState: () => ({
+      profile: {
+        resumeUrl:
+          "https://qubhkwpuqkmezvvphsvw.supabase.co/storage/v1/object/public/resumes/test-user-id/resume-1797583629432.pdf",
+      },
+    }),
+  },
+}));
+
+import {
+  resumeBioMessage,
+  analyzeResumeWithAi,
+  analyzeStoredResumeWithAi,
+  mapServerErrorCode,
+} from "@/lib/resumeAnalyze";
+import { supabase } from "@/integrations/supabase/client";
+import { bioLooksCopiedFromCv } from "@/lib/resumeSkillFilter";
+import { readFileSync } from "node:fs";
+
+const invokeMock = supabase.functions.invoke as unknown as ReturnType<typeof vi.fn>;
+
+const GOOD_BIO =
+  "I have spent three years welcoming guests in busy cafes, preparing coffee orders quickly and keeping service friendly during the morning rush every day.";
+const CV_TEXT =
+  "Jane Smith. Experience: Barista at Cafe Central 2021-2024. Prepared espresso drinks, served customers, handled the till and trained new staff members.";
+
+describe("Step 1.1 reliable AI bio generation", () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+  });
+
+  it("retries once and succeeds on the second attempt", async () => {
+    invokeMock
+      .mockResolvedValueOnce({ data: null, error: { message: "network blip" } })
+      .mockResolvedValueOnce({
+        data: { bio: GOOD_BIO, skills: ["Customer Service", "Barista Skills", "Teamwork"] },
+        error: null,
+      });
+
+    const result = await analyzeResumeWithAi(CV_TEXT, { skills: [], experiences: [] });
+    expect(invokeMock).toHaveBeenCalledTimes(2);
+    expect(result.source).toBe("ai");
+    expect(result.bio).toBe(GOOD_BIO);
+  });
+
+  it("does not retry on quota errors", async () => {
+    invokeMock.mockResolvedValue({
+      data: { error: "quota exceeded", code: "provider_quota" },
+      error: null,
     });
 
-    expect(bio).toMatch(/^I'm /);
-    expect(bio).toContain("Restaurant Manager");
-    expect(bio).toContain("Bistro Central");
+    const result = await analyzeResumeWithAi(CV_TEXT, { skills: [], experiences: [] });
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(result.source).toBe("fallback");
+    expect(result.errorCode).toBe("quota");
+    expect(result.bio).toBe("");
+  });
+
+  it("keeps a good bio even when the AI returns fewer than 3 skills", async () => {
+    invokeMock.mockResolvedValue({
+      data: { bio: GOOD_BIO, skills: ["Customer Service"] },
+      error: null,
+    });
+
+    const result = await analyzeResumeWithAi(CV_TEXT, { skills: [], experiences: [] });
+    expect(result.source).toBe("ai");
+    expect(result.bio).toBe(GOOD_BIO);
+    expect(result.skills.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("fallback order: CV summary used only after AI truly fails, else empty", async () => {
+    invokeMock.mockResolvedValue({ data: null, error: { message: "down" } });
+    const ai = await analyzeResumeWithAi(CV_TEXT, { skills: [], experiences: [] });
+    expect(ai.source).toBe("fallback");
+    expect(ai.bio).toBe("");
+
+    const summary =
+      "Experienced barista with three years in busy Amsterdam cafes. Known for friendly service and fast, accurate orders during peak hours.";
+    const withSummary = buildProfilePatchFromResume(baseProfile(), {
+      skills: [],
+      experiences: [],
+      bio: summary,
+    });
+    expect(withSummary.bio).toContain("Experienced barista");
+
+    const withoutSummary = buildProfilePatchFromResume(baseProfile(), {
+      skills: [],
+      experiences: [],
+    });
+    expect(withoutSummary.bio).toBeUndefined();
+  });
+
+  it("copied-text guard blocks verbatim CV runs but allows shared vocabulary", () => {
+    const copied =
+      "I prepared espresso drinks, served customers, handled the till and trained new staff members during my time there every week.";
+    expect(bioLooksCopiedFromCv(copied, CV_TEXT)).toBe(true);
+    expect(bioLooksCopiedFromCv(GOOD_BIO, CV_TEXT)).toBe(false);
+  });
+
+  it("edge-function prompt forbids copying the CV summary wording", () => {
+    const fn = readFileSync("supabase/functions/analyze-resume/index.ts", "utf8");
+    expect(fn).toContain("do NOT copy or closely rephrase its wording");
+    expect(fn).toContain("2–3 complete sentences");
+    expect(fn).toContain("Never invent facts");
+  });
+
+  it("sends the signed-in user's id in the analyze-resume payload", async () => {
+    invokeMock.mockResolvedValue({
+      data: { bio: GOOD_BIO, skills: ["Customer Service", "Teamwork", "Barista Skills"] },
+      error: null,
+    });
+
+    await analyzeResumeWithAi(CV_TEXT, { skills: [], experiences: [] });
+
+    expect(invokeMock).toHaveBeenCalledWith(
+      "analyze-resume",
+      expect.objectContaining({
+        body: expect.objectContaining({ userId: "test-user-id", text: CV_TEXT }),
+      })
+    );
+  });
+
+  it("sends the stored CV's resumes-bucket path as resumePath", async () => {
+    invokeMock.mockResolvedValue({
+      data: { bio: GOOD_BIO, skills: ["Customer Service", "Teamwork", "Barista Skills"] },
+      error: null,
+    });
+
+    await analyzeResumeWithAi(CV_TEXT, { skills: [], experiences: [] });
+
+    expect(invokeMock).toHaveBeenCalledWith(
+      "analyze-resume",
+      expect.objectContaining({
+        body: expect.objectContaining({
+          resumePath: "test-user-id/resume-1797583629432.pdf",
+        }),
+      })
+    );
+  });
+
+  it("does not call the edge function when there is no signed-in user", async () => {
+    const getUserMock = supabase.auth.getUser as unknown as ReturnType<typeof vi.fn>;
+    const getSessionMock = supabase.auth.getSession as unknown as ReturnType<typeof vi.fn>;
+    getUserMock.mockResolvedValueOnce({ data: { user: null }, error: null });
+    getSessionMock.mockResolvedValueOnce({ data: { session: null }, error: null });
+
+    const result = await analyzeResumeWithAi(CV_TEXT, { skills: [], experiences: [] });
+
+    expect(invokeMock).not.toHaveBeenCalled();
+    expect(result.source).toBe("fallback");
+    expect(result.errorCode).toBe("auth");
+  });
+
+  it("falls back to the local session user when getUser fails right after sign-up", async () => {
+    const getUserMock = supabase.auth.getUser as unknown as ReturnType<typeof vi.fn>;
+    getUserMock.mockRejectedValueOnce(new Error("network blip"));
+    invokeMock.mockResolvedValue({
+      data: { bio: GOOD_BIO, skills: ["Customer Service", "Teamwork", "Barista Skills"] },
+      error: null,
+    });
+
+    const result = await analyzeResumeWithAi(CV_TEXT, { skills: [], experiences: [] });
+
+    expect(result.source).toBe("ai");
+    expect(invokeMock).toHaveBeenCalledWith(
+      "analyze-resume",
+      expect.objectContaining({
+        body: expect.objectContaining({ userId: "test-user-id", text: CV_TEXT }),
+      })
+    );
+  });
+
+  it("maps structured server codes instead of collapsing into unknown", () => {
+    expect(mapServerErrorCode("provider_error", "boom")).toBe("provider");
+    expect(mapServerErrorCode("provider_auth", "bad key")).toBe("provider");
+    expect(mapServerErrorCode("provider_quota")).toBe("quota");
+    expect(mapServerErrorCode("bio_rejected")).toBe("rejected");
+    expect(mapServerErrorCode("text_too_short")).toBe("rejected");
+    expect(mapServerErrorCode("unauthorized")).toBe("auth");
+    expect(mapServerErrorCode("no_cv")).toBe("no_cv");
+    expect(mapServerErrorCode("resume_path_mismatch")).toBe("auth");
+    expect(mapServerErrorCode(undefined, "quota exceeded 429")).toBe("quota");
+  });
+
+  it("surfaces provider failures as a specific provider error, not generic unknown", async () => {
+    invokeMock.mockResolvedValue({
+      data: { error: "model not found", code: "provider_error", providerStatus: 400 },
+      error: null,
+    });
+
+    const result = await analyzeResumeWithAi(CV_TEXT, { skills: [], experiences: [] });
+
+    expect(result.source).toBe("fallback");
+    expect(result.errorCode).toBe("provider");
+    expect(result.bioSource).toBe("none");
+    // No bio produced: neutral guidance, no error framing.
+    expect(
+      resumeBioMessage({
+        bioSource: result.bioSource,
+        bioFilled: false,
+        errorCode: result.errorCode,
+        parts: ["8 skills"],
+      })
+    ).toEqual({
+      tone: "success",
+      message: "CV saved (8 skills). Add your About in Edit Profile.",
+    });
+  });
+
+  it("edge function logs provider failures and falls back to a known-good model", () => {
+    const fn = readFileSync("supabase/functions/analyze-resume/index.ts", "utf8");
+    expect(fn).toContain("provider rejected request");
+    expect(fn).toContain("providerStatus");
+    expect(fn).toContain("provider_auth");
+    expect(fn).toContain("llama-3.1-8b-instant");
+    expect(fn).toContain('code: "resume_unreadable"');
+  });
+
+  it("edge function tries a Groq model chain and falls through on model_not_found", () => {
+    const fn = readFileSync("supabase/functions/analyze-resume/index.ts", "utf8");
+    // Chain order: widely-available model first, 70b second; env override
+    // (GROQ_MODEL) goes first when set.
+    expect(fn).toContain(
+      'const GROQ_MODEL_CHAIN = ["llama-3.1-8b-instant", "llama-3.3-70b-versatile"]'
+    );
+    expect(fn).toContain('buildModelChain("Groq", Deno.env.get("GROQ_MODEL")');
+    expect(fn).toContain("runModelChain<{");
+    expect(fn).toContain("currentRole: string;");
+    // Groq reports a missing model as HTTP 404 model_not_found — the old
+    // 400-only check never fell back. Both must count now.
+    expect(fn).toContain("isModelUnavailableError(res.status, errBody)");
+    expect(fn).toContain("status !== 404 && status !== 400");
+    expect(fn).toContain("model_not_found");
+    expect(fn).toContain('kind: "model_unavailable"');
+    // Every attempt is logged with provider, model, status and code, and
+    // the 502 response carries the attempts count.
+    expect(fn).toContain("provider: ai.providerLabel");
+    expect(fn).toContain("attempts: chainResult.attempts");
+  });
+
+  it("edge function resolves the CV from the real storage layout", () => {
+    const fn = readFileSync("supabase/functions/analyze-resume/index.ts", "utf8");
+    // Real layout: profiles.resume_url holds a public URL into the
+    // "resumes" bucket; there is no "cvs" bucket and no cv_path column.
+    expect(fn).toContain('const RESUME_BUCKET = "resumes"');
+    expect(fn).not.toContain('from("cvs")');
+    expect(fn).not.toContain("cv_path");
+    expect(fn).toContain('.select("resume_url")');
+    expect(fn).toContain('.eq("user_id", identity.userId)');
+    expect(fn).toContain("resolveResumePathForUser(");
+    expect(fn).toContain('code: "no_cv"');
+    expect(fn).toContain("No CV found for this user");
+    expect(fn).toContain('code: "resume_path_mismatch"');
+  });
+
+  it("analyses the stored CV by path when no browser text exists (save-then-analyse)", async () => {
+    invokeMock.mockResolvedValue({
+      data: { bio: GOOD_BIO, skills: ["Customer Service", "Teamwork", "Barista Skills"] },
+      error: null,
+    });
+
+    const result = await analyzeStoredResumeWithAi("test-user-id/resume-1797583629432.pdf");
+
+    expect(result.source).toBe("ai");
+    expect(result.bio).toBe(GOOD_BIO);
+    expect(invokeMock).toHaveBeenCalledWith(
+      "analyze-resume",
+      expect.objectContaining({
+        body: expect.objectContaining({
+          userId: "test-user-id",
+          text: "",
+          resumePath: "test-user-id/resume-1797583629432.pdf",
+        }),
+      })
+    );
+  });
+
+  it("edge function analyses sufficient provided text before any profile lookup", () => {
+    const fn = readFileSync("supabase/functions/analyze-resume/index.ts", "utf8");
+    // The text-provided path is decided first; the profiles lookup only
+    // runs in the stored-CV fallback, so a missing profile row or empty
+    // resume_url during onboarding can never 404 a text-provided call.
+    // Scoped to the serve handler: helper definitions above it also
+    // reference the profiles table (the post-AI bio save).
+    const serveStart = fn.indexOf("Deno.serve");
+    const textGate = fn.indexOf("hasSufficientCvText(providedText)", serveStart);
+    const profileLookup = fn.indexOf('.from("profiles")', serveStart);
+    expect(textGate).toBeGreaterThan(-1);
+    expect(profileLookup).toBeGreaterThan(textGate);
+    expect(fn).toContain("MIN_SUFFICIENT_CV_TEXT = 200");
+    expect(fn).toContain('diagnostics.cvSource = "text_provided"');
+    expect(fn).toContain("resolveCvTextSource({ providedText, storedText })");
+  });
+
+  it("edge function looks the profile up by user_id then id and logs diagnostics", () => {
+    const fn = readFileSync("supabase/functions/analyze-resume/index.ts", "utf8");
+    expect(fn).toContain('.eq("user_id", identity.userId)');
+    expect(fn).toContain('.eq("id", identity.userId)');
+    expect(fn).toContain("mergeProfileLookupResults(byUserId, byId)");
+    // Diagnostics make the next log read conclusive: path taken, lookup
+    // outcome + error code, resume_url/path state, provider status.
+    expect(fn).toContain('console.log("[analyze-resume] cv resolution", diagnostics)');
+    expect(fn).toContain("profileLookup");
+    expect(fn).toContain("profileErrorCode");
+    expect(fn).toContain("resumeUrlPresent");
+    expect(fn).toContain("derivedPathOk");
+    expect(fn).toContain("providedTextLength");
+    expect(fn).toContain("storedTextLength");
+    expect(fn).toContain("provider rejected request");
+  });
+
+  it("edge function derives identity from the JWT and rejects a mismatched body userId", () => {
+    const fn = readFileSync("supabase/functions/analyze-resume/index.ts", "utf8");
+    expect(fn).toContain("resolveAnalyzeUserId(jwtUserId, body?.userId)");
+    expect(fn).toContain("user_mismatch");
+    expect(fn).toContain("status: 403");
+    expect(fn).toContain("auth.getUser()");
+  });
+
+  it("edge function saves the bio through a whitelisted, PGRST204-resilient update (no current_role write)", () => {
+    const fn = readFileSync("supabase/functions/analyze-resume/index.ts", "utf8");
+    // profiles has no current_role column and `role` is the account
+    // type: the update payload is built from a whitelist, and
+    // current_role is only returned to the client.
+    expect(fn).toContain('PROFILE_AI_UPDATE_COLUMNS = ["bio"]');
+    expect(fn).toContain("buildProfileUpdatePayload({ bio })");
+    expect(fn).toContain("currentRole: ai.currentRole");
+    expect(fn).not.toMatch(/\.update\(\{[^}]*current_role/);
+    expect(fn).not.toMatch(/current_role:\s*chainResult/);
+    // A missing column (PGRST204) drops that column and retries, and a
+    // failed save never turns a successful AI call into a 500.
+    expect(fn).toContain("PGRST204");
+    expect(fn).toContain("updateProfileWithColumnFallback");
+    expect(fn).toContain("profile save dropped missing column");
+    expect(fn).toContain("profile save failed (non-fatal)");
+    expect(fn).not.toContain("Could not save profile");
+    // Bio protection applies on the save path: a hand-edited bio is
+    // returned for client review instead of being overwritten.
+    expect(fn).toContain('select("id, bio, bio_user_edited")');
+    expect(fn).toContain("resolveBioSaveAction(profile)");
+    expect(fn).toContain("bioProtected: save.bioProtected");
+  });
+
+  it("edge function never writes experience_level to profiles and always returns 200 after AI success (v14 regression)", () => {
+    const fn = readFileSync("supabase/functions/analyze-resume/index.ts", "utf8");
+    // experience_level is sanitised and returned to the client only;
+    // profiles has no such column (live schema verified 2026-12-18).
+    expect(fn).toContain("sanitizeExperienceLevel(parsed.experience_level)");
+    expect(fn).toContain("experienceLevel: ai.experienceLevel");
+    expect(fn).not.toMatch(/\.update\(\{[^}]*experience_level/);
+    expect(fn).not.toMatch(/experience_level:\s*aiResult/);
+    expect(fn).not.toMatch(/\.upsert\(/);
+    // The only profiles write is the whitelisted update inside
+    // saveGeneratedBio, run through the PGRST204 fallback.
+    expect(fn.match(/\.from\("profiles"\)\.update\(/g)).toHaveLength(1);
+    expect(fn).toContain("buildProfileUpdatePayload({ bio })");
+    // Hard guarantee: after a successful AI parse, both saves are
+    // non-fatal (profile first, then experiences in its own try/catch)
+    // and the response is HTTP 200 with the full result payload. No
+    // raw save error may be returned as a 500.
+    expect(fn).toContain("body.profileSaved = save.saved");
+    expect(fn).toContain("body.experiencesSaved = experiencesSave.saved");
+    expect(fn).toContain("body.experiencesInserted = experiencesSave.inserted");
+    expect(fn).not.toContain("Could not save profile");
+    // Scope to the success block only (the outer catch's 500 is for
+    // pre-AI failures and must stay unreachable after AI success).
+    const okBlock = fn.slice(
+      fn.indexOf("if (chainResult.ok)"),
+      fn.indexOf("all attempts failed")
+    );
+    expect(okBlock).not.toContain("status: 500");
+    expect(okBlock).not.toContain("status: 502");
+    // Update 10: the 200 body is built first by runPostAiSaves, then
+    // saves are attempted — structurally no 500 after AI success.
+    expect(okBlock).toContain("runPostAiSaves(aiResult");
+    expect(okBlock).toContain("saveGeneratedBio(userClient, identity.userId, aiResult.bio)");
+    expect(okBlock).toContain("saveCvExperiences(userClient, identity.userId, aiResult.experiences)");
+    expect(okBlock.indexOf("saveGeneratedBio")).toBeLessThan(
+      okBlock.indexOf("saveCvExperiences")
+    );
+    expect(fn).toContain("bioSource");
+    // Bio length contract: 40-70 words, hard cap 100, complete sentences.
+    expect(fn).toContain("40–70 words and never more than 100 words");
+    expect(fn).toContain("words.length > 100");
+    expect(fn).not.toContain("words.length > 130");
+    // The fallback converts thrown client errors instead of letting
+    // them escape as a bare 500.
+    expect(fn).toContain('reason: "update_error"');
+    expect(fn).toContain('reason: "exception"');
+  });
+
+  it("edge function writes CV experiences to the real experiences table, non-fatally", () => {
+    const fn = readFileSync("supabase/functions/analyze-resume/index.ts", "utf8");
+    // The old deployed code inserted into a non-existent
+    // non-existent experiences table and returned a bare 500 after the AI
+    // had succeeded. Only the real table may be written now.
+    expect(fn).not.toContain("profile_" + "experiences");
+    expect(fn).toContain('from("experiences")');
+    expect(fn).toContain("saveCvExperiences(");
+    expect(fn).toContain("aiResult.experiences");
+    expect(fn).toContain("buildExperienceInsertRows(");
+    expect(fn).toContain("sanitizeCvExperiences(parsed.experiences)");
+    // Dedupe reads existing rows first; nothing is ever deleted.
+    expect(fn).toContain('select("title, company, start_date")');
+    expect(fn).toContain("experienceDedupeKey(");
+    expect(fn).not.toMatch(/from\("experiences"\)\s*\.delete/);
+    // Verified live schema only (Update 10): the payload must never
+    // carry description/sort_order/location — those columns do not
+    // exist. The PGRST204 drop-and-retry stays as belt-and-braces.
+    expect(fn).not.toContain("sort_order:");
+    expect(fn).not.toContain("row.description");
+    expect(fn).not.toContain("row.location");
+    expect(fn).toContain("category?: string");
+    expect(fn).toContain("insertExperiencesWithColumnFallback");
+    expect(fn).toContain("experiences save dropped missing column");
+    // The experiences save can never lose the bio: failures are logged
+    // and the AI result still returns HTTP 200 with experiencesSaved.
+    expect(fn).toContain("experiences save failed (non-fatal)");
+    expect(fn).toContain("body.experiencesSaved = experiencesSave.saved");
+    expect(fn).toContain("body.experiencesInserted = experiencesSave.inserted");
+    // No silent bare 500s: the outer catch logs its cause.
+    expect(fn).toContain("unexpected error");
+  });
+});
+
+describe("Update 10 honest bio messaging", () => {
+  it("AI bio filled is a success, never an unavailable error", () => {
+    expect(
+      resumeBioMessage({ bioSource: "ai", bioFilled: true, parts: ["About", "8 skills"] })
+    ).toEqual({
+      tone: "success",
+      message:
+        "CV saved (About, 8 skills). We wrote your About from your CV — tap Edit Profile to make it your own.",
+    });
+  });
+
+  it("CV-summary fallback filled is neutral, not an error", () => {
+    const out = resumeBioMessage({
+      bioSource: "cv_summary",
+      bioFilled: true,
+      errorCode: "provider",
+      parts: ["About", "8 skills"],
+    });
+    expect(out).toEqual({
+      tone: "success",
+      message:
+        "CV saved (About, 8 skills). We used your CV summary for your About — tap Edit Profile to make it your own.",
+    });
+    expect(out.message).not.toMatch(/unavailable/i);
+  });
+
+  it("no bio produced points to Edit Profile without error framing", () => {
+    for (const code of ["quota", "unconfigured", "rejected", "network", "provider", "unknown"] as const) {
+      const out = resumeBioMessage({
+        bioSource: "none",
+        bioFilled: false,
+        errorCode: code,
+        parts: ["8 skills"],
+      });
+      expect(out).toEqual({
+        tone: "success",
+        message: "CV saved (8 skills). Add your About in Edit Profile.",
+      });
+    }
+  });
+
+  it("re-upload with an existing About says it was kept", () => {
+    expect(
+      resumeBioMessage({
+        bioSource: "none",
+        bioFilled: false,
+        hadBioBefore: true,
+        parts: ["8 skills"],
+      })
+    ).toEqual({
+      tone: "success",
+      message: "CV saved (8 skills). Your About was kept.",
+    });
+  });
+
+  it("auth and missing-CV keep specific warning guidance", () => {
+    expect(
+      resumeBioMessage({ bioSource: "none", bioFilled: false, errorCode: "auth", parts: ["8 skills"] })
+    ).toEqual({
+      tone: "warning",
+      message:
+        "CV saved (8 skills). Please sign in again to use the AI summary. Add your About in Edit Profile.",
+    });
+    expect(
+      resumeBioMessage({ bioSource: "none", bioFilled: false, errorCode: "no_cv", parts: ["8 skills"] })
+        .tone
+    ).toBe("warning");
+  });
+
+  it("re-upload replaces only the CV file and never analyses (Update 10)", () => {
+    const src = readFileSync("src/lib/uploadResumeFile.ts", "utf8");
+    // The re-upload branch is decided from the stored resume_url and
+    // returns before applyResumeFromFile (which runs the AI analysis).
+    expect(src).toContain("isCvReupload(useProfileStore.getState().profile.resumeUrl)");
+    const branchAt = src.indexOf("if (reupload)");
+    const analyzeAt = src.indexOf("await applyResumeFromFile(file)");
+    expect(branchAt).toBeGreaterThan(-1);
+    expect(analyzeAt).toBeGreaterThan(branchAt);
+    const branch = src.slice(branchAt, analyzeAt);
+    expect(branch).toContain("CV replaced.");
+    expect(branch).toContain("replacedOnly: true");
+    expect(branch).not.toContain("applyResumeFromFile");
+    expect(branch).not.toContain("analyzeResumeWithAi");
+    expect(branch).not.toContain("analyzeStoredResumeWithAi");
+    expect(branch).not.toContain("buildProfilePatchFromResume");
+    // First upload still runs the full flow after the branch.
+    expect(src).toContain("await applyResumeFromFile(file)");
+  });
+
+  it("no regenerate entry point remains in UI or messages", () => {
+    const uiSources = [
+      readFileSync("src/pages/Onboarding.tsx", "utf8"),
+      readFileSync("src/components/EditProfileSheet.tsx", "utf8"),
+      readFileSync("src/lib/resumeAnalyze.ts", "utf8"),
+      readFileSync("src/lib/uploadResumeFile.ts", "utf8"),
+    ].join("\n");
+    expect(uiSources).not.toMatch(/Regenerate with AI|regenerateBioWithAi|onRegenerateBio/);
+    expect(uiSources).not.toContain("@/lib/regenerateBio");
+    expect(uiSources).not.toContain("BioReviewDialog");
+    expect(uiSources).not.toContain("resumeAiErrorMessage");
   });
 });

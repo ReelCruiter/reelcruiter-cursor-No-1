@@ -66,19 +66,6 @@ const ROLE_SKILL_RULES: { pattern: RegExp; skills: string[] }[] = [
   },
 ];
 
-function estimateYears(experiences: ParsedResume["experiences"]): number | null {
-  if (experiences.length === 0) return null;
-  const starts = experiences
-    .map((e) => e.startDate)
-    .filter((d) => /^\d{4}/.test(d))
-    .map((d) => parseInt(d.slice(0, 4), 10))
-    .filter((y) => !Number.isNaN(y));
-  if (starts.length === 0) return null;
-  const earliest = Math.min(...starts);
-  const currentYear = new Date().getFullYear();
-  return Math.max(1, currentYear - earliest);
-}
-
 export function inferSkillsFromResume(text: string, parsed: ParsedResume): string[] {
   const skills = new Set<string>();
   const blob = [
@@ -104,65 +91,4 @@ export function inferSkillsFromResume(text: string, parsed: ParsedResume): strin
   }
 
   return sanitizeProfileSkills(sanitized, 8, text);
-}
-
-function formatRole(exp: ParsedResume["experiences"][number]): string {
-  const title = exp.title?.trim();
-  const company = exp.company?.trim();
-  if (title && company) return `${title} at ${company}`;
-  return title || company || "a professional role";
-}
-
-export function buildFallbackBio(parsed: ParsedResume): string {
-  const experiences = parsed.experiences;
-  const location =
-    parsed.city && parsed.country
-      ? `${parsed.city}, ${parsed.country}`
-      : parsed.country || parsed.city || "";
-
-  if (experiences.length === 0) {
-    const where = location ? ` I'm based in ${location}` : "";
-    return `I'm a dependable professional with a practical work ethic and a focus on delivering consistent results.${where} I bring strong communication, teamwork, and a willingness to learn in my next role.`;
-  }
-
-  const latest = experiences[0];
-  const years = estimateYears(experiences);
-  const sentences: string[] = [];
-
-  if (years && years >= 2) {
-    sentences.push(
-      `I'm an experienced professional with ${years}+ years in the workforce, most recently as ${formatRole(latest)}.`
-    );
-  } else {
-    sentences.push(`I have hands-on experience as ${formatRole(latest)}.`);
-  }
-
-  const priorTitles = experiences
-    .slice(1, 3)
-    .map((e) => e.title?.trim())
-    .filter(Boolean);
-  if (priorTitles.length > 0) {
-    sentences.push(`I've also worked as ${priorTitles.join(" and ")}.`);
-  }
-
-  if (latest.category && latest.category !== "Other") {
-    sentences.push(
-      `I bring a professional, dependable approach to ${latest.category.toLowerCase()} work.`
-    );
-  } else {
-    sentences.push(
-      "I'm known for reliability, clear communication, and collaborating well with colleagues and customers."
-    );
-  }
-
-  if (location) {
-    sentences.push(`I'm based in ${location} and ready to contribute from day one.`);
-  }
-
-  const bio = sentences.join(" ").replace(/\s+/g, " ").trim();
-  const words = bio.split(/\s+/);
-  if (words.length > 100) {
-    return words.slice(0, 100).join(" ").replace(/[,\s]+$/, "") + ".";
-  }
-  return bio;
 }

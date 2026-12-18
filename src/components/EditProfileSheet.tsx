@@ -240,7 +240,9 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
               <section className="space-y-2">
                 <Label htmlFor="bio">Bio</Label>
                 <p className="text-xs text-muted-foreground leading-relaxed">
-                  Filled automatically when you upload a PDF in Resume above. You can edit anytime.
+                  {profile.resumeUrl
+                    ? "Written by AI from your CV when you upload it. You can edit it anytime."
+                    : "Upload a CV in Resume above and AI will write your bio. You can edit anytime."}
                 </p>
                 <Textarea id="bio" rows={4} value={profile.bio} onChange={(e) => updateProfile({ bio: e.target.value })} />
               </section>

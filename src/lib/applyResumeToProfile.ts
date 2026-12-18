@@ -10,7 +10,59 @@ export interface ApplyResumeResult {
   skills: number;
   experiences: number;
   aiSource?: "ai" | "fallback";
-  aiError?: "quota" | "unconfigured" | "rejected" | "network" | "unknown";
+  /** Where the applied/suggested bio came from (Update 10): drives
+   * the honest, non-error toast wording. */
+  bioSource?: "ai" | "cv_summary" | "none";
+  aiError?: "quota" | "unconfigured" | "rejected" | "network" | "auth" | "provider" | "no_cv" | "unknown";
+  /** Step 1.1 404 fix: the browser could not extract usable text (e.g. an
+   * image-only PDF), so analysis must run against the stored CV after the
+   * upload + profile save complete. uploadResumeFile sequences that. */
+  needsStoredCvAnalysis?: boolean;
+}
+
+/**
+ * Last-resort fallback when AI generation truly fails: the summary written
+ * in the user's own CV, lightly trimmed to its first sentences. Used only
+ * when no fresh AI bio exists, and the UI tells the user honestly.
+ */
+export function trimCvSummary(summary: string): string {
+  const clean = summary.trim().replace(/\s+/g, " ");
+  if (!clean) return "";
+  // The About field holds at most 100 words: keep whole sentences
+  // only, never cut mid-sentence, and always end with a full stop.
+  const MAX_WORDS = 100;
+  const wordCount = (t: string) => t.split(/\s+/).filter(Boolean).length;
+  const withFullStop = (t: string) => {
+    const trimmed = t.trim().replace(/[,;:]+$/, "");
+    return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+  };
+
+  if (wordCount(clean) <= MAX_WORDS) return withFullStop(clean);
+
+  const sentences = clean.match(/[^.!?]+[.!?]+["')\]]*\s*/g) ?? [];
+  let out = "";
+  let count = 0;
+  for (const sentence of sentences) {
+    const w = wordCount(sentence);
+    if (count + w > MAX_WORDS) break;
+    out += sentence;
+    count += w;
+  }
+  if (out.trim()) return withFullStop(out);
+
+  // One sentence longer than the whole budget: cut at a word
+  // boundary (still never mid-word) and close with a full stop.
+  return withFullStop(clean.split(/\s+/).slice(0, MAX_WORDS).join(" "));
+}
+
+/**
+ * Update 10 (Muhammad's decision): re-uploading a CV when one is
+ * already stored ONLY replaces the file — no AI analysis, no bio /
+ * skills / experiences changes. The full extraction flow runs only
+ * on the first upload (no stored CV yet).
+ */
+export function isCvReupload(resumeUrl: string | null | undefined): boolean {
+  return Boolean(resumeUrl?.trim());
 }
 
 function shouldFillBio(current: string, parsed: string): boolean {
@@ -20,16 +72,6 @@ function shouldFillBio(current: string, parsed: string): boolean {
   return cur.length < 50 && parsed.length > cur.length + 20;
 }
 
-export function shouldApplyAiBio(current: string, aiBio: string): boolean {
-  const next = aiBio.trim();
-  if (!next) return false;
-  const cur = current.trim();
-  if (!cur) return true;
-  if (isGarbledBio(cur)) return true;
-  if (cur.length < 80) return true;
-  return false;
-}
-
 function experienceKey(title: string, company: string): string {
   return `${title.toLowerCase().trim()}|${company.toLowerCase().trim()}`;
 }
@@ -37,21 +79,28 @@ function experienceKey(title: string, company: string): string {
 export function buildProfilePatchFromResume(
   profile: ProfileData,
   parsed: ParsedResume,
-  options?: { aiBio?: string; replaceBioOnUpload?: boolean }
+  options?: { aiBio?: string }
 ): Partial<ProfileData> {
   const patch: Partial<ProfileData> = {};
 
   if (parsed.name && !profile.name.trim()) {
     patch.name = parsed.name;
   }
-  if (options?.aiBio) {
-    const shouldReplace =
-      options.replaceBioOnUpload || shouldApplyAiBio(profile.bio, options.aiBio);
-    if (shouldReplace) {
+  // Update 10 (Muhammad's decision): the bio is written automatically
+  // only when it is empty (first upload). On re-upload, an existing
+  // bio — AI-written or hand-edited — is left completely untouched;
+  // the upload updates the CV file, skills and experiences only.
+  // Users who want a new bio edit it themselves in Edit Profile.
+  // A garbled placeholder does not count as an existing bio.
+  const bioPresent = profile.bio.trim().length > 0 && !isGarbledBio(profile.bio);
+  if (!bioPresent) {
+    if (options?.aiBio?.trim()) {
       patch.bio = options.aiBio.slice(0, 1200);
+      patch.bioUserEdited = false;
+    } else if (parsed.bio && shouldFillBio(profile.bio, parsed.bio)) {
+      patch.bio = trimCvSummary(parsed.bio);
+      patch.bioUserEdited = false;
     }
-  } else if (parsed.bio && shouldFillBio(profile.bio, parsed.bio)) {
-    patch.bio = parsed.bio;
   }
   if (parsed.city && parsed.country) {
     patch.city = parsed.city;

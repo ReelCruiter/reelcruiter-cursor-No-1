@@ -125,6 +125,27 @@ const ExperienceDialog = ({ trigger, initial }: Props) => {
         </DialogHeader>
 
         <div className="space-y-4 py-2">
+          <div className="bg-muted/40 border border-border/60 rounded-xl p-4">
+            <p className="text-xs font-semibold text-foreground mb-2 flex items-center gap-1.5">
+              <Video className="w-3.5 h-3.5 text-primary" /> What to include in your video
+            </p>
+            <ul className="space-y-1 text-xs text-muted-foreground">
+              {[
+                "Your role and company",
+                "What you do day to day — or what you did, if it's a past job",
+                "Key achievements",
+                "Tools or skills you use (or used)",
+              ].map((g) => (
+                <li key={g} className="flex items-start gap-2">
+                  <span className="mt-1.5 w-1 h-1 rounded-full bg-muted-foreground flex-shrink-0" />
+                  <span>{g}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs text-muted-foreground mt-2 italic">
+              No need to be perfect. Just be clear and honest.
+            </p>
+          </div>
           <div className="space-y-2">
             <Label>Job title</Label>
             <Input value={form.title} onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))} placeholder="e.g. Senior Frontend Developer" />
@@ -242,27 +263,6 @@ const ExperienceDialog = ({ trigger, initial }: Props) => {
                   className="hidden"
                   onChange={(e) => onVideo(e.target.files?.[0] || null)}
                 />
-                <div className="bg-muted/40 border border-border/60 rounded-xl p-4">
-                  <p className="text-xs font-semibold text-foreground mb-2 flex items-center gap-1.5">
-                    <Video className="w-3.5 h-3.5 text-primary" /> What to include
-                  </p>
-                  <ul className="space-y-1 text-xs text-muted-foreground">
-                    {[
-                      "Your role and company",
-                      "What you did day to day",
-                      "Key achievements",
-                      "Tools or skills used",
-                    ].map((g) => (
-                      <li key={g} className="flex items-start gap-2">
-                        <span className="mt-1.5 w-1 h-1 rounded-full bg-muted-foreground flex-shrink-0" />
-                        <span>{g}</span>
-                      </li>
-                    ))}
-                  </ul>
-                  <p className="text-xs text-muted-foreground mt-2 italic">
-                    No need to be perfect. Just be clear and honest.
-                  </p>
-                </div>
               </div>
             )}
           </div>
