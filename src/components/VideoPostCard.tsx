@@ -16,44 +16,83 @@ import { toast } from "sonner";
 import PostActionsMenu from "@/components/PostActionsMenu";
 import { isRealThumbnail } from "@/lib/videoPoster";
 import { useSignedPosterUrl } from "@/lib/videoUrl";
+import {
+  AUTOPLAY_VISIBILITY_THRESHOLD,
+  readAutoplayEnvironment,
+  selectActiveVideo,
+} from "@/lib/feedAutoplay";
 import { sharePost } from "@/lib/sharePost";
 
-// Global single-video coordinator: ensures only ONE feed video plays at a time.
-// Each card registers its <video> element; when one starts playing, all others pause.
-const feedVideoRegistry = new Set<HTMLVideoElement>();
-function registerFeedVideo(v: HTMLVideoElement) {
-  feedVideoRegistry.add(v);
+// Step 2.4: single-video autoplay coordinator.
+// Every mounted feed card reports its visibility ratio; the coordinator
+// plays only the most visible card at/above 60% (muted), pauses the rest,
+// honours tap-to-pause / tap-to-play overrides, and never autoplays when
+// reduced-motion or data-saver is on. Signed-out cards have no playable
+// element (Step 1.2 fail-closed), so they can never be started here.
+interface FeedVideoEntry {
+  el: HTMLVideoElement | null;
+  ratio: number;
+  ready: boolean;
 }
-function unregisterFeedVideo(v: HTMLVideoElement) {
-  feedVideoRegistry.delete(v);
-}
-function pauseAllExcept(current: HTMLVideoElement | null) {
-  feedVideoRegistry.forEach((v) => {
-    if (v !== current && !v.paused) {
-      try { v.pause(); } catch { /* noop */ }
-    }
-  });
-}
+const feedVideos = new Map<string, FeedVideoEntry>();
+const userPausedIds = new Set<string>();
+let userPlayId: string | null = null;
+let unmutedId: string | null = null;
 
-const tryPlayVideo = (v: HTMLVideoElement | null, muted: boolean) => {
-  if (!v) return;
-  pauseAllExcept(v);
-  v.muted = muted;
+function safePlay(v: HTMLVideoElement) {
   v.playsInline = true;
   const p = v.play();
   if (p && typeof p.catch === "function") {
     p.catch(() => { /* autoplay blocked — user can tap to play */ });
   }
-};
+}
+function safePause(v: HTMLVideoElement | null) {
+  if (v && !v.paused) {
+    try { v.pause(); } catch { /* noop */ }
+  }
+}
+
+function recomputeFeedAutoplay() {
+  if (typeof document !== "undefined" && document.hidden) {
+    feedVideos.forEach((e) => safePause(e.el));
+    return;
+  }
+  const candidates = [...feedVideos.entries()]
+    .filter(([, e]) => e.el && e.ready)
+    .map(([id, e]) => ({ id, ratio: e.ratio }));
+  const activeId = selectActiveVideo({
+    candidates,
+    env: readAutoplayEnvironment(),
+    userPlayId,
+    userPausedIds,
+  });
+  feedVideos.forEach((e, id) => {
+    if (!e.el) return;
+    if (id === activeId) {
+      // Only one audible video: everything else stays muted (and paused).
+      e.el.muted = id !== unmutedId;
+      if (e.el.paused) safePlay(e.el);
+    } else {
+      safePause(e.el);
+    }
+  });
+}
+
+let visibilityListenerInstalled = false;
+function ensureVisibilityListener() {
+  if (visibilityListenerInstalled || typeof document === "undefined") return;
+  visibilityListenerInstalled = true;
+  document.addEventListener("visibilitychange", recomputeFeedAutoplay);
+}
 
 const VideoPostCard = ({ post }: { post: VideoPost }) => {
   // Step 1.2: posters are private-bucket files — sign them like the video.
   const signedPoster = useSignedPosterUrl(
     isRealThumbnail(post.thumbnail) ? post.thumbnail : undefined
   );
-  const [inView, setInView] = useState(false);
   const [shouldMountVideo, setShouldMountVideo] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(false);
   const [liked, setLiked] = useState(false);
   const [likeCount, setLikeCount] = useState(0);
   const [commentCount, setCommentCount] = useState(0);
@@ -176,43 +215,72 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
     }
   };
 
+  // Step 2.4: report visibility to the coordinator. Mount the <video>
+  // only near the viewport (poster-first); the coordinator decides the
+  // single playing card from all reported ratios.
   useEffect(() => {
+    ensureVisibilityListener();
+    const entry: FeedVideoEntry = { el: null, ratio: 0, ready: false };
+    feedVideos.set(post.id, entry);
     const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) setShouldMountVideo(true);
-        setInView(entry.isIntersecting && entry.intersectionRatio >= 0.35);
+      ([e]) => {
+        entry.ratio = e.isIntersecting ? e.intersectionRatio : 0;
+        if (e.isIntersecting) setShouldMountVideo(true);
+        // Leaving view clears manual overrides so the card can autoplay
+        // again next time it scrolls in.
+        if (entry.ratio < AUTOPLAY_VISIBILITY_THRESHOLD) {
+          userPausedIds.delete(post.id);
+          if (userPlayId === post.id && entry.ratio === 0) userPlayId = null;
+          if (unmutedId === post.id && entry.ratio === 0) unmutedId = null;
+        }
+        recomputeFeedAutoplay();
       },
-      { threshold: [0, 0.25, 0.35, 0.5, 0.75, 1], rootMargin: "300px 0px" }
+      { threshold: [0, 0.25, 0.5, 0.6, 0.75, 0.9, 1], rootMargin: "300px 0px" }
     );
     if (cardRef.current) observer.observe(cardRef.current);
-    return () => observer.disconnect();
-  }, []);
-
-  // Register/unregister the underlying <video> in the global registry.
-  useEffect(() => {
-    const v = videoRef.current;
-    if (!v) return;
-    registerFeedVideo(v);
     return () => {
-      unregisterFeedVideo(v);
-      try { v.pause(); } catch { /* noop */ }
+      observer.disconnect();
+      safePause(entry.el);
+      feedVideos.delete(post.id);
+      userPausedIds.delete(post.id);
+      if (userPlayId === post.id) userPlayId = null;
+      if (unmutedId === post.id) unmutedId = null;
+      recomputeFeedAutoplay();
     };
-  }, [post.videoUrl, shouldMountVideo, videoReady]);
+  }, [post.id]);
 
-  // Autoplay the in-view feed video once it is ready to play.
+  // Keep the coordinator's element/ready view in sync with the mounted video.
   useEffect(() => {
-    const v = videoRef.current;
-    if (!v) return;
-    if (inView && videoReady) {
-      tryPlayVideo(v, muted);
-    } else {
-      try { v.pause(); } catch { /* noop */ }
-    }
-  }, [inView, videoReady, muted, post.videoUrl]);
+    const entry = feedVideos.get(post.id);
+    if (!entry) return;
+    entry.el = videoRef.current;
+    entry.ready = videoReady;
+    recomputeFeedAutoplay();
+  }, [post.id, post.videoUrl, shouldMountVideo, videoReady]);
 
   const handleVideoReady = () => {
     setVideoReady(true);
-    if (inView) tryPlayVideo(videoRef.current, muted);
+  };
+
+  // Tap toggles play/pause (Step 2.4). Opening the post stays available
+  // via the title and the comment action.
+  const togglePlayPause = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const v = videoRef.current;
+    if (!v || !videoReady) {
+      navigate(`/post/${post.id}`);
+      return;
+    }
+    if (v.paused) {
+      userPausedIds.delete(post.id);
+      userPlayId = post.id;
+      recomputeFeedAutoplay();
+    } else {
+      userPausedIds.add(post.id);
+      if (userPlayId === post.id) userPlayId = null;
+      safePause(v);
+      recomputeFeedAutoplay();
+    }
   };
 
   const toggleMute = (e: React.MouseEvent) => {
@@ -220,9 +288,16 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
     const v = videoRef.current;
     if (!v) return;
     const next = !muted;
-    v.muted = next;
     setMuted(next);
-    if (!next) tryPlayVideo(v, false);
+    if (!next) {
+      // Unmuting makes this the one audible (and playing) video.
+      unmutedId = post.id;
+      userPausedIds.delete(post.id);
+      userPlayId = post.id;
+    } else if (unmutedId === post.id) {
+      unmutedId = null;
+    }
+    recomputeFeedAutoplay();
   };
 
   // Badge styles: OPEN TO WORK (green), HIRING (blue), WORKPLACE (primary), COMMUNITY (neutral)
@@ -246,7 +321,7 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
       className="bg-card rounded-xl overflow-hidden card-shadow hover:card-shadow-hover transition-shadow duration-300"
     >
       {/* Video thumbnail */}
-      <div className="relative aspect-video bg-black overflow-hidden group cursor-pointer" onClick={() => navigate(`/post/${post.id}`)}>
+      <div className="relative aspect-video bg-black overflow-hidden group cursor-pointer" onClick={togglePlayPause}>
         {post.videoUrl && shouldMountVideo ? (
           <SecureVideo
             ref={videoRef}
@@ -256,11 +331,12 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
             muted={muted}
             playsInline
             loop
-            autoPlay={inView}
-            preload={inView ? "auto" : "metadata"}
+            preload="metadata"
             poster={signedPoster}
             onLoadedData={handleVideoReady}
             onCanPlay={handleVideoReady}
+            onPlay={() => setIsPlaying(true)}
+            onPause={() => setIsPlaying(false)}
           />
         ) : post.videoUrl ? (
           signedPoster ? (
@@ -275,12 +351,17 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
             <Play className="w-10 h-10 text-muted-foreground" />
           </div>
         )}
-        <div className="absolute inset-0 bg-foreground/20 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+        <div
+          className={`absolute inset-0 bg-foreground/20 flex items-center justify-center transition-opacity pointer-events-none ${
+            isPlaying ? "opacity-0 group-hover:opacity-100" : "opacity-100"
+          }`}
+          aria-hidden
+        >
           <div className="w-14 h-14 rounded-full bg-card/90 flex items-center justify-center">
             <Play className="w-6 h-6 text-primary ml-0.5" />
           </div>
         </div>
-        {post.videoUrl && (
+        {post.videoUrl && videoReady && (
           <button
             onClick={toggleMute}
             aria-label={muted ? "Unmute video" : "Mute video"}
@@ -326,10 +407,12 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
           <PostActionsMenu post={post} isOwner={isOwnPost} />
         </div>
 
-        {/* Job title */}
-        <h4 className="font-heading font-extrabold text-lg sm:text-xl text-card-foreground leading-tight tracking-tight">
-          {post.jobTitle}
-        </h4>
+        {/* Job title — opens the post (video tap now toggles play/pause) */}
+        <Link to={`/post/${post.id}`} className="block">
+          <h4 className="font-heading font-extrabold text-lg sm:text-xl text-card-foreground leading-tight tracking-tight hover:text-primary transition-colors">
+            {post.jobTitle}
+          </h4>
+        </Link>
 
         {/* Meta: location, job type, salary — labels differ for Open-to-Work seekers vs Hiring posts */}
         {kind === "open_to_work" ? (
