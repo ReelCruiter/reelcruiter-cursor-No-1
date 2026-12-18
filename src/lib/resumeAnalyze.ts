@@ -198,12 +198,24 @@ async function invokeAnalyzeResume(
     }
 
     const bio = typeof payload.bio === "string" ? payload.bio.trim().replace(/\s+/g, " ") : "";
-    if (!isAcceptableAiBio(bio, cvText)) return { ok: false, errorCode: "rejected" };
-
     const bioSource: BioSource =
       payload.bioSource === "ai" || payload.bioSource === "cv_summary"
         ? payload.bioSource
         : "ai";
+    // The edge function already validates AI bios (word count, complete
+    // sentences, copied-text guard, contact stripping) and saves them.
+    // Re-validating here with slightly different rules rejected good bios
+    // the server had accepted, and the fallback then overwrote the saved
+    // AI bio with the CV summary (live retest 2026-12-18). Trust a
+    // server-marked AI bio after basic sanity checks; keep the full
+    // client validation only for legacy payloads without bioSource.
+    const serverValidated =
+      payload.bioSource === "ai" &&
+      bio.length >= 40 &&
+      !/@|mailto:|tel:|\+\d{6,}/i.test(bio);
+    if (!serverValidated && !isAcceptableAiBio(bio, cvText)) {
+      return { ok: false, errorCode: "rejected" };
+    }
     return {
       ok: true,
       bio: bio.slice(0, 1200),
