@@ -463,6 +463,7 @@ export type Database = {
           avatar_url: string | null
           bio: string | null
           bio_user_edited: boolean
+          blur_phone_on_cv: boolean
           company_description: string | null
           company_facebook: string | null
           company_industry: string | null
@@ -495,6 +496,7 @@ export type Database = {
           avatar_url?: string | null
           bio?: string | null
           bio_user_edited?: boolean
+          blur_phone_on_cv?: boolean
           company_description?: string | null
           company_facebook?: string | null
           company_industry?: string | null
@@ -527,6 +529,7 @@ export type Database = {
           avatar_url?: string | null
           bio?: string | null
           bio_user_edited?: boolean
+          blur_phone_on_cv?: boolean
           company_description?: string | null
           company_facebook?: string | null
           company_industry?: string | null

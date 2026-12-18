@@ -14,7 +14,7 @@ export const PUBLIC_PROFILE_SELECT =
 
 /** Fields when loading/saving your own profile. */
 export const OWN_PROFILE_SELECT =
-  `${PUBLIC_PROFILE_SELECT}, resume_url, company_website, company_industry, company_size, bio_user_edited`;
+  `${PUBLIC_PROFILE_SELECT}, resume_url, company_website, company_industry, company_size, bio_user_edited, blur_phone_on_cv`;
 
 /**
  * Application statuses that keep an employer's CV access open (Step 1.2).
@@ -95,6 +95,11 @@ export function isMissingBioUserEditedColumn(error: { message?: string; code?: s
   return isMissingColumn(error, "bio_user_edited");
 }
 
+/** Step 1.3: true while the blur_phone_on_cv migration has not been applied yet. */
+export function isMissingBlurPhoneColumn(error: { message?: string; code?: string } | null): boolean {
+  return isMissingColumn(error, "blur_phone_on_cv");
+}
+
 /**
  * Load a profile row, with fallback when `company_location` is not migrated yet.
  */
@@ -109,14 +114,16 @@ export async function fetchProfileRow(userId: string, fields: string) {
 
   if (
     result.error &&
-    (isMissingCompanyLocationColumn(result.error) || isMissingBioUserEditedColumn(result.error))
+    (isMissingCompanyLocationColumn(result.error) ||
+      isMissingBioUserEditedColumn(result.error) ||
+      isMissingBlurPhoneColumn(result.error))
   ) {
     // Retry without the not-yet-migrated columns so profile loading keeps
     // working before the migrations are applied.
     const legacyFields = fields
       .split(",")
       .map((f) => f.trim())
-      .filter((f) => f !== "bio_user_edited")
+      .filter((f) => f !== "bio_user_edited" && f !== "blur_phone_on_cv")
       .join(", ");
     result = await supabase.from("profiles").select(legacyFields).eq("user_id", userId).maybeSingle();
   }
