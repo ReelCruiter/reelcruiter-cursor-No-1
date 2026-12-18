@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
   buildAnalyzeResumeBody,
+  buildExperienceInsertRows,
   buildModelChain,
   buildProfileUpdatePayload,
+  experienceDedupeKey,
   extractMissingColumn,
   hasSufficientCvText,
+  insertExperiencesWithColumnFallback,
   isModelUnavailableError,
   mergeProfileLookupResults,
+  normalizeExperienceDate,
   parseResumeStoragePath,
   resolveAnalyzeUserId,
   resolveBioSaveAction,
@@ -15,6 +19,7 @@ import {
   resumePathFromUrl,
   runModelChain,
   sanitizeCurrentRole,
+  sanitizeCvExperiences,
   updateProfileWithColumnFallback,
   type ModelAttemptOutcome,
 } from "@/lib/analyzeResumeContract";
@@ -428,5 +433,179 @@ describe("Step 1.1 analyze-resume contract", () => {
       status: 401,
       code: "unauthorized",
     });
+  });
+
+  it("normalises experience dates to the client's YYYY-MM format", () => {
+    expect(normalizeExperienceDate("2023-04")).toBe("2023-04");
+    expect(normalizeExperienceDate("2023-04-15")).toBe("2023-04");
+    expect(normalizeExperienceDate("4/2023")).toBe("2023-04");
+    expect(normalizeExperienceDate("April 2023")).toBe("2023-04");
+    expect(normalizeExperienceDate("Sep 2021")).toBe("2021-09");
+    expect(normalizeExperienceDate("2023")).toBe("2023-01");
+    expect(normalizeExperienceDate("2023-13")).toBe("");
+    expect(normalizeExperienceDate("present")).toBe("");
+    expect(normalizeExperienceDate(null)).toBe("");
+  });
+
+  it("sanitises AI experiences into insertable entries", () => {
+    const cleaned = sanitizeCvExperiences([
+      {
+        title: "Barista",
+        company: "Cafe Central",
+        start_date: "April 2023",
+        end_date: null,
+        is_current: true,
+        category: "hospitality",
+        description: "Serve guests and prepare coffee drinks.",
+        location: "Amsterdam",
+      },
+      {
+        title: "Sales Assistant",
+        company: "",
+        start_date: "2021-01",
+        end_date: "Present",
+        category: "Nonsense Category",
+        description: "Call me at +31 6 1234 5678",
+      },
+      { title: "No Dates Role", company: "Somewhere", start_date: "" },
+      { title: "Barista", company: "Cafe Central", start_date: "2023-04" },
+      "not an object",
+    ]);
+    expect(cleaned).toHaveLength(2);
+    expect(cleaned[0]).toEqual({
+      title: "Barista",
+      company: "Cafe Central",
+      startDate: "2023-04",
+      endDate: null,
+      isCurrent: true,
+      category: "Hospitality",
+      description: "Serve guests and prepare coffee drinks.",
+      location: "Amsterdam",
+    });
+    expect(cleaned[1].company).toBe("Unknown employer");
+    expect(cleaned[1].isCurrent).toBe(true);
+    expect(cleaned[1].endDate).toBeNull();
+    expect(cleaned[1].category).toBe("Other");
+    expect(cleaned[1].description).toBe("");
+    expect(sanitizeCvExperiences(undefined)).toEqual([]);
+    expect(sanitizeCvExperiences("nope")).toEqual([]);
+  });
+
+  it("builds experiences insert rows with real columns and dedupes against existing rows", () => {
+    const userId = "user-1";
+    const existing = new Set([
+      experienceDedupeKey(userId, "barista", "cafe central", "2023-04"),
+    ]);
+    const rows = buildExperienceInsertRows(
+      userId,
+      [
+        {
+          title: "Barista",
+          company: "Cafe Central",
+          startDate: "2023-04",
+          endDate: null,
+          isCurrent: true,
+          category: "Hospitality",
+          description: "Duplicate of an existing row.",
+          location: "Amsterdam",
+        },
+        {
+          title: "Waiter",
+          company: "Bistro Nine",
+          startDate: "2020-06",
+          endDate: "2023-03",
+          isCurrent: false,
+          category: "Hospitality",
+          description: "",
+          location: "",
+        },
+      ],
+      existing,
+      3
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toEqual({
+      user_id: "user-1",
+      title: "Waiter",
+      company: "Bistro Nine",
+      start_date: "2020-06",
+      end_date: "2023-03",
+      is_current: false,
+      category: "Hospitality",
+      sort_order: 3,
+    });
+  });
+
+  it("drops a missing experiences column (PGRST204) and retries the insert", async () => {
+    const batches: Array<Array<Record<string, unknown>>> = [];
+    const outcome = await insertExperiencesWithColumnFallback(
+      [
+        {
+          user_id: "user-1",
+          title: "Barista",
+          company: "Cafe Central",
+          start_date: "2023-04",
+          end_date: null,
+          is_current: true,
+          category: "Hospitality",
+          description: "Serve guests.",
+          sort_order: 0,
+        },
+      ],
+      async (batch) => {
+        batches.push(batch);
+        if (batches.length === 1) {
+          return {
+            error: {
+              code: "PGRST204",
+              message:
+                "Could not find the 'description' column of 'experiences' in the schema cache",
+            },
+          };
+        }
+        return { error: null };
+      }
+    );
+    expect(outcome).toEqual({
+      saved: true,
+      inserted: 1,
+      droppedColumns: ["description"],
+      reason: "saved",
+    });
+    expect(batches).toHaveLength(2);
+    expect(batches[1][0]).not.toHaveProperty("description");
+    expect(batches[1][0].title).toBe("Barista");
+  });
+
+  it("reports insert_error without retrying on a non-column failure, and no_new for zero rows", async () => {
+    let calls = 0;
+    const failed = await insertExperiencesWithColumnFallback(
+      [
+        {
+          user_id: "user-1",
+          title: "Barista",
+          company: "Cafe Central",
+          start_date: "2023-04",
+          end_date: null,
+          is_current: true,
+          category: "Hospitality",
+          sort_order: 0,
+        },
+      ],
+      async () => {
+        calls++;
+        return { error: { code: "42501", message: "permission denied" } };
+      }
+    );
+    expect(calls).toBe(1);
+    expect(failed).toEqual({
+      saved: false,
+      inserted: 0,
+      droppedColumns: [],
+      reason: "insert_error",
+    });
+
+    const none = await insertExperiencesWithColumnFallback([], async () => ({ error: null }));
+    expect(none).toEqual({ saved: true, inserted: 0, droppedColumns: [], reason: "no_new" });
   });
 });

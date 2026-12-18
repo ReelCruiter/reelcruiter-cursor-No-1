@@ -445,7 +445,7 @@ describe("Step 1.1 reliable AI bio generation", () => {
     // current_role is only returned to the client.
     expect(fn).toContain('PROFILE_AI_UPDATE_COLUMNS = ["bio"]');
     expect(fn).toContain("buildProfileUpdatePayload({ bio })");
-    expect(fn).toContain("currentRole: chainResult.value.currentRole");
+    expect(fn).toContain("currentRole: aiResult.currentRole");
     expect(fn).not.toMatch(/\.update\(\{[^}]*current_role/);
     expect(fn).not.toMatch(/current_role:\s*chainResult/);
     // A missing column (PGRST204) drops that column and retries, and a
@@ -460,6 +460,34 @@ describe("Step 1.1 reliable AI bio generation", () => {
     expect(fn).toContain('select("id, bio_user_edited")');
     expect(fn).toContain("resolveBioSaveAction(profile)");
     expect(fn).toContain("bioProtected: save.bioProtected");
+  });
+
+  it("edge function writes CV experiences to the real experiences table, non-fatally", () => {
+    const fn = readFileSync("supabase/functions/analyze-resume/index.ts", "utf8");
+    // The old deployed code inserted into a non-existent
+    // non-existent experiences table and returned a bare 500 after the AI
+    // had succeeded. Only the real table may be written now.
+    expect(fn).not.toContain("profile_" + "experiences");
+    expect(fn).toContain('from("experiences")');
+    expect(fn).toContain("saveCvExperiences(");
+    expect(fn).toContain("aiResult.experiences");
+    expect(fn).toContain("buildExperienceInsertRows(");
+    expect(fn).toContain("sanitizeCvExperiences(parsed.experiences)");
+    // Dedupe reads existing rows first; nothing is ever deleted.
+    expect(fn).toContain('select("title, company, start_date")');
+    expect(fn).toContain("experienceDedupeKey(");
+    expect(fn).not.toMatch(/from\("experiences"\)\s*\.delete/);
+    // Schema drift (missing description/location/sort_order) drops
+    // the column and retries instead of failing the whole save.
+    expect(fn).toContain("insertExperiencesWithColumnFallback");
+    expect(fn).toContain("experiences save dropped missing column");
+    // The experiences save can never lose the bio: failures are logged
+    // and the AI result still returns HTTP 200 with experiencesSaved.
+    expect(fn).toContain("experiences save failed (non-fatal)");
+    expect(fn).toContain("experiencesSaved: experiencesSave.saved");
+    expect(fn).toContain("experiencesInserted: experiencesSave.inserted");
+    // No silent bare 500s: the outer catch logs its cause.
+    expect(fn).toContain("unexpected error");
   });
 });
 

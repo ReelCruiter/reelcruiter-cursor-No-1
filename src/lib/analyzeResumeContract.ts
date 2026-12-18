@@ -481,6 +481,264 @@ export function resolveBioSaveAction(
   return "save";
 }
 
+/**
+ * Step 1.1 experiences fix: after a successful AI call the deployed
+ * function inserted CV experiences into a table
+ * that does not exist, and returned a bare 500 — losing a good bio to
+ * an unrelated write. The real table is `experiences` (user_id, title,
+ * company, start_date TEXT "YYYY-MM", end_date, is_current, video_url,
+ * category, timestamps; description/location/sort_order exist on the
+ * live table but not in the repo migrations, so the insert drops any
+ * column PostgREST reports missing (PGRST204) and retries). The write
+ * is non-fatal, never deletes rows, and dedupes on
+ * (user_id, title, company, start_date) so re-uploads cannot duplicate
+ * entries and manual rows are never touched. Mirrors the helpers in
+ * supabase/functions/analyze-resume/index.ts — keep in sync.
+ */
+export const EXPERIENCE_CATEGORIES: string[] = [
+  "Hospitality",
+  "Construction",
+  "IT / Technology",
+  "Software Engineering",
+  "Data & Analytics",
+  "Design & Creative",
+  "Product Management",
+  "Marketing",
+  "Sales",
+  "Customer Service",
+  "Healthcare",
+  "Logistics & Supply Chain",
+  "Finance & Accounting",
+  "Education & Training",
+  "Engineering",
+  "Manufacturing",
+  "Retail",
+  "Administration & Office",
+  "Human Resources",
+  "Legal",
+  "Real Estate",
+  "Media & Communications",
+  "Transportation & Driving",
+  "Agriculture",
+  "Security",
+  "Cleaning & Facilities",
+  "Beauty & Wellness",
+  "Sports & Fitness",
+  "Arts & Entertainment",
+  "Government & Public Sector",
+  "Non-profit & NGO",
+  "Other",
+];
+
+export type CvExperience = {
+  title: string;
+  company: string;
+  startDate: string;
+  endDate: string | null;
+  isCurrent: boolean;
+  category: string;
+  description: string;
+  location: string;
+};
+
+const EXPERIENCE_MONTHS: Record<string, number> = {
+  jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3,
+  apr: 4, april: 4, may: 5, jun: 6, june: 6, jul: 7, july: 7,
+  aug: 8, august: 8, sep: 9, sept: 9, september: 9, oct: 10,
+  october: 10, nov: 11, november: 11, dec: 12, december: 12,
+};
+
+/**
+ * Normalise an AI-provided date to the "YYYY-MM" text format the
+ * client writes (resumeParse parseMonthYear). Returns "" when the
+ * value cannot be read as a plausible month.
+ */
+export function normalizeExperienceDate(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const t = raw.trim();
+  const valid = (year: number, month: number) =>
+    year >= 1950 && year <= 2100 && month >= 1 && month <= 12
+      ? `${year}-${String(month).padStart(2, "0")}`
+      : "";
+
+  const iso = t.match(/^(\d{4})-(\d{1,2})(?:-\d{1,2})?$/);
+  if (iso) return valid(Number(iso[1]), Number(iso[2]));
+  const slash = t.match(/^(\d{1,2})\/(\d{4})$/);
+  if (slash) return valid(Number(slash[2]), Number(slash[1]));
+  const monthYear = t.match(/^([A-Za-z]+)\.?\s+(\d{4})$/);
+  if (monthYear) {
+    const month = EXPERIENCE_MONTHS[monthYear[1].toLowerCase()];
+    if (month) return valid(Number(monthYear[2]), month);
+    return "";
+  }
+  const yearOnly = t.match(/^(\d{4})$/);
+  if (yearOnly) return valid(Number(yearOnly[1]), 1);
+  return "";
+}
+
+function cleanExperienceText(raw: unknown, maxLength: number): string {
+  if (typeof raw !== "string") return "";
+  const text = raw.trim().replace(/\s+/g, " ").slice(0, maxLength);
+  if (/@|https?:|mailto:|tel:/i.test(text)) return "";
+  if (/\+?\d[\d\s\-()]{6,}\d/.test(text)) return "";
+  return text;
+}
+
+/**
+ * Clean the AI's experiences array into insertable entries. An entry
+ * needs a usable title and start date (start_date is NOT NULL); a
+ * missing company falls back to "Unknown employer" like the client
+ * parser. Categories are validated against the app's category list,
+ * defaulting to "Other". Capped at 12, deduped within the list.
+ */
+export function sanitizeCvExperiences(raw: unknown): CvExperience[] {
+  if (!Array.isArray(raw)) return [];
+  const out: CvExperience[] = [];
+  const seen = new Set<string>();
+
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const title = cleanExperienceText(rec.title, 120);
+    if (title.length < 2) continue;
+    const startDate = normalizeExperienceDate(rec.start_date ?? rec.startDate);
+    if (!startDate) continue;
+    const company = cleanExperienceText(rec.company, 120) || "Unknown employer";
+    const isCurrent =
+      rec.is_current === true ||
+      rec.isCurrent === true ||
+      (typeof rec.end_date === "string" && /present|current|now/i.test(rec.end_date));
+    const endDate = isCurrent ? null : normalizeExperienceDate(rec.end_date ?? rec.endDate) || null;
+    const categoryRaw = typeof rec.category === "string" ? rec.category.trim() : "";
+    const category =
+      EXPERIENCE_CATEGORIES.find((c) => c.toLowerCase() === categoryRaw.toLowerCase()) ??
+      "Other";
+
+    const key = `${title.toLowerCase()}|${company.toLowerCase()}|${startDate}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    out.push({
+      title,
+      company,
+      startDate,
+      endDate,
+      isCurrent,
+      category,
+      description: cleanExperienceText(rec.description, 300),
+      location: cleanExperienceText(rec.location, 80),
+    });
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
+/** Dedupe key for (user_id, title, company, start_date), case-insensitive. */
+export function experienceDedupeKey(
+  userId: string,
+  title: string,
+  company: string,
+  startDate: string
+): string {
+  const norm = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+  return `${norm(userId)}|${norm(title)}|${norm(company)}|${norm(startDate)}`;
+}
+
+export type ExperienceInsertRow = {
+  user_id: string;
+  title: string;
+  company: string;
+  start_date: string;
+  end_date: string | null;
+  is_current: boolean;
+  category: string;
+  description?: string;
+  location?: string;
+  sort_order: number;
+};
+
+/**
+ * Build `experiences` insert rows, skipping anything whose dedupe key
+ * already exists (existing rows or earlier in this batch). Existing
+ * rows are never modified or deleted. sort_order continues after the
+ * user's current row count.
+ */
+export function buildExperienceInsertRows(
+  userId: string,
+  experiences: CvExperience[],
+  existingKeys: Set<string>,
+  sortBase: number
+): ExperienceInsertRow[] {
+  const rows: ExperienceInsertRow[] = [];
+  const seen = new Set(existingKeys);
+  for (const exp of experiences) {
+    const key = experienceDedupeKey(userId, exp.title, exp.company, exp.startDate);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const row: ExperienceInsertRow = {
+      user_id: userId,
+      title: exp.title,
+      company: exp.company,
+      start_date: exp.startDate,
+      end_date: exp.isCurrent ? null : exp.endDate,
+      is_current: exp.isCurrent,
+      category: exp.category,
+      sort_order: sortBase + rows.length,
+    };
+    if (exp.description) row.description = exp.description;
+    if (exp.location) row.location = exp.location;
+    rows.push(row);
+  }
+  return rows;
+}
+
+export type ExperiencesSaveOutcome = {
+  saved: boolean;
+  inserted: number;
+  droppedColumns: string[];
+  reason: "saved" | "no_new" | "insert_error" | "empty_rows";
+};
+
+/**
+ * Insert experience rows, surviving schema drift: when PostgREST
+ * reports a missing column (PGRST204), drop that column from every row
+ * and retry, so the core columns still save. Never throws — callers
+ * treat any failure as non-fatal.
+ */
+export async function insertExperiencesWithColumnFallback(
+  rows: ExperienceInsertRow[],
+  runInsert: (
+    rows: Array<Record<string, unknown>>
+  ) => Promise<{ error: PostgrestLikeError | null }>,
+  onDrop?: (column: string) => void
+): Promise<ExperiencesSaveOutcome> {
+  if (rows.length === 0) {
+    return { saved: true, inserted: 0, droppedColumns: [], reason: "no_new" };
+  }
+  let current: Array<Record<string, unknown>> = rows.map((r) => ({ ...r }));
+  const droppedColumns: string[] = [];
+
+  while (current.length > 0 && Object.keys(current[0]).length > 0) {
+    const { error } = await runInsert(current.map((r) => ({ ...r })));
+    if (!error) {
+      return { saved: true, inserted: rows.length, droppedColumns, reason: "saved" };
+    }
+    const missing = extractMissingColumn(error);
+    if (!missing || !(missing in current[0])) {
+      return { saved: false, inserted: 0, droppedColumns, reason: "insert_error" };
+    }
+    current = current.map((r) => {
+      const copy = { ...r };
+      delete copy[missing];
+      return copy;
+    });
+    droppedColumns.push(missing);
+    onDrop?.(missing);
+  }
+
+  return { saved: false, inserted: 0, droppedColumns, reason: "empty_rows" };
+}
+
 export type AnalyzeUserResolution =
   | { ok: true; userId: string }
   | { ok: false; status: 401 | 403; code: "unauthorized" | "user_mismatch" };

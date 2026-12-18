@@ -26,7 +26,9 @@ Good skills: "Customer Service", "Team Leadership", "Operations Management"
 
 3. "current_role": The candidate's current or most recent job title as a short title only (for example "Barista" or "Retail Sales Associate"), taken from the CV. Use "" if the CV does not make it clear. Never invent a title, and never include an employer name, dates, or contact details.
 
-{"bio":"...","skills":["Customer Service","Team Leadership"],"current_role":"Barista"}`;
+4. "experiences": The candidate's work history as an array (newest first, at most 8 entries), taken only from the CV's work-history section. Each entry: "title" (job title), "company" (employer name), "start_date" ("YYYY-MM"), "end_date" ("YYYY-MM", or null when still in the role), "is_current" (true when still in the role), "category" (exactly one of: Hospitality, Construction, IT / Technology, Software Engineering, Data & Analytics, Design & Creative, Product Management, Marketing, Sales, Customer Service, Healthcare, Logistics & Supply Chain, Finance & Accounting, Education & Training, Engineering, Manufacturing, Retail, Administration & Office, Human Resources, Legal, Real Estate, Media & Communications, Transportation & Driving, Agriculture, Security, Cleaning & Facilities, Beauty & Wellness, Sports & Fitness, Arts & Entertainment, Government & Public Sector, Non-profit & NGO, Other), "description" (one short sentence about the role in your own fresh words, or ""), "location" (city if stated, or ""). Never invent roles, employers, or dates. Skip any role whose start date is not in the CV. Use [] when the CV has no clear work history.
+
+{"bio":"...","skills":["Customer Service","Team Leadership"],"current_role":"Barista","experiences":[{"title":"Barista","company":"Cafe Central","start_date":"2023-04","end_date":null,"is_current":true,"category":"Hospitality","description":"Serve guests and prepare coffee drinks during busy morning shifts.","location":"Amsterdam"}]}`;
 
 const MONTH_NAMES =
   /^(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)$/i;
@@ -690,6 +692,353 @@ async function saveGeneratedBio(
   };
 }
 
+/**
+ * Step 1.1 experiences fix: after a successful AI call the deployed
+ * function inserted CV experiences into a table
+ * that does not exist, and returned a bare 500 — losing a good bio to
+ * an unrelated write. The real table is `experiences` (user_id, title,
+ * company, start_date TEXT "YYYY-MM", end_date, is_current, video_url,
+ * category, timestamps; description/location/sort_order exist on the
+ * live table but not in the repo migrations, so the insert drops any
+ * column PostgREST reports missing (PGRST204) and retries). The write
+ * is non-fatal, never deletes rows, and dedupes on
+ * (user_id, title, company, start_date) so re-uploads cannot duplicate
+ * entries and manual rows are never touched. Mirrors the helpers in
+ * src/lib/analyzeResumeContract.ts — keep in sync.
+ */
+const EXPERIENCE_CATEGORIES: string[] = [
+  "Hospitality",
+  "Construction",
+  "IT / Technology",
+  "Software Engineering",
+  "Data & Analytics",
+  "Design & Creative",
+  "Product Management",
+  "Marketing",
+  "Sales",
+  "Customer Service",
+  "Healthcare",
+  "Logistics & Supply Chain",
+  "Finance & Accounting",
+  "Education & Training",
+  "Engineering",
+  "Manufacturing",
+  "Retail",
+  "Administration & Office",
+  "Human Resources",
+  "Legal",
+  "Real Estate",
+  "Media & Communications",
+  "Transportation & Driving",
+  "Agriculture",
+  "Security",
+  "Cleaning & Facilities",
+  "Beauty & Wellness",
+  "Sports & Fitness",
+  "Arts & Entertainment",
+  "Government & Public Sector",
+  "Non-profit & NGO",
+  "Other",
+];
+
+type CvExperience = {
+  title: string;
+  company: string;
+  startDate: string;
+  endDate: string | null;
+  isCurrent: boolean;
+  category: string;
+  description: string;
+  location: string;
+};
+
+const EXPERIENCE_MONTHS: Record<string, number> = {
+  jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3,
+  apr: 4, april: 4, may: 5, jun: 6, june: 6, jul: 7, july: 7,
+  aug: 8, august: 8, sep: 9, sept: 9, september: 9, oct: 10,
+  october: 10, nov: 11, november: 11, dec: 12, december: 12,
+};
+
+/**
+ * Normalise an AI-provided date to the "YYYY-MM" text format the
+ * client writes (resumeParse parseMonthYear). Returns "" when the
+ * value cannot be read as a plausible month.
+ */
+function normalizeExperienceDate(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const t = raw.trim();
+  const valid = (year: number, month: number) =>
+    year >= 1950 && year <= 2100 && month >= 1 && month <= 12
+      ? `${year}-${String(month).padStart(2, "0")}`
+      : "";
+
+  const iso = t.match(/^(\d{4})-(\d{1,2})(?:-\d{1,2})?$/);
+  if (iso) return valid(Number(iso[1]), Number(iso[2]));
+  const slash = t.match(/^(\d{1,2})\/(\d{4})$/);
+  if (slash) return valid(Number(slash[2]), Number(slash[1]));
+  const monthYear = t.match(/^([A-Za-z]+)\.?\s+(\d{4})$/);
+  if (monthYear) {
+    const month = EXPERIENCE_MONTHS[monthYear[1].toLowerCase()];
+    if (month) return valid(Number(monthYear[2]), month);
+    return "";
+  }
+  const yearOnly = t.match(/^(\d{4})$/);
+  if (yearOnly) return valid(Number(yearOnly[1]), 1);
+  return "";
+}
+
+function cleanExperienceText(raw: unknown, maxLength: number): string {
+  if (typeof raw !== "string") return "";
+  const text = raw.trim().replace(/\s+/g, " ").slice(0, maxLength);
+  if (/@|https?:|mailto:|tel:/i.test(text)) return "";
+  if (/\+?\d[\d\s\-()]{6,}\d/.test(text)) return "";
+  return text;
+}
+
+/**
+ * Clean the AI's experiences array into insertable entries. An entry
+ * needs a usable title and start date (start_date is NOT NULL); a
+ * missing company falls back to "Unknown employer" like the client
+ * parser. Categories are validated against the app's category list,
+ * defaulting to "Other". Capped at 12, deduped within the list.
+ */
+function sanitizeCvExperiences(raw: unknown): CvExperience[] {
+  if (!Array.isArray(raw)) return [];
+  const out: CvExperience[] = [];
+  const seen = new Set<string>();
+
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const title = cleanExperienceText(rec.title, 120);
+    if (title.length < 2) continue;
+    const startDate = normalizeExperienceDate(rec.start_date ?? rec.startDate);
+    if (!startDate) continue;
+    const company = cleanExperienceText(rec.company, 120) || "Unknown employer";
+    const isCurrent =
+      rec.is_current === true ||
+      rec.isCurrent === true ||
+      (typeof rec.end_date === "string" && /present|current|now/i.test(rec.end_date));
+    const endDate = isCurrent ? null : normalizeExperienceDate(rec.end_date ?? rec.endDate) || null;
+    const categoryRaw = typeof rec.category === "string" ? rec.category.trim() : "";
+    const category =
+      EXPERIENCE_CATEGORIES.find((c) => c.toLowerCase() === categoryRaw.toLowerCase()) ??
+      "Other";
+
+    const key = `${title.toLowerCase()}|${company.toLowerCase()}|${startDate}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    out.push({
+      title,
+      company,
+      startDate,
+      endDate,
+      isCurrent,
+      category,
+      description: cleanExperienceText(rec.description, 300),
+      location: cleanExperienceText(rec.location, 80),
+    });
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
+/** Dedupe key for (user_id, title, company, start_date), case-insensitive. */
+function experienceDedupeKey(
+  userId: string,
+  title: string,
+  company: string,
+  startDate: string
+): string {
+  const norm = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+  return `${norm(userId)}|${norm(title)}|${norm(company)}|${norm(startDate)}`;
+}
+
+type ExperienceInsertRow = {
+  user_id: string;
+  title: string;
+  company: string;
+  start_date: string;
+  end_date: string | null;
+  is_current: boolean;
+  category: string;
+  description?: string;
+  location?: string;
+  sort_order: number;
+};
+
+/**
+ * Build `experiences` insert rows, skipping anything whose dedupe key
+ * already exists (existing rows or earlier in this batch). Existing
+ * rows are never modified or deleted. sort_order continues after the
+ * user's current row count.
+ */
+function buildExperienceInsertRows(
+  userId: string,
+  experiences: CvExperience[],
+  existingKeys: Set<string>,
+  sortBase: number
+): ExperienceInsertRow[] {
+  const rows: ExperienceInsertRow[] = [];
+  const seen = new Set(existingKeys);
+  for (const exp of experiences) {
+    const key = experienceDedupeKey(userId, exp.title, exp.company, exp.startDate);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const row: ExperienceInsertRow = {
+      user_id: userId,
+      title: exp.title,
+      company: exp.company,
+      start_date: exp.startDate,
+      end_date: exp.isCurrent ? null : exp.endDate,
+      is_current: exp.isCurrent,
+      category: exp.category,
+      sort_order: sortBase + rows.length,
+    };
+    if (exp.description) row.description = exp.description;
+    if (exp.location) row.location = exp.location;
+    rows.push(row);
+  }
+  return rows;
+}
+
+type ExperiencesSaveOutcome = {
+  saved: boolean;
+  inserted: number;
+  droppedColumns: string[];
+  reason: "saved" | "no_new" | "insert_error" | "empty_rows";
+};
+
+/**
+ * Insert experience rows, surviving schema drift: when PostgREST
+ * reports a missing column (PGRST204), drop that column from every row
+ * and retry, so the core columns still save. Never throws — callers
+ * treat any failure as non-fatal.
+ */
+async function insertExperiencesWithColumnFallback(
+  rows: ExperienceInsertRow[],
+  runInsert: (
+    rows: Array<Record<string, unknown>>
+  ) => Promise<{ error: PostgrestLikeError | null }>,
+  onDrop?: (column: string) => void
+): Promise<ExperiencesSaveOutcome> {
+  if (rows.length === 0) {
+    return { saved: true, inserted: 0, droppedColumns: [], reason: "no_new" };
+  }
+  let current: Array<Record<string, unknown>> = rows.map((r) => ({ ...r }));
+  const droppedColumns: string[] = [];
+
+  while (current.length > 0 && Object.keys(current[0]).length > 0) {
+    const { error } = await runInsert(current.map((r) => ({ ...r })));
+    if (!error) {
+      return { saved: true, inserted: rows.length, droppedColumns, reason: "saved" };
+    }
+    const missing = extractMissingColumn(error);
+    if (!missing || !(missing in current[0])) {
+      return { saved: false, inserted: 0, droppedColumns, reason: "insert_error" };
+    }
+    current = current.map((r) => {
+      const copy = { ...r };
+      delete copy[missing];
+      return copy;
+    });
+    droppedColumns.push(missing);
+    onDrop?.(missing);
+  }
+
+  return { saved: false, inserted: 0, droppedColumns, reason: "empty_rows" };
+}
+
+type ExperiencesSaveResult = {
+  saved: boolean;
+  inserted: number;
+  droppedColumns: string[];
+  reason: string;
+};
+
+/**
+ * Persist CV experiences to the real `experiences` table. Existing
+ * rows are read first for dedupe and are never modified or deleted,
+ * so manual entries survive every CV re-upload. Fully non-fatal and
+ * logged: any failure returns saved:false and the caller still
+ * returns the AI bio with HTTP 200.
+ */
+async function saveCvExperiences(
+  // deno-lint-ignore no-explicit-any
+  userClient: any,
+  userId: string,
+  experiences: CvExperience[]
+): Promise<ExperiencesSaveResult> {
+  const fail = (reason: string): ExperiencesSaveResult => ({
+    saved: false,
+    inserted: 0,
+    droppedColumns: [],
+    reason,
+  });
+
+  if (!userClient) return fail("no_client");
+  if (experiences.length === 0) {
+    return { saved: true, inserted: 0, droppedColumns: [], reason: "none_provided" };
+  }
+
+  try {
+    const { data: existing, error: selectError } = await userClient
+      .from("experiences")
+      .select("title, company, start_date")
+      .eq("user_id", userId);
+    if (selectError) {
+      console.error("[analyze-resume] experiences save lookup failed", {
+        code: selectError.code ?? "unknown",
+        message: selectError.message?.slice(0, 300),
+      });
+      return fail("lookup_error");
+    }
+
+    const existingRows = Array.isArray(existing) ? existing : [];
+    const existingKeys = new Set(
+      existingRows.map((r: { title?: string; company?: string; start_date?: string }) =>
+        experienceDedupeKey(userId, r.title ?? "", r.company ?? "", r.start_date ?? "")
+      )
+    );
+    const rows = buildExperienceInsertRows(
+      userId,
+      experiences,
+      existingKeys,
+      existingRows.length
+    );
+
+    const outcome = await insertExperiencesWithColumnFallback(
+      rows,
+      async (batch) => {
+        const { error } = await userClient.from("experiences").insert(batch);
+        if (error) {
+          console.error("[analyze-resume] experiences save insert failed", {
+            code: error.code ?? "unknown",
+            message: error.message?.slice(0, 300),
+          });
+        }
+        return { error };
+      },
+      (column) =>
+        console.error("[analyze-resume] experiences save dropped missing column", { column })
+    );
+
+    console.log("[analyze-resume] experiences save", {
+      saved: outcome.saved,
+      inserted: outcome.inserted,
+      droppedColumns: outcome.droppedColumns,
+      reason: outcome.reason,
+    });
+    return outcome;
+  } catch (err) {
+    console.error("[analyze-resume] experiences save failed (non-fatal)", {
+      error: err instanceof Error ? err.message.slice(0, 300) : "unknown",
+    });
+    return fail("exception");
+  }
+}
+
 /** Extract plain text from PDF bytes (fallback path only). */
 async function extractTextFromPdfBytes(bytes: Uint8Array): Promise<string> {
   const pdfjs = await import("https://esm.sh/pdfjs-dist@4.2.67/build/pdf.mjs");
@@ -921,6 +1270,7 @@ Deno.serve(async (req) => {
       bio: string;
       skills: string[];
       currentRole: string;
+      experiences: CvExperience[];
     }>(
       ai.models,
       async (model, ctx) => {
@@ -931,7 +1281,7 @@ Deno.serve(async (req) => {
         if (ctx.feedback) {
           messages.push({
             role: "user",
-            content: `Your previous response could not be used because ${ctx.feedback}. Respond again with ONLY the JSON object: a fresh first-person bio of 2-3 sentences (about 35-80 words) based on the CV facts, in completely new wording that does not copy the CV, plus 6-8 skills and the current_role title (or "" if unclear).`,
+            content: `Your previous response could not be used because ${ctx.feedback}. Respond again with ONLY the JSON object: a fresh first-person bio of 2-3 sentences (about 35-80 words) based on the CV facts, in completely new wording that does not copy the CV, plus 6-8 skills, the current_role title (or "" if unclear), and the experiences array from the CV work history.`,
           });
         }
 
@@ -948,7 +1298,7 @@ Deno.serve(async (req) => {
               messages,
               response_format: { type: "json_object" },
               temperature: 0.2,
-              max_tokens: 700,
+              max_tokens: 1200,
             }),
             signal: AbortSignal.timeout(25000),
           });
@@ -1026,6 +1376,7 @@ Deno.serve(async (req) => {
           bio?: unknown;
           skills?: unknown;
           current_role?: unknown;
+          experiences?: unknown;
         } | null;
         if (!parsed) {
           return {
@@ -1050,33 +1401,72 @@ Deno.serve(async (req) => {
             bio,
             skills: sanitizeSkills(parsed.skills),
             currentRole: sanitizeCurrentRole(parsed.current_role),
+            experiences: sanitizeCvExperiences(parsed.experiences),
           },
         };
       }
     );
 
     if (chainResult.ok) {
-      // Persist the bio server-side (whitelisted columns, bio
-      // protection honoured, PGRST204-resilient). The save is
-      // non-fatal by design: whatever its outcome, the AI result is
-      // returned with HTTP 200 and the client persists it through its
-      // own save path as well — a profile-save hiccup must never lose
-      // a good bio or surface as a save-profile failure.
-      const save = await saveGeneratedBio(userClient, identity.userId, chainResult.value.bio);
-      console.log("[analyze-resume] profile save", {
-        saved: save.saved,
-        bioProtected: save.bioProtected,
-        droppedColumns: save.droppedColumns,
-        reason: save.reason,
-      });
+      // The AI succeeded: from here on NOTHING may turn this into an
+      // error response. Persist the bio server-side (whitelisted
+      // columns, bio protection honoured, PGRST204-resilient), then
+      // the CV experiences into the real `experiences` table (deduped,
+      // never deleting). Both saves are non-fatal and logged; the AI
+      // result is returned with HTTP 200 whatever their outcome, and
+      // the client persists through its own save path as well. (The
+      // previous deployed code inserted into a non-existent
+      // non-existent experiences table here and returned a bare 500,
+      // losing the bio — see saveCvExperiences.)
+      const aiResult = chainResult.value;
+      let save: BioSaveResult = {
+        saved: false,
+        bioProtected: false,
+        droppedColumns: [],
+        reason: "not_attempted",
+      };
+      let experiencesSave: ExperiencesSaveResult = {
+        saved: false,
+        inserted: 0,
+        droppedColumns: [],
+        reason: "not_attempted",
+      };
+      try {
+        save = await saveGeneratedBio(userClient, identity.userId, aiResult.bio);
+        console.log("[analyze-resume] profile save", {
+          saved: save.saved,
+          bioProtected: save.bioProtected,
+          droppedColumns: save.droppedColumns,
+          reason: save.reason,
+        });
+      } catch (err) {
+        console.error("[analyze-resume] profile save failed (non-fatal)", {
+          error: err instanceof Error ? err.message.slice(0, 300) : "unknown",
+        });
+        save = { ...save, reason: "exception" };
+      }
+      try {
+        experiencesSave = await saveCvExperiences(
+          userClient,
+          identity.userId,
+          aiResult.experiences
+        );
+      } catch (err) {
+        console.error("[analyze-resume] experiences save failed (non-fatal)", {
+          error: err instanceof Error ? err.message.slice(0, 300) : "unknown",
+        });
+        experiencesSave = { ...experiencesSave, reason: "exception" };
+      }
       return new Response(
         JSON.stringify({
-          bio: chainResult.value.bio,
-          skills: chainResult.value.skills,
-          currentRole: chainResult.value.currentRole,
+          bio: aiResult.bio,
+          skills: aiResult.skills,
+          currentRole: aiResult.currentRole,
           profileSaved: save.saved,
           bioProtected: save.bioProtected,
           droppedColumns: save.droppedColumns,
+          experiencesSaved: experiencesSave.saved,
+          experiencesInserted: experiencesSave.inserted,
         }),
         {
           headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -1105,8 +1495,14 @@ Deno.serve(async (req) => {
       }
     );
   } catch (err) {
+    // Pre-AI failures only reach here (every post-AI step is caught
+    // above and returns 200 with the bio). Log the cause — a bare,
+    // silent 500 is what made the experiences failure undebuggable.
     const message = err instanceof Error ? err.message : "Unexpected error";
-    return new Response(JSON.stringify({ error: message }), {
+    console.error("[analyze-resume] unexpected error", {
+      error: message.slice(0, 500),
+    });
+    return new Response(JSON.stringify({ error: message, code: "internal_error" }), {
       status: 500,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
