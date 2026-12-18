@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Plus, X, Trash2, Save, Camera, Video, Upload as UploadIcon, Loader2, Globe, Phone, Sparkles } from "lucide-react";
+import { Plus, X, Trash2, Save, Camera, Video, Upload as UploadIcon, Loader2, Globe, Phone } from "lucide-react";
 import {
   IconLinkedin,
   IconTwitter,
@@ -66,26 +66,6 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
   };
   const navigate = useNavigate();
   const [saving, setSaving] = useState(false);
-  const [regeneratingBio, setRegeneratingBio] = useState(false);
-
-  const onRegenerateBio = async () => {
-    setRegeneratingBio(true);
-    try {
-      const { regenerateBioWithAi } = await import("@/lib/regenerateBio");
-      const outcome = await regenerateBioWithAi();
-      if (outcome.status === "applied") {
-        toast.success("Fresh bio written from your CV");
-      } else if (outcome.status === "needs_review") {
-        toast.info("New bio ready — review it before it replaces yours");
-      } else if (outcome.status === "no_resume") {
-        toast.error("Upload a CV first, then AI can write your bio");
-      } else {
-        toast.error(outcome.message);
-      }
-    } finally {
-      setRegeneratingBio(false);
-    }
-  };
   const [socialsOpen, setSocialsOpen] = useState(false);
   const [introRecorderOpen, setIntroRecorderOpen] = useState(false);
   const introRecordRef = useRef<HTMLInputElement>(null);
@@ -258,26 +238,10 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
               </section>
               <JobSeekerResumeSection variant="edit" />
               <section className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <Label htmlFor="bio">Bio</Label>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={regeneratingBio || !profile.resumeUrl}
-                    onClick={onRegenerateBio}
-                  >
-                    {regeneratingBio ? (
-                      <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-                    ) : (
-                      <Sparkles className="w-3.5 h-3.5 mr-1.5" />
-                    )}
-                    Regenerate with AI
-                  </Button>
-                </div>
+                <Label htmlFor="bio">Bio</Label>
                 <p className="text-xs text-muted-foreground leading-relaxed">
                   {profile.resumeUrl
-                    ? "Written by AI from your CV when you upload it. You can edit anytime, or regenerate a fresh one."
+                    ? "Written by AI from your CV when you upload it. You can edit it anytime."
                     : "Upload a CV in Resume above and AI will write your bio. You can edit anytime."}
                 </p>
                 <Textarea id="bio" rows={4} value={profile.bio} onChange={(e) => updateProfile({ bio: e.target.value })} />

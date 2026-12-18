@@ -323,7 +323,9 @@ describe("Step 1.1 reliable AI bio generation", () => {
 
     expect(result.source).toBe("fallback");
     expect(result.errorCode).toBe("provider");
-    expect(resumeAiErrorMessage(result.errorCode, false)).toContain("AI service returned an error");
+    expect(resumeAiErrorMessage(result.errorCode, false)).toBe(
+      "The AI summary was unavailable. You can write your About in Edit Profile."
+    );
   });
 
   it("edge function logs provider failures and falls back to a known-good model", () => {
@@ -473,5 +475,36 @@ describe("Step 1.1 AI failure messaging", () => {
 
   it("says the CV's own summary was used when the bio was filled from the CV", () => {
     expect(resumeAiErrorMessage("quota", true)).toContain("summary from your CV");
+  });
+
+  it("uses upload-time guidance with no regenerate entry point in UI or messages", () => {
+    const codes = [
+      "quota",
+      "unconfigured",
+      "rejected",
+      "network",
+      "auth",
+      "provider",
+      "no_cv",
+      "unknown",
+    ] as const;
+
+    for (const code of codes) {
+      expect(resumeAiErrorMessage(code, true)).toBe(
+        "AI summary was unavailable. We used the summary from your CV — tap Edit Profile to make it your own."
+      );
+      expect(resumeAiErrorMessage(code, false)).not.toMatch(/regenerate/i);
+    }
+    expect(resumeAiErrorMessage("provider", false)).toBe(
+      "The AI summary was unavailable. You can write your About in Edit Profile."
+    );
+
+    const uiSources = [
+      readFileSync("src/pages/Onboarding.tsx", "utf8"),
+      readFileSync("src/components/EditProfileSheet.tsx", "utf8"),
+      readFileSync("src/lib/resumeAnalyze.ts", "utf8"),
+    ].join("\n");
+    expect(uiSources).not.toMatch(/Regenerate with AI|regenerateBioWithAi|onRegenerateBio/);
+    expect(uiSources).not.toContain("@/lib/regenerateBio");
   });
 });

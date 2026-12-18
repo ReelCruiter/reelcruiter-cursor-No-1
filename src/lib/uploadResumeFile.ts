@@ -74,8 +74,8 @@ export async function uploadResumeFile(
       return { filled, phoneBlurred, error: save.error };
     }
 
-    // Step 1.1: persist the extracted CV text next to the stored PDF so
-    // Regenerate with AI can re-analyse it in later sessions. The stored
+    // Step 1.1: persist the extracted CV text next to the stored PDF for
+    // any later stored-CV analysis. The stored
     // PDF itself may be the phone-blurred, image-only copy, which has no
     // text layer. Best-effort: never fail the upload over this.
     const { uploadResumeTextSidecar } = await import("@/lib/resumeTextCache");

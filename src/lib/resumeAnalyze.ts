@@ -107,7 +107,7 @@ async function invokeAnalyzeResume(
   try {
     // Step 1.1 contract fix: the edge function identifies the caller from
     // the Authorization JWT and cross-checks the body's userId, so every
-    // call path (sign-up upload, profile upload, Regenerate — all funnel
+    // CV-upload call path (sign-up upload and profile upload — both funnel
     // through here) must send the signed-in user's id.
     // getUser() is a network call and can fail transiently right after
     // sign-up; fall back to the locally stored session user instead of
@@ -125,7 +125,7 @@ async function invokeAnalyzeResume(
     }
     if (!userId) return { ok: false, errorCode: "auth" };
 
-    // Include the stored CV's storage path when one exists (Regenerate /
+    // Include the stored CV's storage path when one exists (profile
     // re-upload). The function verifies it belongs to this user and can
     // fall back to downloading it from the "resumes" bucket. During the
     // first sign-up upload no stored path exists yet — analysis runs
@@ -212,8 +212,8 @@ export async function analyzeResumeWithAi(
     // Step 1.1: when the AI summary truly fails we never invent template bio
     // text. The caller may use the user's own CV summary as a last resort;
     // otherwise the bio stays empty and the UI prompts the user to write
-    // their About (with a one-tap AI retry in Edit Profile). Skill
-    // inference from the CV text is unchanged.
+    // their About in Edit Profile. Skill inference from the CV text is
+    // unchanged.
     const skills = sanitizeProfileSkills(inferSkillsFromResume(cvText, parsed), 8, cvText);
 
     return {
@@ -265,48 +265,25 @@ export function resumeAiErrorMessage(
 ): string | null {
   if (!code) return null;
 
-  if (!bioFilled) {
-    switch (code) {
-      case "quota":
-        return "AI summary was unavailable (API credits). Add your About in Edit Profile, or tap Regenerate with AI to try again.";
-      case "unconfigured":
-        return "AI is not configured. Add your About manually in Edit Profile.";
-      case "rejected":
-        return "AI could not produce a clean summary from this CV. Tap Regenerate with AI in Edit Profile to try again, or write your About there.";
-      case "network":
-        return "Could not reach the AI service. Tap Regenerate with AI in Edit Profile to try again, or add your About manually.";
-      case "auth":
-        return "Please sign in again, then tap Regenerate with AI in Edit Profile — or add your About manually.";
-      case "provider":
-        return "The AI service returned an error. Tap Regenerate with AI in Edit Profile to try again, or add your About manually.";
-      case "no_cv":
-        return "We could not find your saved CV. Upload your CV again, then tap Regenerate with AI — or add your About manually.";
-      case "unknown":
-        return "AI summary was unavailable. Tap Regenerate with AI in Edit Profile to try again, or add your About manually.";
-      default:
-        return null;
-    }
-  }
-
   // bioFilled here means the summary written in the user's own CV was used
   // as a last resort after the AI failed.
+  if (bioFilled) {
+    return "AI summary was unavailable. We used the summary from your CV — tap Edit Profile to make it your own.";
+  }
+
   switch (code) {
-    case "quota":
-      return "AI summary was unavailable (API credits). We used the summary from your CV — tap Edit Profile to make it your own.";
-    case "unconfigured":
-      return "AI is not configured. We used the summary from your CV — tap Edit Profile to make it your own.";
-    case "rejected":
-      return "AI could not produce a clean summary. We used the summary from your CV — tap Edit Profile to make it your own.";
-    case "network":
-      return "Could not reach the AI service. We used the summary from your CV — tap Edit Profile to make it your own.";
     case "auth":
-      return "Please sign in again to use the AI summary. We used the summary from your CV — tap Edit Profile to make it your own.";
-    case "provider":
-      return "The AI service returned an error. We used the summary from your CV — tap Edit Profile to make it your own.";
+      return "Please sign in again to use the AI summary. You can write your About in Edit Profile.";
     case "no_cv":
-      return "We could not find your saved CV. We used the summary from your CV — tap Edit Profile to make it your own.";
+      return "We could not find your saved CV. Upload your CV again, or write your About in Edit Profile.";
+    case "unconfigured":
+      return "AI is not configured. You can write your About in Edit Profile.";
+    case "quota":
+    case "rejected":
+    case "network":
+    case "provider":
     case "unknown":
-      return "AI summary was unavailable. We used the summary from your CV — tap Edit Profile to make it your own.";
+      return "The AI summary was unavailable. You can write your About in Edit Profile.";
     default:
       return null;
   }

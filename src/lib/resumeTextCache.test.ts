@@ -29,7 +29,7 @@ const deps = (overrides: Partial<ResumeTextDeps>): ResumeTextDeps => ({
   ...overrides,
 });
 
-describe("Step 1.1 regenerate CV lookup", () => {
+describe("Step 1.1 stored CV text lookup", () => {
   it("stores the text sidecar under the user's own storage folder", () => {
     expect(resumeTextSidecarPath("user-123")).toBe("user-123/resume-text.txt");
   });

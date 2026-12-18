@@ -4,12 +4,12 @@ import { RESUME_BUCKET } from "@/lib/analyzeResumeContract";
 export { RESUME_BUCKET };
 
 /**
- * Step 1.1 fix: "Regenerate with AI" must re-read the CV text that the
- * upload originally extracted — not re-extract text from the stored PDF.
+ * Step 1.1 fix: later stored-CV analysis must re-read the CV text that
+ * the upload originally extracted — not re-extract text from the stored PDF.
  *
  * Why: when the user enables "Blur phone number on CV", the stored PDF is
  * a rasterized (image-only) copy with no text layer, so extracting text
- * from it yields nothing and Regenerate wrongly reported the CV missing.
+ * from it yields nothing and a later analysis would wrongly report the CV missing.
  * The stored file also lives behind a storage URL that a plain fetch()
  * cannot always read (private bucket), while supabase.storage.download
  * can.
@@ -106,8 +106,8 @@ const defaultDeps: ResumeTextDeps = {
 };
 
 /**
- * Resolve the CV text Regenerate should analyse, using the same source of
- * truth the upload wrote. `resumeUrl` is the profile's stored CV reference
+ * Resolve the CV text for a later stored-CV analysis, using the same source
+ * of truth the upload wrote. `resumeUrl` is the profile's stored CV reference
  * (profiles.resume_url / store profile.resumeUrl).
  */
 export async function resolveResumeText(

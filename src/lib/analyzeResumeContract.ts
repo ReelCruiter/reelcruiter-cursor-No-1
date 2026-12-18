@@ -4,7 +4,7 @@ import type { ParsedResume } from "@/lib/resumeParse";
  * Step 1.1 contract fix: the analyze-resume edge function identifies the
  * caller from the Authorization JWT and cross-checks the body's userId.
  * The client must therefore send the signed-in user's id on every call
- * (sign-up upload, profile upload and Regenerate all go through
+ * (sign-up upload and profile upload both go through
  * analyzeResumeWithAi). The edge function mirrors resolveAnalyzeUserId —
  * keep the two in sync.
  */
@@ -18,7 +18,7 @@ export interface AnalyzeResumeBody {
   };
   /**
    * Storage path of the CV in the "resumes" bucket, when the client
-   * already uploaded it (Regenerate / profile re-upload). The edge
+   * already uploaded it (profile re-upload). The edge
    * function verifies the path belongs to the caller and can fall back
    * to downloading it when no usable text was sent. Absent during the
    * first sign-up upload, where analysis runs before the file is stored
