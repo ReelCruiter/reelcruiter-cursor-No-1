@@ -555,6 +555,19 @@ describe("Step 1.1 reliable AI bio generation", () => {
     // No silent bare 500s: the outer catch logs its cause.
     expect(fn).toContain("unexpected error");
   });
+
+  it("client trusts a server-validated AI bio instead of re-rejecting it", () => {
+    const client = readFileSync("src/lib/resumeAnalyze.ts", "utf8");
+    // Live retest 2026-12-18: the server generated, validated and saved
+    // an AI bio (200, bioUpdated:true), but the client's stricter
+    // re-validation rejected it and the CV-summary fallback overwrote
+    // the saved AI bio. A payload marked bioSource "ai" must be trusted
+    // after basic sanity checks; full client validation is only for
+    // legacy payloads without bioSource.
+    expect(client).toContain('payload.bioSource === "ai"');
+    expect(client).toContain("serverValidated");
+    expect(client).toContain("if (!serverValidated && !isAcceptableAiBio(bio, cvText))");
+  });
 });
 
 describe("Update 10 honest bio messaging", () => {
