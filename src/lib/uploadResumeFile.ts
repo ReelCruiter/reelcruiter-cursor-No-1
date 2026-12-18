@@ -74,6 +74,11 @@ export async function uploadResumeFile(
       return { filled, phoneBlurred, error: save.error };
     }
 
+    // Step 1.1: a hand-edited About was kept; ask Accept / Edit / Discard.
+    if (filled.bioNeedsReview && filled.suggestedBio) {
+      useProfileStore.getState().setPendingBioReview({ suggestedBio: filled.suggestedBio });
+    }
+
     if (showToasts && toastId) {
       const { resumeAiErrorMessage } = await import("@/lib/resumeAnalyze");
       const aiWarning = resumeAiErrorMessage(filled.aiError, filled.bio);
@@ -87,7 +92,14 @@ export async function uploadResumeFile(
       if (filled.location) parts.push("location");
       if (phoneBlurred) parts.push("phone blurred");
 
-      if (aiWarning) {
+      if (filled.bioNeedsReview) {
+        toast.info(
+          parts.length
+            ? `CV saved (${parts.join(", ")}). Your About was kept — review the new suggestion.`
+            : "Your About was kept — review the new suggestion from your CV.",
+          { id: toastId, duration: 10000 }
+        );
+      } else if (aiWarning) {
         toast.warning(
           parts.length
             ? `CV saved (${parts.join(", ")}). ${aiWarning}`

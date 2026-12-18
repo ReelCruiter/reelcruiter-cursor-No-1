@@ -1,16 +1,21 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@/integrations/supabase/client", () => ({
+  supabase: { functions: { invoke: vi.fn() } },
+}));
 import {
   isGarbledBio,
   parseResumeText,
   repairFragmentedLine,
 } from "@/lib/resumeParse";
-import { buildFallbackBio, inferSkillsFromResume } from "@/lib/resumeSkillInference";
+import { inferSkillsFromResume } from "@/lib/resumeSkillInference";
 import { buildProfilePatchFromResume, shouldApplyAiBio } from "@/lib/applyResumeToProfile";
 import type { ProfileData } from "@/lib/profileStore";
 
 const baseProfile = (): ProfileData => ({
   name: "Jane Doe",
   bio: "",
+  bioUserEdited: false,
   city: "London",
   country: "United Kingdom",
   companyCity: "",
@@ -110,25 +115,19 @@ describe("buildProfilePatchFromResume AI bio", () => {
   });
 });
 
-describe("buildFallbackBio", () => {
-  it("writes a summary from parsed experience", () => {
-    const bio = buildFallbackBio({
-      name: "Jane Smith",
-      skills: [],
-      experiences: [
-        {
-          title: "Restaurant Manager",
-          company: "Bistro Central",
-          startDate: "2018-01",
-          endDate: null,
-          isCurrent: true,
-          category: "Hospitality",
-        },
-      ],
-    });
+import { resumeAiErrorMessage } from "@/lib/resumeAnalyze";
 
-    expect(bio).toMatch(/^I'm /);
-    expect(bio).toContain("Restaurant Manager");
-    expect(bio).toContain("Bistro Central");
+describe("Step 1.1 AI failure messaging", () => {
+  it("never claims a template About was written when the bio was not filled", () => {
+    for (const code of ["quota", "unconfigured", "rejected", "network", "unknown"] as const) {
+      const msg = resumeAiErrorMessage(code, false);
+      expect(msg).toBeTruthy();
+      expect(msg).not.toContain("We wrote");
+      expect(msg).toMatch(/About|summary/);
+    }
+  });
+
+  it("says the CV's own summary was used when the bio was filled from the CV", () => {
+    expect(resumeAiErrorMessage("quota", true)).toContain("summary from your CV");
   });
 });

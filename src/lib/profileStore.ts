@@ -1,5 +1,10 @@
 import { create } from "zustand";
-import { fetchProfileRow, isMissingCompanyLocationColumn, OWN_PROFILE_SELECT } from "@/lib/profileFields";
+import {
+  fetchProfileRow,
+  isMissingBioUserEditedColumn,
+  isMissingCompanyLocationColumn,
+  OWN_PROFILE_SELECT,
+} from "@/lib/profileFields";
 import { emptyExperiences as mockExperiences, emptyPosts as mockPosts } from "./models";
 import type { Experience, VideoPost } from "./models";
 import { supabase } from "@/integrations/supabase/client";
@@ -41,6 +46,9 @@ export interface Certificate {
 export interface ProfileData {
   name: string;
   bio: string;
+  /** Step 1.1: true when the bio was written/edited by the user by hand.
+   * CV uploads must ask before replacing such a bio. */
+  bioUserEdited: boolean;
   city: string;
   country: string;
   companyCity: string;
@@ -111,6 +119,12 @@ interface ProfileStore {
   updateExperience: (id: string, patch: Partial<Experience>) => Promise<{ error: string | null }>;
   removeExperience: (id: string) => Promise<{ error: string | null }>;
   applyResumeFromFile: (file: File) => Promise<ApplyResumeResult>;
+  // Step 1.1 bio review (Accept / Edit / Discard after a CV upload)
+  pendingBioReview: { suggestedBio: string } | null;
+  setPendingBioReview: (review: { suggestedBio: string } | null) => void;
+  acceptBioReview: () => Promise<{ error: string | null }>;
+  saveEditedBioReview: (bio: string) => Promise<{ error: string | null }>;
+  discardBioReview: () => void;
   // posts
   removePost: (id: string) => Promise<void>;
 }
@@ -194,6 +208,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
   profile: {
     name: "",
     bio: "",
+    bioUserEdited: false,
     city: "",
     country: "",
     companyCity: "",
@@ -290,6 +305,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
           getCurrentUser()?.email?.split("@")[0] ||
           "",
         bio: data?.bio || "",
+        bioUserEdited: Boolean((data as any)?.bio_user_edited),
         city,
         country,
         companyCity,
@@ -357,6 +373,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
       user_id: userId,
       full_name: profile.name,
       bio: profile.bio,
+      bio_user_edited: profile.bioUserEdited,
       location: formatLocation(profile.city, profile.country),
       company_location: formatLocation(profile.companyCity, profile.companyCountry) || null,
       avatar_url: profile.avatarUrl,
@@ -380,8 +397,10 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
       .from("profiles")
       .upsert(payload, { onConflict: "user_id" });
 
-    if (error && isMissingCompanyLocationColumn(error)) {
-      const { company_location: _omit, ...legacyPayload } = payload;
+    if (error && (isMissingCompanyLocationColumn(error) || isMissingBioUserEditedColumn(error))) {
+      // Retry without not-yet-migrated columns so saving keeps working
+      // before the migrations are applied.
+      const { company_location: _omitLocation, bio_user_edited: _omitBioFlag, ...legacyPayload } = payload;
       ({ error } = await supabase.from("profiles").upsert(legacyPayload, { onConflict: "user_id" }));
     }
 
@@ -447,7 +466,21 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
   },
 
   updateProfile: (patch) =>
-    set((s) => ({ profile: { ...s.profile, ...patch } })),
+    set((s) => {
+      // Step 1.1: a manual bio change marks the bio as user-edited, unless
+      // the caller sets the flag explicitly (CV apply / review actions do).
+      const bioEditedByHand =
+        patch.bio !== undefined &&
+        patch.bioUserEdited === undefined &&
+        patch.bio !== s.profile.bio;
+      return {
+        profile: {
+          ...s.profile,
+          ...patch,
+          ...(bioEditedByHand ? { bioUserEdited: true } : {}),
+        },
+      };
+    }),
 
   addSkill: (name) =>
     set((s) => ({
@@ -537,7 +570,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
   applyResumeFromFile: async (file) => {
     const { extractTextFromPdf, parseResumeText } = await import("./resumeParse");
     const { analyzeResumeWithAi } = await import("./resumeAnalyze");
-    const { buildProfilePatchFromResume } = await import("./applyResumeToProfile");
+    const { buildProfilePatchFromResume, bioReviewSuggestion } = await import("./applyResumeToProfile");
     const { preloadCitiesData } = await import("./locations");
 
     await preloadCitiesData();
@@ -564,6 +597,14 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
       replaceBioOnUpload: Boolean(aiProfile.bio?.trim()),
     });
     if (patch.bio) result.bio = true;
+
+    // Step 1.1: if the current bio was edited by hand, the patch above left
+    // it untouched; surface the new suggestion for Accept / Edit / Discard.
+    const suggestion = bioReviewSuggestion(profile, parsed, aiProfile.bio || undefined);
+    if (suggestion) {
+      result.bioNeedsReview = true;
+      result.suggestedBio = suggestion;
+    }
     if (patch.name) result.name = true;
     if (patch.city || patch.country) result.location = true;
 
@@ -578,6 +619,24 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
 
     return result;
   },
+
+  pendingBioReview: null,
+  setPendingBioReview: (review) => set({ pendingBioReview: review }),
+  acceptBioReview: async () => {
+    const review = get().pendingBioReview;
+    if (!review) return { error: null };
+    get().updateProfile({ bio: review.suggestedBio, bioUserEdited: false });
+    const save = await get().saveProfileToDb();
+    if (!save.error) set({ pendingBioReview: null });
+    return save;
+  },
+  saveEditedBioReview: async (bio) => {
+    get().updateProfile({ bio, bioUserEdited: true });
+    const save = await get().saveProfileToDb();
+    if (!save.error) set({ pendingBioReview: null });
+    return save;
+  },
+  discardBioReview: () => set({ pendingBioReview: null }),
 
   loadMyExperiencesFromDb: async () => {
     const { userId } = get();

@@ -1,9 +1,8 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { ParsedResume } from "@/lib/resumeParse";
-import { buildFallbackBio, inferSkillsFromResume } from "@/lib/resumeSkillInference";
+import { inferSkillsFromResume } from "@/lib/resumeSkillInference";
 import {
   isAcceptableAiBio,
-  isAcceptableFallbackBio,
   sanitizeProfileSkills,
   toTitleCaseSkill,
 } from "@/lib/resumeSkillFilter";
@@ -59,12 +58,14 @@ export async function analyzeResumeWithAi(
   const cvText = text.slice(0, 14000);
 
   const fallback = (errorCode: ResumeAiErrorCode): ResumeAiProfile => {
-    const candidateBio = buildFallbackBio(parsed).trim();
-    const bio = isAcceptableFallbackBio(candidateBio) ? candidateBio.slice(0, 1200) : "";
+    // Step 1.1: when the AI summary fails we never invent template bio text.
+    // The bio stays empty (or keeps the user's own CV summary, handled by the
+    // caller) and the UI prompts the user to write their About. Skill
+    // inference from the CV text is unchanged.
     const skills = sanitizeProfileSkills(inferSkillsFromResume(cvText, parsed), 8, cvText);
 
     return {
-      bio,
+      bio: "",
       skills,
       source: "fallback",
       errorCode,
@@ -139,17 +140,18 @@ export function resumeAiErrorMessage(
     }
   }
 
+  // bioFilled here means the summary written in the user's own CV was used.
   switch (code) {
     case "quota":
-      return "AI summary was unavailable (API credits). We wrote a professional About from your CV instead — you can edit it anytime.";
+      return "AI summary was unavailable (API credits). We used the summary from your CV — you can edit it anytime.";
     case "unconfigured":
-      return "AI is not configured. We wrote a professional About from your CV instead — you can edit it anytime.";
+      return "AI is not configured. We used the summary from your CV — you can edit it anytime.";
     case "rejected":
-      return "AI could not produce a clean summary. We used a basic About from your CV — refine it in Edit Profile if needed.";
+      return "AI could not produce a clean summary. We used the summary from your CV — refine it in Edit Profile if needed.";
     case "network":
-      return "Could not reach the AI service. We wrote a professional About from your CV instead.";
+      return "Could not reach the AI service. We used the summary from your CV.";
     case "unknown":
-      return "AI summary was unavailable. We wrote a professional About from your CV instead.";
+      return "AI summary was unavailable. We used the summary from your CV.";
     default:
       return null;
   }

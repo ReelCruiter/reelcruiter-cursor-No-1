@@ -11,6 +11,10 @@ export interface ApplyResumeResult {
   experiences: number;
   aiSource?: "ai" | "fallback";
   aiError?: "quota" | "unconfigured" | "rejected" | "network" | "unknown";
+  /** Step 1.1: a new bio suggestion exists but the current bio was edited by
+   * the user, so it was NOT applied. The UI asks Accept / Edit / Discard. */
+  bioNeedsReview?: boolean;
+  suggestedBio?: string;
 }
 
 function shouldFillBio(current: string, parsed: string): boolean {
@@ -34,6 +38,30 @@ function experienceKey(title: string, company: string): string {
   return `${title.toLowerCase().trim()}|${company.toLowerCase().trim()}`;
 }
 
+/**
+ * Step 1.1: a bio the user edited by hand is never overwritten by a CV
+ * upload without asking. Returns the suggested replacement bio when the user
+ * should be asked (Accept / Edit / Discard), or null when no review is
+ * needed (bio untouched, empty, or the suggestion matches the current bio).
+ */
+export function bioReviewSuggestion(
+  profile: ProfileData,
+  parsed: ParsedResume,
+  aiBio?: string
+): string | null {
+  const current = profile.bio.trim();
+  if (!profile.bioUserEdited || !current) return null;
+
+  const candidate = aiBio?.trim()
+    ? aiBio.slice(0, 1200)
+    : parsed.bio && shouldFillBio(profile.bio, parsed.bio)
+      ? parsed.bio
+      : "";
+  if (!candidate.trim()) return null;
+  if (candidate.trim() === current) return null;
+  return candidate;
+}
+
 export function buildProfilePatchFromResume(
   profile: ProfileData,
   parsed: ParsedResume,
@@ -44,14 +72,21 @@ export function buildProfilePatchFromResume(
   if (parsed.name && !profile.name.trim()) {
     patch.name = parsed.name;
   }
-  if (options?.aiBio) {
-    const shouldReplace =
-      options.replaceBioOnUpload || shouldApplyAiBio(profile.bio, options.aiBio);
-    if (shouldReplace) {
-      patch.bio = options.aiBio.slice(0, 1200);
+  // Step 1.1: never overwrite a hand-edited bio here; the caller surfaces
+  // bioReviewSuggestion() to the user instead.
+  const protectBio = profile.bioUserEdited && profile.bio.trim().length > 0;
+  if (!protectBio) {
+    if (options?.aiBio) {
+      const shouldReplace =
+        options.replaceBioOnUpload || shouldApplyAiBio(profile.bio, options.aiBio);
+      if (shouldReplace) {
+        patch.bio = options.aiBio.slice(0, 1200);
+        patch.bioUserEdited = false;
+      }
+    } else if (parsed.bio && shouldFillBio(profile.bio, parsed.bio)) {
+      patch.bio = parsed.bio;
+      patch.bioUserEdited = false;
     }
-  } else if (parsed.bio && shouldFillBio(profile.bio, parsed.bio)) {
-    patch.bio = parsed.bio;
   }
   if (parsed.city && parsed.country) {
     patch.city = parsed.city;

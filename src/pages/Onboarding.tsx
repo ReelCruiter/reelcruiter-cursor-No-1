@@ -72,13 +72,25 @@ export default function Onboarding() {
       const userId = await awaitCurrentUserId();
       if (userId && (bio.trim() || location.trim())) {
         const locationField = role === "employer" ? "company_location" : "location";
-        const { error } = await supabase
-          .from("profiles")
-          .update({
-            bio: bio.trim() || null,
-            [locationField]: location.trim() || null,
-          })
-          .eq("user_id", userId);
+        // Step 1.1: if the user changed the CV-generated About here, mark it
+        // as user-edited so later CV uploads ask before replacing it.
+        const bioChangedByUser = bio.trim() !== profile.bio.trim();
+        const payload: {
+          bio: string | null;
+          location?: string | null;
+          company_location?: string | null;
+          bio_user_edited?: boolean;
+        } = {
+          bio: bio.trim() || null,
+          [locationField]: location.trim() || null,
+        };
+        if (bioChangedByUser) payload.bio_user_edited = true;
+        let { error } = await supabase.from("profiles").update(payload).eq("user_id", userId);
+        if (error && bioChangedByUser) {
+          // bio_user_edited column may not be migrated yet; save without it.
+          const { bio_user_edited: _omit, ...legacyPayload } = payload;
+          ({ error } = await supabase.from("profiles").update(legacyPayload).eq("user_id", userId));
+        }
         if (error) throw error;
       }
       // Hard navigation — same pattern as sign-in. Client-side navigate after

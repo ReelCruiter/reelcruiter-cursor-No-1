@@ -9,6 +9,7 @@ import PageLoader from "@/components/PageLoader";
 import RequireAuth from "./components/RequireAuth.tsx";
 import LastActivePing from "./components/LastActivePing.tsx";
 import NotificationListener from "./components/NotificationListener.tsx";
+import BioReviewDialog from "./components/BioReviewDialog.tsx";
 
 const Landing = lazy(() => import("./pages/Landing.tsx"));
 const Feed = lazy(() => import("./pages/Feed.tsx"));
@@ -47,6 +48,7 @@ const App = () => (
           <BrowserRouter>
             <LastActivePing />
             <NotificationListener />
+            <BioReviewDialog />
             <Suspense fallback={<PageLoader />}>
               <Routes>
                 <Route path="/" element={<Landing />} />

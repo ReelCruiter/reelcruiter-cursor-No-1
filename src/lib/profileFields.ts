@@ -6,16 +6,25 @@ export const PUBLIC_PROFILE_SELECT =
 
 /** Fields when loading/saving your own profile. */
 export const OWN_PROFILE_SELECT =
-  `${PUBLIC_PROFILE_SELECT}, company_website, company_industry, company_size`;
+  `${PUBLIC_PROFILE_SELECT}, company_website, company_industry, company_size, bio_user_edited`;
 
-export function isMissingCompanyLocationColumn(error: { message?: string; code?: string } | null): boolean {
+function isMissingColumn(error: { message?: string; code?: string } | null, column: string): boolean {
   if (!error) return false;
   const msg = (error.message || "").toLowerCase();
   return (
-    msg.includes("company_location") ||
+    msg.includes(column) ||
     error.code === "PGRST204" ||
     error.code === "42703"
   );
+}
+
+export function isMissingCompanyLocationColumn(error: { message?: string; code?: string } | null): boolean {
+  return isMissingColumn(error, "company_location");
+}
+
+/** Step 1.1: true while the bio_user_edited migration has not been applied yet. */
+export function isMissingBioUserEditedColumn(error: { message?: string; code?: string } | null): boolean {
+  return isMissingColumn(error, "bio_user_edited");
 }
 
 /**
@@ -30,8 +39,18 @@ export async function fetchProfileRow(userId: string, fields: string) {
     .eq("user_id", userId)
     .maybeSingle();
 
-  if (result.error && isMissingCompanyLocationColumn(result.error)) {
-    result = await supabase.from("profiles").select(fields).eq("user_id", userId).maybeSingle();
+  if (
+    result.error &&
+    (isMissingCompanyLocationColumn(result.error) || isMissingBioUserEditedColumn(result.error))
+  ) {
+    // Retry without the not-yet-migrated columns so profile loading keeps
+    // working before the migrations are applied.
+    const legacyFields = fields
+      .split(",")
+      .map((f) => f.trim())
+      .filter((f) => f !== "bio_user_edited")
+      .join(", ");
+    result = await supabase.from("profiles").select(legacyFields).eq("user_id", userId).maybeSingle();
   }
 
   return result;
