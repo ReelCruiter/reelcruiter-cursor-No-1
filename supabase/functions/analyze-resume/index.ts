@@ -28,7 +28,9 @@ Good skills: "Customer Service", "Team Leadership", "Operations Management"
 
 4. "experiences": The candidate's work history as an array (newest first, at most 8 entries), taken only from the CV's work-history section. Each entry: "title" (job title), "company" (employer name), "start_date" ("YYYY-MM"), "end_date" ("YYYY-MM", or null when still in the role), "is_current" (true when still in the role), "category" (exactly one of: Hospitality, Construction, IT / Technology, Software Engineering, Data & Analytics, Design & Creative, Product Management, Marketing, Sales, Customer Service, Healthcare, Logistics & Supply Chain, Finance & Accounting, Education & Training, Engineering, Manufacturing, Retail, Administration & Office, Human Resources, Legal, Real Estate, Media & Communications, Transportation & Driving, Agriculture, Security, Cleaning & Facilities, Beauty & Wellness, Sports & Fitness, Arts & Entertainment, Government & Public Sector, Non-profit & NGO, Other), "description" (one short sentence about the role in your own fresh words, or ""), "location" (city if stated, or ""). Never invent roles, employers, or dates. Skip any role whose start date is not in the CV. Use [] when the CV has no clear work history.
 
-{"bio":"...","skills":["Customer Service","Team Leadership"],"current_role":"Barista","experiences":[{"title":"Barista","company":"Cafe Central","start_date":"2023-04","end_date":null,"is_current":true,"category":"Hospitality","description":"Serve guests and prepare coffee drinks during busy morning shifts.","location":"Amsterdam"}]}`;
+5. "experience_level": Exactly one of "Entry level", "Mid level", "Senior", "Executive", judged from the CV's years and seniority of experience. Use "" when the CV does not make it clear. Never invent seniority the CV does not support.
+
+{"bio":"...","skills":["Customer Service","Team Leadership"],"current_role":"Barista","experience_level":"Mid level","experiences":[{"title":"Barista","company":"Cafe Central","start_date":"2023-04","end_date":null,"is_current":true,"category":"Hospitality","description":"Serve guests and prepare coffee drinks during busy morning shifts.","location":"Amsterdam"}]}`;
 
 const MONTH_NAMES =
   /^(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)$/i;
@@ -477,26 +479,56 @@ function mergeProfileLookupResults(
 }
 
 /**
- * Step 1.1 profile-save fix: the previously deployed function failed
- * every save with "Could not find the 'current_role' column of
- * 'profiles'" (PostgREST PGRST204) after the AI call had succeeded, so
- * a good bio was lost to one optional field. The real profiles schema
- * has NO current_role column: `role` is the account type
- * ('job_seeker' / 'employer', set at sign-up), skills live in
- * user_skills, and there is no job-title/headline column. The AI's
- * current_role is therefore returned in the response only and is NEVER
- * written to profiles (a job title in `role` would corrupt the
+ * Step 1.1 profile-save fix: deployed variants of this function have
+ * twice failed every save AFTER the AI call had succeeded — first with
+ * "Could not find the 'current_role' column of 'profiles'", then with
+ * "Could not find the 'experience_level' column of 'profiles'"
+ * (PostgREST PGRST204) — returning a bare HTTP 500 so a good bio never
+ * reached the client. Both fields were written by code paths that
+ * bypassed the whitelist/fallback below and rethrew the raw update
+ * error.
+ *
+ * Live profiles columns (verified in the Table Editor, 2026-12-18):
+ * id, user_id, full_name, bio, location, role, avatar_url,
+ * created_at, updated_at, active_mode, company_name,
+ * company_website, company_description, resume_url, industry,
+ * last_active_at, date_of_birth, gender, languages, open_to_work,
+ * availability, email_notifications_enabled,
+ * push_notifications_enabled, company_location, bio_user_edited.
+ * There is NO current_role and NO experience_level column: `role` is
+ * the account type ('job_seeker' / 'employer', set at sign-up) and
+ * skills live in user_skills. The AI's current_role and
+ * experience_level are therefore returned in the response only and are
+ * NEVER written to profiles (a job title in `role` would corrupt the
  * account type).
  *
- * The profile update is built from a whitelist of columns verified to
- * exist, and a PGRST204 "column not found" error drops the named
- * column and retries, so one optional/missing field can never fail the
- * whole bio save. A save failure is non-fatal: the AI result is still
- * returned (HTTP 200) and the client persists it through its own save
- * path. Mirrors the helpers in src/lib/analyzeResumeContract.ts — keep
- * in sync.
+ * Hard guarantee: the ONLY profiles write in this function is the
+ * single update inside saveGeneratedBio, built from the whitelist
+ * below (["bio"]) and run through updateProfileWithColumnFallback,
+ * which drops a PGRST204-named column and retries and converts even a
+ * thrown client error into a non-fatal outcome. After a successful AI
+ * parse the function ALWAYS returns HTTP 200 with the bio — the only
+ * non-200 responses are auth (401/403), no_cv (404, only when there
+ * is truly no CV/text), resume_unreadable (422), not_configured
+ * (503), and provider_error (502, only when the AI itself failed).
+ * Mirrors the helpers in src/lib/analyzeResumeContract.ts — keep in
+ * sync.
  */
 const PROFILE_AI_UPDATE_COLUMNS = ["bio"];
+
+/** Experience levels the AI may report; anything else sanitises to "". */
+const EXPERIENCE_LEVELS = ["Entry level", "Mid level", "Senior", "Executive"];
+
+/**
+ * Clean the AI's experience_level to one of EXPERIENCE_LEVELS, or ""
+ * when unusable. Returned to the client only — profiles has no
+ * experience_level column, so it is never written there.
+ */
+function sanitizeExperienceLevel(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const value = raw.trim().replace(/\s+/g, " ").toLowerCase();
+  return EXPERIENCE_LEVELS.find((level) => level.toLowerCase() === value) ?? "";
+}
 
 /** Clean the AI's current_role into a short job title, or "" when unusable. */
 function sanitizeCurrentRole(raw: unknown): string {
@@ -557,7 +589,12 @@ type ProfileSaveOutcome = {
  * Run a profiles update that survives schema drift: when PostgREST
  * reports a missing column (PGRST204), drop that column from the
  * payload and retry, so the remaining fields (the bio) still save.
- * Any other error stops immediately. Never throws.
+ * Any other error stops immediately. Never throws — a runUpdate that
+ * throws (network failure, client exception) is converted into an
+ * update_error outcome here, so no caller can accidentally turn a
+ * save hiccup into a 500 that loses a good bio. (The v14 failure
+ * escaped exactly this way: a write path outside this fallback
+ * rethrew the raw PGRST204 as a bare 500.)
  */
 async function updateProfileWithColumnFallback(
   payload: Record<string, unknown>,
@@ -570,7 +607,12 @@ async function updateProfileWithColumnFallback(
   const droppedColumns: string[] = [];
 
   while (Object.keys(current).length > 0) {
-    const { error } = await runUpdate({ ...current });
+    let error: PostgrestLikeError | null;
+    try {
+      ({ error } = await runUpdate({ ...current }));
+    } catch {
+      return { saved: false, droppedColumns, reason: "update_error" };
+    }
     if (!error) return { saved: true, droppedColumns, reason: "saved" };
 
     const missing = extractMissingColumn(error);
@@ -632,64 +674,78 @@ async function saveGeneratedBio(
 
   if (!userClient) return skip("no_client");
 
-  let profile: { id?: string; bio_user_edited?: boolean | null } | null = null;
-  const byUserId = await userClient
-    .from("profiles")
-    .select("id, bio_user_edited")
-    .eq("user_id", userId)
-    .maybeSingle();
-  if (byUserId.data) {
-    profile = byUserId.data;
-  } else if (!byUserId.error) {
-    const byId = await userClient
+  // Never throws: every step (lookup, protection check, whitelisted
+  // update) is contained here so the caller can always return the AI
+  // bio with HTTP 200. The update payload comes only from
+  // buildProfileUpdatePayload (whitelist ["bio"] — current_role and
+  // experience_level have no profiles column and are never written)
+  // and runs only through updateProfileWithColumnFallback.
+  try {
+    let profile: { id?: string; bio_user_edited?: boolean | null } | null = null;
+    const byUserId = await userClient
       .from("profiles")
       .select("id, bio_user_edited")
-      .eq("id", userId)
+      .eq("user_id", userId)
       .maybeSingle();
-    if (byId.data) profile = byId.data;
-    else if (byId.error) {
+    if (byUserId.data) {
+      profile = byUserId.data;
+    } else if (!byUserId.error) {
+      const byId = await userClient
+        .from("profiles")
+        .select("id, bio_user_edited")
+        .eq("id", userId)
+        .maybeSingle();
+      if (byId.data) profile = byId.data;
+      else if (byId.error) {
+        console.error("[analyze-resume] profile save lookup failed", {
+          code: byId.error.code ?? "unknown",
+          message: byId.error.message?.slice(0, 300),
+        });
+        return skip("lookup_error");
+      }
+    } else {
       console.error("[analyze-resume] profile save lookup failed", {
-        code: byId.error.code ?? "unknown",
-        message: byId.error.message?.slice(0, 300),
+        code: byUserId.error.code ?? "unknown",
+        message: byUserId.error.message?.slice(0, 300),
       });
       return skip("lookup_error");
     }
-  } else {
-    console.error("[analyze-resume] profile save lookup failed", {
-      code: byUserId.error.code ?? "unknown",
-      message: byUserId.error.message?.slice(0, 300),
-    });
-    return skip("lookup_error");
-  }
 
-  const action = resolveBioSaveAction(profile);
-  if (action === "no_profile") return skip("no_profile");
-  if (action === "protected") return skip("bio_user_edited", true);
+    const action = resolveBioSaveAction(profile);
+    if (action === "no_profile") return skip("no_profile");
+    if (action === "protected") return skip("bio_user_edited", true);
 
-  const profileId = profile!.id as string;
-  const payload = buildProfileUpdatePayload({ bio });
-  const outcome = await updateProfileWithColumnFallback(
-    payload,
-    async (p) => {
-      const { error } = await userClient.from("profiles").update(p).eq("id", profileId);
-      return { error };
-    },
-    (column) =>
-      console.error("[analyze-resume] profile save dropped missing column", { column })
-  );
+    const profileId = profile!.id as string;
+    const payload = buildProfileUpdatePayload({ bio });
+    const outcome = await updateProfileWithColumnFallback(
+      payload,
+      async (p) => {
+        const { error } = await userClient.from("profiles").update(p).eq("id", profileId);
+        return { error };
+      },
+      (column) =>
+        console.error("[analyze-resume] profile save dropped missing column", { column })
+    );
 
-  if (!outcome.saved) {
-    console.error("[analyze-resume] profile save failed (non-fatal)", {
-      reason: outcome.reason,
+    if (!outcome.saved) {
+      console.error("[analyze-resume] profile save failed (non-fatal)", {
+        reason: outcome.reason,
+        droppedColumns: outcome.droppedColumns,
+      });
+    }
+    return {
+      saved: outcome.saved,
+      bioProtected: false,
       droppedColumns: outcome.droppedColumns,
+      reason: outcome.reason,
+    };
+  } catch (err) {
+    console.error("[analyze-resume] profile save failed (non-fatal)", {
+      reason: "exception",
+      error: err instanceof Error ? err.message.slice(0, 300) : "unknown",
     });
+    return skip("exception");
   }
-  return {
-    saved: outcome.saved,
-    bioProtected: false,
-    droppedColumns: outcome.droppedColumns,
-    reason: outcome.reason,
-  };
 }
 
 /**
@@ -930,7 +986,14 @@ async function insertExperiencesWithColumnFallback(
   const droppedColumns: string[] = [];
 
   while (current.length > 0 && Object.keys(current[0]).length > 0) {
-    const { error } = await runInsert(current.map((r) => ({ ...r })));
+    let error: PostgrestLikeError | null;
+    try {
+      ({ error } = await runInsert(current.map((r) => ({ ...r }))));
+    } catch {
+      // A thrown client/network error is an insert_error outcome, never
+      // an exception escaping into the response path.
+      return { saved: false, inserted: 0, droppedColumns, reason: "insert_error" };
+    }
     if (!error) {
       return { saved: true, inserted: rows.length, droppedColumns, reason: "saved" };
     }
@@ -1270,6 +1333,7 @@ Deno.serve(async (req) => {
       bio: string;
       skills: string[];
       currentRole: string;
+      experienceLevel: string;
       experiences: CvExperience[];
     }>(
       ai.models,
@@ -1281,7 +1345,7 @@ Deno.serve(async (req) => {
         if (ctx.feedback) {
           messages.push({
             role: "user",
-            content: `Your previous response could not be used because ${ctx.feedback}. Respond again with ONLY the JSON object: a fresh first-person bio of 2-3 sentences (about 35-80 words) based on the CV facts, in completely new wording that does not copy the CV, plus 6-8 skills, the current_role title (or "" if unclear), and the experiences array from the CV work history.`,
+            content: `Your previous response could not be used because ${ctx.feedback}. Respond again with ONLY the JSON object: a fresh first-person bio of 2-3 sentences (about 35-80 words) based on the CV facts, in completely new wording that does not copy the CV, plus 6-8 skills, the current_role title (or "" if unclear), the experience_level (or "" if unclear), and the experiences array from the CV work history.`,
           });
         }
 
@@ -1376,6 +1440,7 @@ Deno.serve(async (req) => {
           bio?: unknown;
           skills?: unknown;
           current_role?: unknown;
+          experience_level?: unknown;
           experiences?: unknown;
         } | null;
         if (!parsed) {
@@ -1393,14 +1458,16 @@ Deno.serve(async (req) => {
 
         // A good bio is returned even when few skills survive filtering; the
         // client fills skills from its own CV inference in that case.
-        // current_role is sanitised and returned for the client only —
-        // profiles has no such column, so it is never written there.
+        // current_role and experience_level are sanitised and returned
+        // for the client only — profiles has neither column (verified
+        // live schema), so they are never written there.
         return {
           kind: "success",
           value: {
             bio,
             skills: sanitizeSkills(parsed.skills),
             currentRole: sanitizeCurrentRole(parsed.current_role),
+            experienceLevel: sanitizeExperienceLevel(parsed.experience_level),
             experiences: sanitizeCvExperiences(parsed.experiences),
           },
         };
@@ -1457,11 +1524,17 @@ Deno.serve(async (req) => {
         });
         experiencesSave = { ...experiencesSave, reason: "exception" };
       }
+      // HTTP 200 unconditionally from here: the AI succeeded, so the
+      // bio always reaches the client whatever the saves did. The
+      // experiences save above runs after the profile save in its own
+      // try/catch, so a profile-save failure can never skip it (in
+      // v14 a bare 500 aborted the request before experiences ran).
       return new Response(
         JSON.stringify({
           bio: aiResult.bio,
           skills: aiResult.skills,
           currentRole: aiResult.currentRole,
+          experienceLevel: aiResult.experienceLevel,
           profileSaved: save.saved,
           bioProtected: save.bioProtected,
           droppedColumns: save.droppedColumns,

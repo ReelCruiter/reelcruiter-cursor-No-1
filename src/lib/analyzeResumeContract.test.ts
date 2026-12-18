@@ -20,6 +20,7 @@ import {
   runModelChain,
   sanitizeCurrentRole,
   sanitizeCvExperiences,
+  sanitizeExperienceLevel,
   updateProfileWithColumnFallback,
   type ModelAttemptOutcome,
 } from "@/lib/analyzeResumeContract";
@@ -407,6 +408,88 @@ describe("Step 1.1 analyze-resume contract", () => {
       },
     }));
     expect(outcome).toEqual({ saved: false, droppedColumns: ["bio"], reason: "empty_payload" });
+  });
+
+  it("never lets experience_level or current_role into the profile payload (v14 regression)", () => {
+    // The v14 deployed function wrote experience_level to profiles and
+    // returned a bare HTTP 500 after a successful AI call. profiles
+    // has neither column (live schema verified 2026-12-18), so both
+    // fields are response-only and the whitelist must strip them even
+    // when handed in as candidate fields.
+    const payload = buildProfileUpdatePayload({
+      bio: "I am a barista with three years of cafe experience.",
+      experience_level: "Mid level",
+      experienceLevel: "Mid level",
+      current_role: "Barista",
+      currentRole: "Barista",
+    });
+    expect(payload).toEqual({ bio: "I am a barista with three years of cafe experience." });
+    expect(payload).not.toHaveProperty("experience_level");
+    expect(payload).not.toHaveProperty("current_role");
+  });
+
+  it("sanitises experience_level to a known level or empty string", () => {
+    expect(sanitizeExperienceLevel("Mid level")).toBe("Mid level");
+    expect(sanitizeExperienceLevel("  senior ")).toBe("Senior");
+    expect(sanitizeExperienceLevel("ENTRY LEVEL")).toBe("Entry level");
+    expect(sanitizeExperienceLevel("Executive")).toBe("Executive");
+    expect(sanitizeExperienceLevel("")).toBe("");
+    expect(sanitizeExperienceLevel(undefined)).toBe("");
+    expect(sanitizeExperienceLevel("guru")).toBe("");
+    expect(sanitizeExperienceLevel(5)).toBe("");
+  });
+
+  it("drops experience_level on PGRST204 and still saves the bio", async () => {
+    // Defence in depth: even if a payload somehow carried the
+    // non-existent column, the fallback drops it and the bio saves —
+    // the save can never surface as a 500.
+    const outcome = await updateProfileWithColumnFallback(
+      { bio: "I am a barista.", experience_level: "Mid level" },
+      async (payload) => {
+        if ("experience_level" in payload) {
+          return {
+            error: {
+              code: "PGRST204",
+              message:
+                "Could not find the 'experience_level' column of 'profiles' in the schema cache",
+            },
+          };
+        }
+        return { error: null };
+      }
+    );
+    expect(outcome).toEqual({ saved: true, droppedColumns: ["experience_level"], reason: "saved" });
+  });
+
+  it("converts a thrown update error into a non-fatal outcome (never rejects)", async () => {
+    // A runUpdate that throws (network/client exception) must resolve
+    // as update_error so the caller still returns HTTP 200 with the
+    // bio and profileSaved:false.
+    const outcome = await updateProfileWithColumnFallback({ bio: "I am a barista." }, async () => {
+      throw new Error("fetch failed");
+    });
+    expect(outcome).toEqual({ saved: false, droppedColumns: [], reason: "update_error" });
+  });
+
+  it("converts a thrown experiences insert error into insert_error (never rejects)", async () => {
+    const outcome = await insertExperiencesWithColumnFallback(
+      [
+        {
+          user_id: "u1",
+          title: "Barista",
+          company: "Cafe Central",
+          start_date: "2023-04",
+          end_date: null,
+          is_current: true,
+          category: "Hospitality",
+          sort_order: 0,
+        },
+      ],
+      async () => {
+        throw new Error("fetch failed");
+      }
+    );
+    expect(outcome).toEqual({ saved: false, inserted: 0, droppedColumns: [], reason: "insert_error" });
   });
 
   it("protects a hand-edited bio from the server-side save", () => {

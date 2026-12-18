@@ -371,6 +371,30 @@ export async function runModelChain<T>(
  */
 export const PROFILE_AI_UPDATE_COLUMNS = ["bio"] as const;
 
+/** Experience levels the AI may report; anything else sanitises to "". */
+export const EXPERIENCE_LEVELS = ["Entry level", "Mid level", "Senior", "Executive"] as const;
+
+/**
+ * Clean the AI's experience_level to one of EXPERIENCE_LEVELS, or ""
+ * when unusable. Returned to the client only — profiles has no
+ * experience_level column (live schema verified 2026-12-18: id,
+ * user_id, full_name, bio, location, role, avatar_url, created_at,
+ * updated_at, active_mode, company_name, company_website,
+ * company_description, resume_url, industry, last_active_at,
+ * date_of_birth, gender, languages, open_to_work, availability,
+ * email_notifications_enabled, push_notifications_enabled,
+ * company_location, bio_user_edited), so it is never written there.
+ * A deployed variant that wrote experience_level outside the
+ * whitelist/fallback returned a bare HTTP 500 after a successful AI
+ * call (v14); the hard guarantee is that after a successful AI parse
+ * the function ALWAYS returns HTTP 200 with the bio.
+ */
+export function sanitizeExperienceLevel(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const value = raw.trim().replace(/\s+/g, " ").toLowerCase();
+  return EXPERIENCE_LEVELS.find((level) => level.toLowerCase() === value) ?? "";
+}
+
 /** Clean the AI's current_role into a short job title, or "" when unusable. */
 export function sanitizeCurrentRole(raw: unknown): string {
   if (typeof raw !== "string") return "";
@@ -448,7 +472,15 @@ export async function updateProfileWithColumnFallback(
   const droppedColumns: string[] = [];
 
   while (Object.keys(current).length > 0) {
-    const { error } = await runUpdate({ ...current });
+    let error: PostgrestLikeError | null;
+    try {
+      ({ error } = await runUpdate({ ...current }));
+    } catch {
+      // A thrown client/network error becomes an update_error outcome
+      // here, so no caller can turn a save hiccup into a 500 that
+      // loses a good bio (the v14 escape).
+      return { saved: false, droppedColumns, reason: "update_error" };
+    }
     if (!error) return { saved: true, droppedColumns, reason: "saved" };
 
     const missing = extractMissingColumn(error);
@@ -719,7 +751,14 @@ export async function insertExperiencesWithColumnFallback(
   const droppedColumns: string[] = [];
 
   while (current.length > 0 && Object.keys(current[0]).length > 0) {
-    const { error } = await runInsert(current.map((r) => ({ ...r })));
+    let error: PostgrestLikeError | null;
+    try {
+      ({ error } = await runInsert(current.map((r) => ({ ...r }))));
+    } catch {
+      // A thrown client/network error is an insert_error outcome,
+      // never an exception escaping into the response path.
+      return { saved: false, inserted: 0, droppedColumns, reason: "insert_error" };
+    }
     if (!error) {
       return { saved: true, inserted: rows.length, droppedColumns, reason: "saved" };
     }

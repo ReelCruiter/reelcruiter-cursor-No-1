@@ -462,6 +462,44 @@ describe("Step 1.1 reliable AI bio generation", () => {
     expect(fn).toContain("bioProtected: save.bioProtected");
   });
 
+  it("edge function never writes experience_level to profiles and always returns 200 after AI success (v14 regression)", () => {
+    const fn = readFileSync("supabase/functions/analyze-resume/index.ts", "utf8");
+    // experience_level is sanitised and returned to the client only;
+    // profiles has no such column (live schema verified 2026-12-18).
+    expect(fn).toContain("sanitizeExperienceLevel(parsed.experience_level)");
+    expect(fn).toContain("experienceLevel: aiResult.experienceLevel");
+    expect(fn).not.toMatch(/\.update\(\{[^}]*experience_level/);
+    expect(fn).not.toMatch(/experience_level:\s*aiResult/);
+    expect(fn).not.toMatch(/\.upsert\(/);
+    // The only profiles write is the whitelisted update inside
+    // saveGeneratedBio, run through the PGRST204 fallback.
+    expect(fn.match(/\.from\("profiles"\)\.update\(/g)).toHaveLength(1);
+    expect(fn).toContain("buildProfileUpdatePayload({ bio })");
+    // Hard guarantee: after a successful AI parse, both saves are
+    // non-fatal (profile first, then experiences in its own try/catch)
+    // and the response is HTTP 200 with the full result payload. No
+    // raw save error may be returned as a 500.
+    expect(fn).toContain("profileSaved: save.saved");
+    expect(fn).toContain("experiencesSaved: experiencesSave.saved");
+    expect(fn).toContain("experiencesInserted: experiencesSave.inserted");
+    expect(fn).not.toContain("Could not save profile");
+    // Scope to the success block only (the outer catch's 500 is for
+    // pre-AI failures and must stay unreachable after AI success).
+    const okBlock = fn.slice(
+      fn.indexOf("if (chainResult.ok)"),
+      fn.indexOf("all attempts failed")
+    );
+    expect(okBlock).not.toContain("status: 500");
+    expect(okBlock).not.toContain("status: 502");
+    expect(okBlock.indexOf("await saveGeneratedBio")).toBeLessThan(
+      okBlock.indexOf("await saveCvExperiences")
+    );
+    // The fallback converts thrown client errors instead of letting
+    // them escape as a bare 500.
+    expect(fn).toContain('reason: "update_error"');
+    expect(fn).toContain('reason: "exception"');
+  });
+
   it("edge function writes CV experiences to the real experiences table, non-fatally", () => {
     const fn = readFileSync("supabase/functions/analyze-resume/index.ts", "utf8");
     // The old deployed code inserted into a non-existent
