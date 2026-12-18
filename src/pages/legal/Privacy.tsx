@@ -7,14 +7,16 @@ const H = ({ children }: { children: React.ReactNode }) => (
 export default function Privacy() {
   return (
     <LegalLayout title="Privacy Policy">
-      <p><strong>Last updated:</strong> [DATE]</p>
+      <p><strong>Last updated:</strong> 18 December 2026</p>
 
       <H>Who we are</H>
       <p>
-        Reelcruiter is operated by <strong>[LEGAL NAME]</strong>, KvK <strong>[NUMBER]</strong>,{" "}
-        <strong>[ADDRESS]</strong>, Netherlands ("we", "us"). We are the data controller for
-        personal data processed through reelcruiter.com. Privacy contact:{" "}
-        <strong>[privacy@reelcruiter.com]</strong>.
+        Reelcruiter is currently operated by <strong>Muhammad Abbas</strong> as a private
+        individual during its pilot phase ("we", "us"). Business registration details will be
+        added before paid services are offered. We are the data controller for personal data
+        processed through reelcruiter.com. For privacy questions, contact us through the{" "}
+        <a href="/contact" className="text-primary font-semibold hover:underline">contact form</a>{" "}
+        or via "Contact support" in Settings after signing in.
       </p>
 
       <H>What we collect, and why</H>
@@ -42,18 +44,18 @@ export default function Privacy() {
       <H>Who processes data for us</H>
       <p>
         We use service providers ("processors") only to run Reelcruiter, under data-processing
-        agreements: <strong>Supabase</strong> (database, authentication, file storage),{" "}
-        <strong>Vercel</strong> (website hosting), and <strong>[EMAIL PROVIDER]</strong>. Data is
-        stored in <strong>[EU/EEA region — confirm in Supabase settings]</strong>.
+        agreements: <strong>Supabase</strong> (database, authentication, file storage and account
+        emails) and <strong>Vercel</strong> (website hosting). Your data is stored in the{" "}
+        <strong>EU (Ireland)</strong>.
       </p>
 
       <H>How long we keep it</H>
       <ul className="list-disc pl-5 space-y-1">
-        <li><strong>Account and profile data:</strong> while your account is active. Delete your account and we delete this data within <strong>[30] days</strong>, except where law requires longer retention.</li>
+        <li><strong>Account and profile data:</strong> while your account is active. Delete your account and we delete this data within <strong>30 days</strong>, except where law requires longer retention.</li>
         <li><strong>Applications:</strong> if an application is rejected or withdrawn, the application data is deleted within <strong>28 days after the decision</strong> (withdrawn applications are deleted straight away).</li>
-        <li><strong>Job posts:</strong> while published, and <strong>[90] days</strong> after removal for dispute handling.</li>
-        <li><strong>Security logs:</strong> <strong>[90] days</strong>.</li>
-        <li><strong>Support messages:</strong> <strong>[12] months</strong> after resolution.</li>
+        <li><strong>Job posts:</strong> while published, and <strong>90 days</strong> after removal for dispute handling.</li>
+        <li><strong>Security logs:</strong> <strong>90 days</strong>.</li>
+        <li><strong>Support messages:</strong> <strong>12 months</strong> after resolution.</li>
       </ul>
 
       <H>Notifications</H>
@@ -74,7 +76,9 @@ export default function Privacy() {
         You can, at any time: access your data; <strong>download your data</strong> (Settings →
         "Download my data" — profile, applications, messages, and uploaded-file list); correct it;
         delete it; restrict or object to processing; and withdraw consent where consent was the
-        basis. Contact <strong>[privacy@reelcruiter.com]</strong> and we respond within one month.
+        basis. Contact us through the{" "}
+        <a href="/contact" className="text-primary font-semibold hover:underline">contact form</a>{" "}
+        and we respond within one month.
         You may also complain to the Dutch Data Protection Authority (Autoriteit Persoonsgegevens).
       </p>
 

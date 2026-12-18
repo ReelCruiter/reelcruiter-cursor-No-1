@@ -7,15 +7,16 @@ const H = ({ children }: { children: React.ReactNode }) => (
 export default function Terms() {
   return (
     <LegalLayout title="Terms of Service">
-      <p><strong>Last updated:</strong> [DATE]</p>
+      <p><strong>Last updated:</strong> 18 December 2026</p>
 
       <H>The service</H>
       <p>
-        Reelcruiter (<strong>[LEGAL NAME]</strong>, KvK <strong>[NUMBER]</strong>,{" "}
-        <strong>[ADDRESS]</strong>) is a platform where job seekers present themselves with a
-        profile, CV, and intro video/text/audio, and employers post jobs and review applications.
-        We provide the platform; we are not a party to any employment relationship and do not
-        guarantee jobs, hires, or responses.
+        Reelcruiter is currently operated by <strong>Muhammad Abbas</strong> as a private
+        individual during its pilot phase; business registration details will be added before
+        paid services are offered. Reelcruiter is a platform where job seekers present themselves
+        with a profile, CV, and intro video/text/audio, and employers post jobs and review
+        applications. We provide the platform; we are not a party to any employment relationship
+        and do not guarantee jobs, hires, or responses.
       </p>
 
       <H>Accounts</H>
@@ -62,17 +63,19 @@ export default function Terms() {
 
       <H>Fees</H>
       <p>
-        Pilot pricing, where it applies, is <strong>[€99–149 per location per month — confirm]</strong>,
-        invoiced <strong>[monthly in advance]</strong>. Fees and terms for paid plans are shown
-        before you subscribe; price changes apply from the next billing period with at least{" "}
-        <strong>[30] days'</strong> notice.
+        Reelcruiter is <strong>free during the founding pilot</strong>. Paid plans will be
+        announced before any charge is made — we will never start charging you without telling
+        you first and giving you the choice to subscribe or stop. Paid employer plans are
+        expected to be in the range of €99–149 per location per month; the exact price and terms
+        will be shown before you subscribe. Price changes apply from the next billing period with
+        at least <strong>30 days'</strong> notice.
       </p>
 
       <H>Availability and liability</H>
       <p>
         We aim for a reliable service but provide it "as is" without guarantees of uninterrupted
         availability. To the extent permitted by Dutch law, our liability is limited to the fees
-        you paid us in the <strong>[12] months</strong> before the claim, and we are not liable for
+        you paid us in the <strong>12 months</strong> before the claim, and we are not liable for
         indirect loss, lost profits, or hiring decisions made by employers. Nothing limits
         liability that cannot be limited by law.
       </p>
@@ -86,9 +89,11 @@ export default function Terms() {
 
       <H>Law</H>
       <p>
-        These Terms are governed by the law of the <strong>Netherlands</strong>. Disputes go to the
-        competent court in <strong>[CITY]</strong>, after a good-faith attempt to resolve them with
-        us first. Contact: <strong>[support@reelcruiter.com]</strong>.
+        These Terms are governed by the law of the <strong>Netherlands</strong>. Disputes go to
+        the competent court in the Netherlands, after a good-faith attempt to resolve them with us
+        first. You can contact us through the{" "}
+        <a href="/contact" className="text-primary font-semibold hover:underline">contact form</a>{" "}
+        or via "Contact support" in Settings after signing in.
       </p>
     </LegalLayout>
   );
