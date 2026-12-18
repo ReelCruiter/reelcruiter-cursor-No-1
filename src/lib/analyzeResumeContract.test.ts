@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   buildAnalyzeResumeBody,
+  hasSufficientCvText,
+  mergeProfileLookupResults,
   parseResumeStoragePath,
   resolveAnalyzeUserId,
+  resolveCvTextSource,
   resolveResumePathForUser,
   resumePathFromUrl,
 } from "@/lib/analyzeResumeContract";
@@ -92,6 +95,84 @@ describe("Step 1.1 analyze-resume contract", () => {
       status: 403,
       code: "resume_path_mismatch",
     });
+  });
+
+  it("treats 200+ chars of provided text as sufficient (onboarding text path)", () => {
+    expect(hasSufficientCvText("x".repeat(200))).toBe(true);
+    expect(hasSufficientCvText(`  ${"x".repeat(200)}  `)).toBe(true);
+    expect(hasSufficientCvText("x".repeat(199))).toBe(false);
+    expect(hasSufficientCvText("")).toBe(false);
+  });
+
+  it("never requires a stored CV when sufficient text is provided", () => {
+    const provided = "Barista with three years of cafe experience. ".repeat(6); // >200 chars
+    // Missing profile row / empty resume_url must not matter on this path.
+    expect(resolveCvTextSource({ providedText: provided, storedText: "" })).toEqual({
+      source: "text_provided",
+      text: provided.trim(),
+    });
+    // Stored text never overrides sufficient provided text.
+    expect(
+      resolveCvTextSource({ providedText: provided, storedText: "stored cv text ".repeat(20) })
+    ).toEqual({ source: "text_provided", text: provided.trim() });
+  });
+
+  it("falls back to the stored CV only when provided text is insufficient", () => {
+    const stored = "Stored CV text with enough content to analyse properly.";
+    expect(resolveCvTextSource({ providedText: "", storedText: stored })).toEqual({
+      source: "stored_cv",
+      text: stored,
+    });
+    expect(resolveCvTextSource({ providedText: "tiny", storedText: stored })).toEqual({
+      source: "stored_cv",
+      text: stored,
+    });
+  });
+
+  it("uses short-but-usable provided text rather than 404ing with no stored CV", () => {
+    const short = "Barista, Amsterdam, three years experience.";
+    expect(resolveCvTextSource({ providedText: short, storedText: "" })).toEqual({
+      source: "text_provided",
+      text: short,
+    });
+    expect(resolveCvTextSource({ providedText: "hi", storedText: "" })).toEqual({
+      source: "none",
+      text: "",
+    });
+    expect(resolveCvTextSource({ providedText: "", storedText: "" })).toEqual({
+      source: "none",
+      text: "",
+    });
+  });
+
+  it("resolves the profile by user_id first, then id, preserving query errors", () => {
+    const url = "https://x.supabase.co/storage/v1/object/public/resumes/u1/resume-1.pdf";
+    expect(
+      mergeProfileLookupResults({ data: { resume_url: url }, error: null }, null)
+    ).toEqual({ found: true, lookup: "found_by_user_id", resumeUrl: url, errorCode: null });
+
+    expect(
+      mergeProfileLookupResults(
+        { data: null, error: null },
+        { data: { resume_url: url }, error: null }
+      )
+    ).toEqual({ found: true, lookup: "found_by_id", resumeUrl: url, errorCode: null });
+
+    expect(mergeProfileLookupResults({ data: null, error: null }, { data: null, error: null })).toEqual(
+      { found: false, lookup: "not_found", resumeUrl: "", errorCode: null }
+    );
+
+    expect(
+      mergeProfileLookupResults(
+        { data: null, error: { code: "42703", message: "column missing" } },
+        { data: null, error: null }
+      )
+    ).toEqual({ found: false, lookup: "query_error", resumeUrl: "", errorCode: "42703" });
+
+    // A found row with an empty resume_url is found, just without a CV.
+    expect(
+      mergeProfileLookupResults({ data: { resume_url: null }, error: null }, null)
+    ).toEqual({ found: true, lookup: "found_by_user_id", resumeUrl: "", errorCode: null });
   });
 
   it("rejects calls with no identity at all", () => {

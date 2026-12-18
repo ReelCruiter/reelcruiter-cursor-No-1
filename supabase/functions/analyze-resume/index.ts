@@ -274,6 +274,82 @@ function resolveResumePathForUser(
   return { ok: true, path: "", source: "none" };
 }
 
+/**
+ * Step 1.1 404 fix: during sign-up onboarding the client sends extracted
+ * CV text BEFORE the file/profile record is fully stored
+ * (profiles.resume_url is still empty then). Sufficient provided text is
+ * analysed directly and never gated on a stored CV. Mirrors
+ * hasSufficientCvText / resolveCvTextSource / mergeProfileLookupResults
+ * in src/lib/analyzeResumeContract.ts — keep in sync.
+ */
+const MIN_SUFFICIENT_CV_TEXT = 200;
+const MIN_USABLE_CV_TEXT = 40;
+
+function hasSufficientCvText(text: string): boolean {
+  return text.trim().length >= MIN_SUFFICIENT_CV_TEXT;
+}
+
+function resolveCvTextSource(input: {
+  providedText: string;
+  storedText: string;
+}): { source: "text_provided" | "stored_cv" | "none"; text: string } {
+  const provided = input.providedText.trim();
+  const stored = input.storedText.trim();
+
+  if (provided.length >= MIN_SUFFICIENT_CV_TEXT) {
+    return { source: "text_provided", text: provided };
+  }
+  if (stored.length >= MIN_USABLE_CV_TEXT) {
+    return { source: "stored_cv", text: stored };
+  }
+  if (provided.length >= MIN_USABLE_CV_TEXT) {
+    return { source: "text_provided", text: provided };
+  }
+  return { source: "none", text: "" };
+}
+
+type ProfileLookupResult = {
+  data: { resume_url?: string | null } | null;
+  error: { code?: string; message?: string } | null;
+};
+
+function mergeProfileLookupResults(
+  byUserId: ProfileLookupResult,
+  byId: ProfileLookupResult | null
+): {
+  found: boolean;
+  lookup: "found_by_user_id" | "found_by_id" | "not_found" | "query_error";
+  resumeUrl: string;
+  errorCode: string | null;
+} {
+  if (byUserId.data) {
+    return {
+      found: true,
+      lookup: "found_by_user_id",
+      resumeUrl: byUserId.data.resume_url ?? "",
+      errorCode: null,
+    };
+  }
+  if (byId?.data) {
+    return {
+      found: true,
+      lookup: "found_by_id",
+      resumeUrl: byId.data.resume_url ?? "",
+      errorCode: null,
+    };
+  }
+  const error = byUserId.error ?? byId?.error ?? null;
+  if (error) {
+    return {
+      found: false,
+      lookup: "query_error",
+      resumeUrl: "",
+      errorCode: error.code ?? "unknown",
+    };
+  }
+  return { found: false, lookup: "not_found", resumeUrl: "", errorCode: null };
+}
+
 /** Extract plain text from PDF bytes (fallback path only). */
 async function extractTextFromPdfBytes(bytes: Uint8Array): Promise<string> {
   const pdfjs = await import("https://esm.sh/pdfjs-dist@4.2.67/build/pdf.mjs");
@@ -337,93 +413,148 @@ Deno.serve(async (req) => {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
-    // CV text: the client sends extracted text as the primary payload
-    // (sign-up analysis runs before the file is stored). When no usable
-    // text arrives, fall back to the caller's stored CV: resolve the
-    // profile by auth user id, read profiles.resume_url, and download
-    // from the "resumes" bucket. An explicit body resumePath is honoured
-    // only when it belongs to the caller.
-    let text = typeof body?.text === "string" ? body.text.trim() : "";
+    // CV text resolution (Step 1.1 404 fix). During sign-up onboarding
+    // the client sends the CV text it extracted in the browser BEFORE the
+    // file/profile record is fully stored, so profiles.resume_url is
+    // still empty at that moment. Sufficient provided text is therefore
+    // analysed directly and NEVER gated on a stored CV or profile row.
+    // Only when the provided text is missing/insufficient do we fall back
+    // to the stored CV (profile lookup by user_id, then id; resume_url;
+    // "resumes" bucket). Diagnostics (lengths/outcomes only — never CV
+    // text or secrets) make every outcome conclusive from the logs.
+    const providedText = typeof body?.text === "string" ? body.text.trim() : "";
+    const diagnostics: {
+      cvSource: string;
+      providedTextLength: number;
+      profileLookup: string;
+      profileErrorCode: string | null;
+      resumeUrlPresent: boolean;
+      derivedPathOk: boolean;
+      resumePathSource: string;
+      storedTextLength: number;
+    } = {
+      cvSource: "no_cv",
+      providedTextLength: providedText.length,
+      profileLookup: "skipped",
+      profileErrorCode: null,
+      resumeUrlPresent: false,
+      derivedPathOk: false,
+      resumePathSource: "none",
+      storedTextLength: 0,
+    };
 
-    let profileResumePath = "";
-    if (userClient) {
-      const { data: profileRow } = await userClient
-        .from("profiles")
-        .select("resume_url")
-        .eq("user_id", identity.userId)
-        .maybeSingle();
-      const parsedPath = parseResumeStoragePath(profileRow?.resume_url ?? "");
-      if (parsedPath && parsedPath.bucket === RESUME_BUCKET) {
-        profileResumePath = parsedPath.path;
-      }
-    }
-
-    const resumeResolution = resolveResumePathForUser(
-      identity.userId,
-      profileResumePath,
-      body?.resumePath
-    );
-    if (!resumeResolution.ok) {
-      return new Response(
-        JSON.stringify({
-          error: "resumePath does not belong to the signed-in user",
-          code: resumeResolution.code,
-        }),
-        {
-          status: resumeResolution.status,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
+    let text = "";
+    if (hasSufficientCvText(providedText)) {
+      // Text-provided path: no profile lookup, no stored-CV requirement.
+      text = providedText;
+      diagnostics.cvSource = "text_provided";
+    } else {
+      // Stored-CV fallback: resolve the profile by user_id (the schema's
+      // auth-user column), then by id as a defensive fallback. Query
+      // errors are captured, not collapsed into "not found".
+      let profileResumePath = "";
+      if (userClient) {
+        const byUserId = await userClient
+          .from("profiles")
+          .select("resume_url")
+          .eq("user_id", identity.userId)
+          .maybeSingle();
+        let byId: ProfileLookupResult | null = null;
+        if (!byUserId.data) {
+          byId = await userClient
+            .from("profiles")
+            .select("resume_url")
+            .eq("id", identity.userId)
+            .maybeSingle();
         }
-      );
-    }
+        const merged = mergeProfileLookupResults(byUserId, byId);
+        diagnostics.profileLookup = merged.lookup;
+        diagnostics.profileErrorCode = merged.errorCode;
+        diagnostics.resumeUrlPresent = Boolean(merged.resumeUrl);
+        const parsedPath = parseResumeStoragePath(merged.resumeUrl);
+        if (parsedPath && parsedPath.bucket === RESUME_BUCKET) {
+          profileResumePath = parsedPath.path;
+          diagnostics.derivedPathOk = true;
+        }
+      } else {
+        diagnostics.profileLookup = "no_client";
+      }
 
-    if (!text || text.length < 40) {
-      if (!resumeResolution.path || !userClient) {
-        return new Response(
-          JSON.stringify({ error: "No CV found for this user", code: "no_cv" }),
-          {
-            status: 404,
-            headers: { ...corsHeaders, "Content-Type": "application/json" },
-          }
-        );
-      }
-      const { data: fileData, error: downloadError } = await userClient.storage
-        .from(RESUME_BUCKET)
-        .download(resumeResolution.path);
-      if (downloadError || !fileData) {
-        console.error("[analyze-resume] stored CV download failed", {
-          source: resumeResolution.source,
-          error: downloadError?.message?.slice(0, 300),
-        });
-        return new Response(
-          JSON.stringify({ error: "No CV found for this user", code: "no_cv" }),
-          {
-            status: 404,
-            headers: { ...corsHeaders, "Content-Type": "application/json" },
-          }
-        );
-      }
-      try {
-        text = await extractTextFromPdfBytes(new Uint8Array(await fileData.arrayBuffer()));
-      } catch (err) {
-        console.error("[analyze-resume] stored CV text extraction failed", {
-          source: resumeResolution.source,
-          error: err instanceof Error ? err.message.slice(0, 300) : "unknown",
-        });
-        text = "";
-      }
-      if (!text || text.length < 40) {
+      const resumeResolution = resolveResumePathForUser(
+        identity.userId,
+        profileResumePath,
+        body?.resumePath
+      );
+      if (!resumeResolution.ok) {
+        console.log("[analyze-resume] cv resolution", diagnostics);
         return new Response(
           JSON.stringify({
-            error: "Stored CV could not be read (it may be the phone-blurred image copy)",
-            code: "resume_unreadable",
+            error: "resumePath does not belong to the signed-in user",
+            code: resumeResolution.code,
           }),
           {
-            status: 422,
+            status: resumeResolution.status,
             headers: { ...corsHeaders, "Content-Type": "application/json" },
           }
         );
       }
+      diagnostics.resumePathSource = resumeResolution.source;
+
+      let storedText = "";
+      let storedAttempted = false;
+      if (resumeResolution.path && userClient) {
+        storedAttempted = true;
+        const { data: fileData, error: downloadError } = await userClient.storage
+          .from(RESUME_BUCKET)
+          .download(resumeResolution.path);
+        if (downloadError || !fileData) {
+          console.error("[analyze-resume] stored CV download failed", {
+            source: resumeResolution.source,
+            error: downloadError?.message?.slice(0, 300),
+          });
+        } else {
+          try {
+            storedText = await extractTextFromPdfBytes(
+              new Uint8Array(await fileData.arrayBuffer())
+            );
+          } catch (err) {
+            console.error("[analyze-resume] stored CV text extraction failed", {
+              source: resumeResolution.source,
+              error: err instanceof Error ? err.message.slice(0, 300) : "unknown",
+            });
+            storedText = "";
+          }
+        }
+      }
+      diagnostics.storedTextLength = storedText.trim().length;
+
+      const resolved = resolveCvTextSource({ providedText, storedText });
+      if (resolved.source === "none") {
+        console.log("[analyze-resume] cv resolution", diagnostics);
+        if (storedAttempted) {
+          return new Response(
+            JSON.stringify({
+              error: "Stored CV could not be read (it may be the phone-blurred image copy)",
+              code: "resume_unreadable",
+            }),
+            {
+              status: 422,
+              headers: { ...corsHeaders, "Content-Type": "application/json" },
+            }
+          );
+        }
+        return new Response(
+          JSON.stringify({ error: "No CV found for this user", code: "no_cv" }),
+          {
+            status: 404,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          }
+        );
+      }
+      text = resolved.text;
+      diagnostics.cvSource = resolved.source;
     }
+    console.log("[analyze-resume] cv resolution", diagnostics);
 
     const hints = body?.hints && typeof body.hints === "object" ? body.hints : {};
     const name = typeof hints.name === "string" ? hints.name.trim() : "";

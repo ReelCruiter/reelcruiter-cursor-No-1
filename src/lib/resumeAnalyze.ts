@@ -101,7 +101,8 @@ const RETRYABLE: ReadonlySet<ResumeAiErrorCode> = new Set([
 
 async function invokeAnalyzeResume(
   cvText: string,
-  parsed: ParsedResume
+  parsed: ParsedResume,
+  resumePathOverride?: string
 ): Promise<InvokeOutcome> {
   try {
     // Step 1.1 contract fix: the edge function identifies the caller from
@@ -129,12 +130,14 @@ async function invokeAnalyzeResume(
     // fall back to downloading it from the "resumes" bucket. During the
     // first sign-up upload no stored path exists yet — analysis runs
     // before the file is saved — so the extracted text is the payload.
-    let resumePath = "";
-    try {
-      const { useProfileStore } = await import("@/lib/profileStore");
-      resumePath = resumePathFromUrl(useProfileStore.getState().profile.resumeUrl);
-    } catch {
-      /* path is an optional fallback; text remains the primary payload */
+    let resumePath = resumePathOverride ?? "";
+    if (!resumePath) {
+      try {
+        const { useProfileStore } = await import("@/lib/profileStore");
+        resumePath = resumePathFromUrl(useProfileStore.getState().profile.resumeUrl);
+      } catch {
+        /* path is an optional fallback; text remains the primary payload */
+      }
     }
 
     const { data, error } = await supabase.functions.invoke("analyze-resume", {
@@ -200,7 +203,8 @@ async function invokeAnalyzeResume(
 
 export async function analyzeResumeWithAi(
   text: string,
-  parsed: ParsedResume
+  parsed: ParsedResume,
+  options?: { resumePath?: string }
 ): Promise<ResumeAiProfile> {
   const cvText = text.slice(0, 14000);
 
@@ -223,10 +227,10 @@ export async function analyzeResumeWithAi(
   // Two attempts: transient failures (network, provider hiccup, rejected
   // bio) get one retry after a short pause. Quota / not-configured failures
   // are not retried — a retry cannot fix billing or missing setup.
-  let outcome = await invokeAnalyzeResume(cvText, parsed);
+  let outcome = await invokeAnalyzeResume(cvText, parsed, options?.resumePath);
   if (!outcome.ok && RETRYABLE.has(outcome.errorCode)) {
     await new Promise((resolve) => setTimeout(resolve, 800));
-    outcome = await invokeAnalyzeResume(cvText, parsed);
+    outcome = await invokeAnalyzeResume(cvText, parsed, options?.resumePath);
   }
 
   if (!outcome.ok) return fallback(outcome.errorCode);
@@ -240,6 +244,19 @@ export async function analyzeResumeWithAi(
   }
 
   return { bio: outcome.bio, skills, source: "ai" };
+}
+
+/**
+ * Step 1.1 404 fix: analyse the CV that is already stored (used when the
+ * browser could not extract usable text — e.g. an image-only PDF — so the
+ * upload is saved first and analysis runs against the stored file). Sends
+ * empty text plus the explicit storage path; the edge function downloads
+ * the PDF from the "resumes" bucket and extracts text server-side.
+ */
+export async function analyzeStoredResumeWithAi(
+  resumePath: string
+): Promise<ResumeAiProfile> {
+  return analyzeResumeWithAi("", { skills: [], experiences: [] }, { resumePath });
 }
 
 export function resumeAiErrorMessage(

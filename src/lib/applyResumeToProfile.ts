@@ -15,6 +15,10 @@ export interface ApplyResumeResult {
    * the user, so it was NOT applied. The UI asks Accept / Edit / Discard. */
   bioNeedsReview?: boolean;
   suggestedBio?: string;
+  /** Step 1.1 404 fix: the browser could not extract usable text (e.g. an
+   * image-only PDF), so analysis must run against the stored CV after the
+   * upload + profile save complete. uploadResumeFile sequences that. */
+  needsStoredCvAnalysis?: boolean;
 }
 
 /**

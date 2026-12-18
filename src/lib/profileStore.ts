@@ -586,7 +586,20 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
     await preloadCitiesData();
     const text = await extractTextFromPdf(file);
     if (!text || text.length < 40) {
-      throw new Error("Could not read enough text from this PDF");
+      // Step 1.1 404 fix: an image-only PDF yields no browser-side text.
+      // Do not fail the upload — save the file + profile first, then let
+      // uploadResumeFile analyse the stored CV server-side (the edge
+      // function downloads it from the "resumes" bucket). Analysing
+      // before the save is what produced "No CV found" 404s.
+      set({ resumeText: "" });
+      return {
+        bio: false,
+        name: false,
+        location: false,
+        skills: 0,
+        experiences: 0,
+        needsStoredCvAnalysis: true,
+      };
     }
 
     const parsed = parseResumeText(text);

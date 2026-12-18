@@ -138,7 +138,12 @@ vi.mock("@/lib/profileStore", () => ({
   },
 }));
 
-import { resumeAiErrorMessage, analyzeResumeWithAi, mapServerErrorCode } from "@/lib/resumeAnalyze";
+import {
+  resumeAiErrorMessage,
+  analyzeResumeWithAi,
+  analyzeStoredResumeWithAi,
+  mapServerErrorCode,
+} from "@/lib/resumeAnalyze";
 import { supabase } from "@/integrations/supabase/client";
 import { bioLooksCopiedFromCv } from "@/lib/resumeSkillFilter";
 import { readFileSync } from "node:fs";
@@ -343,6 +348,59 @@ describe("Step 1.1 reliable AI bio generation", () => {
     expect(fn).toContain('code: "no_cv"');
     expect(fn).toContain("No CV found for this user");
     expect(fn).toContain('code: "resume_path_mismatch"');
+  });
+
+  it("analyses the stored CV by path when no browser text exists (save-then-analyse)", async () => {
+    invokeMock.mockResolvedValue({
+      data: { bio: GOOD_BIO, skills: ["Customer Service", "Teamwork", "Barista Skills"] },
+      error: null,
+    });
+
+    const result = await analyzeStoredResumeWithAi("test-user-id/resume-1797583629432.pdf");
+
+    expect(result.source).toBe("ai");
+    expect(result.bio).toBe(GOOD_BIO);
+    expect(invokeMock).toHaveBeenCalledWith(
+      "analyze-resume",
+      expect.objectContaining({
+        body: expect.objectContaining({
+          userId: "test-user-id",
+          text: "",
+          resumePath: "test-user-id/resume-1797583629432.pdf",
+        }),
+      })
+    );
+  });
+
+  it("edge function analyses sufficient provided text before any profile lookup", () => {
+    const fn = readFileSync("supabase/functions/analyze-resume/index.ts", "utf8");
+    // The text-provided path is decided first; the profiles lookup only
+    // runs in the stored-CV fallback, so a missing profile row or empty
+    // resume_url during onboarding can never 404 a text-provided call.
+    const textGate = fn.indexOf("hasSufficientCvText(providedText)");
+    const profileLookup = fn.indexOf('.from("profiles")');
+    expect(textGate).toBeGreaterThan(-1);
+    expect(profileLookup).toBeGreaterThan(textGate);
+    expect(fn).toContain("MIN_SUFFICIENT_CV_TEXT = 200");
+    expect(fn).toContain('diagnostics.cvSource = "text_provided"');
+    expect(fn).toContain("resolveCvTextSource({ providedText, storedText })");
+  });
+
+  it("edge function looks the profile up by user_id then id and logs diagnostics", () => {
+    const fn = readFileSync("supabase/functions/analyze-resume/index.ts", "utf8");
+    expect(fn).toContain('.eq("user_id", identity.userId)');
+    expect(fn).toContain('.eq("id", identity.userId)');
+    expect(fn).toContain("mergeProfileLookupResults(byUserId, byId)");
+    // Diagnostics make the next log read conclusive: path taken, lookup
+    // outcome + error code, resume_url/path state, provider status.
+    expect(fn).toContain('console.log("[analyze-resume] cv resolution", diagnostics)');
+    expect(fn).toContain("profileLookup");
+    expect(fn).toContain("profileErrorCode");
+    expect(fn).toContain("resumeUrlPresent");
+    expect(fn).toContain("derivedPathOk");
+    expect(fn).toContain("providedTextLength");
+    expect(fn).toContain("storedTextLength");
+    expect(fn).toContain("provider rejected request");
   });
 
   it("edge function derives identity from the JWT and rejects a mismatched body userId", () => {

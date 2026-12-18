@@ -112,6 +112,103 @@ export function resolveResumePathForUser(
   return { ok: true, path: "", source: "none" };
 }
 
+/**
+ * Step 1.1 404 fix: during sign-up onboarding the client sends the CV text
+ * it extracted in the browser BEFORE the file/profile record is fully
+ * stored (profiles.resume_url is still empty at that moment). When that
+ * text is sufficient, the edge function must analyse it directly and must
+ * NOT require a stored CV — gating on the profile lookup 404'd every
+ * first upload. Mirrored in the edge function — keep in sync.
+ */
+export const MIN_SUFFICIENT_CV_TEXT = 200;
+export const MIN_USABLE_CV_TEXT = 40;
+
+export function hasSufficientCvText(text: string): boolean {
+  return text.trim().length >= MIN_SUFFICIENT_CV_TEXT;
+}
+
+export type CvTextSource = "text_provided" | "stored_cv" | "none";
+
+/**
+ * Decide which CV text the analysis uses. Sufficient client-provided text
+ * always wins (the onboarding path). Otherwise the stored CV's extracted
+ * text is used; short-but-usable provided text is the last resort before
+ * giving up, so a brief CV never 404s when *some* text exists.
+ */
+export function resolveCvTextSource(input: {
+  providedText: string;
+  storedText: string;
+}): { source: CvTextSource; text: string } {
+  const provided = input.providedText.trim();
+  const stored = input.storedText.trim();
+
+  if (provided.length >= MIN_SUFFICIENT_CV_TEXT) {
+    return { source: "text_provided", text: provided };
+  }
+  if (stored.length >= MIN_USABLE_CV_TEXT) {
+    return { source: "stored_cv", text: stored };
+  }
+  if (provided.length >= MIN_USABLE_CV_TEXT) {
+    return { source: "text_provided", text: provided };
+  }
+  return { source: "none", text: "" };
+}
+
+export interface ProfileLookupResult {
+  data: { resume_url?: string | null } | null;
+  error: { code?: string; message?: string } | null;
+}
+
+export type ProfileLookupOutcome =
+  | "found_by_user_id"
+  | "found_by_id"
+  | "not_found"
+  | "query_error";
+
+/**
+ * Merge the two profile lookups the edge function performs in the
+ * stored-CV fallback. profiles.user_id is the auth-user foreign key (the
+ * schema's unique column); profiles.id is a random primary key, tried
+ * only as a defensive fallback. Query errors are preserved (with their
+ * code) instead of collapsing into "not found", so logs stay conclusive.
+ */
+export function mergeProfileLookupResults(
+  byUserId: ProfileLookupResult,
+  byId: ProfileLookupResult | null
+): {
+  found: boolean;
+  lookup: ProfileLookupOutcome;
+  resumeUrl: string;
+  errorCode: string | null;
+} {
+  if (byUserId.data) {
+    return {
+      found: true,
+      lookup: "found_by_user_id",
+      resumeUrl: byUserId.data.resume_url ?? "",
+      errorCode: null,
+    };
+  }
+  if (byId?.data) {
+    return {
+      found: true,
+      lookup: "found_by_id",
+      resumeUrl: byId.data.resume_url ?? "",
+      errorCode: null,
+    };
+  }
+  const error = byUserId.error ?? byId?.error ?? null;
+  if (error) {
+    return {
+      found: false,
+      lookup: "query_error",
+      resumeUrl: "",
+      errorCode: error.code ?? "unknown",
+    };
+  }
+  return { found: false, lookup: "not_found", resumeUrl: "", errorCode: null };
+}
+
 export type AnalyzeUserResolution =
   | { ok: true; userId: string }
   | { ok: false; status: 401 | 403; code: "unauthorized" | "user_mismatch" };
