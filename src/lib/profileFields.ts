@@ -14,7 +14,7 @@ export const PUBLIC_PROFILE_SELECT =
 
 /** Fields when loading/saving your own profile. */
 export const OWN_PROFILE_SELECT =
-  `${PUBLIC_PROFILE_SELECT}, resume_url, company_website, company_industry, company_size, bio_user_edited, blur_phone_on_cv`;
+  `${PUBLIC_PROFILE_SELECT}, resume_url, company_website, company_industry, company_size, bio_user_edited, blur_phone_on_cv, age_verified`;
 
 /**
  * Application statuses that keep an employer's CV access open (Step 1.2).

@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import { formatAuthError, oauthEnabled } from "@/lib/authErrors";
+import { checkDateOfBirth } from "@/lib/ageGate";
 import { toast } from "sonner";
 
 const SignUp = () => {
@@ -14,6 +15,7 @@ const SignUp = () => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [dateOfBirth, setDateOfBirth] = useState("");
   const [role, setRole] = useState<"job_seeker" | "employer" | null>(null);
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
@@ -24,13 +26,25 @@ const SignUp = () => {
       toast.error("Please choose whether you are a job seeker or employer.");
       return;
     }
+    // Step 1.4: Reelcruiter is 18+. The date of birth is only used to check
+    // age here in the browser — it is never stored; only the yes/no result
+    // (age_verified) is saved on the account.
+    const ageCheck = checkDateOfBirth(dateOfBirth);
+    if (!ageCheck.ok) {
+      toast.error(
+        ageCheck.reason === "underage"
+          ? "Reelcruiter is for people aged 18 or older, so we can't create this account."
+          : "Please enter your date of birth so we can confirm you are 18 or older."
+      );
+      return;
+    }
     setLoading(true);
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
       options: {
         emailRedirectTo: window.location.origin + "/onboarding",
-        data: { full_name: fullName, role },
+        data: { full_name: fullName, role, age_verified: true },
       },
     });
     setLoading(false);
@@ -100,6 +114,22 @@ const SignUp = () => {
               {showPassword ? "Hide" : "Show"}
             </button>
           </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="dateOfBirth">Date of birth</Label>
+          <Input
+            id="dateOfBirth"
+            type="date"
+            value={dateOfBirth}
+            onChange={(e) => setDateOfBirth(e.target.value)}
+            required
+            className="h-12"
+          />
+          <p className="text-xs text-muted-foreground">
+            Reelcruiter is for people aged 18 or older. We only use this to check your age — your
+            date of birth is not stored or shown to anyone.
+          </p>
         </div>
 
         <div className="space-y-2">
