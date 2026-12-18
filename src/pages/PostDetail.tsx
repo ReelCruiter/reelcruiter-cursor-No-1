@@ -9,7 +9,8 @@ import UserAvatar from "@/components/UserAvatar";
 import SecureVideo from "@/components/SecureVideo";
 import { useSavedJobs } from "@/lib/savedJobs";
 import { addComment, deleteComment, fetchComments, fetchLikeStats, toggleCommentLike, toggleLike, type PostComment } from "@/lib/interactions";
-import { applyToPost, hasApplied, withdrawApplication, fetchApplicantCount, formatApplicantCount, manageJobApplicationsPath } from "@/lib/applications";
+import { applyToPost, withdrawApplication, fetchApplicantCount, formatApplicantCount, manageJobApplicationsPath } from "@/lib/applications";
+import { useAppliedJobsStore } from "@/lib/appliedJobsStore";
 import { supabase } from "@/integrations/supabase/client";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
@@ -38,7 +39,10 @@ const PostDetail = () => {
   const isOwnPost = !!currentUserId && !!post && post.userId === currentUserId;
   const [liked, setLiked] = useState(false);
   const [likeCount, setLikeCount] = useState(0);
-  const [applied, setApplied] = useState(false);
+  // Step 3.1: Applied state from the shared store (same as feed cards).
+  const applied = useAppliedJobsStore((s) => (id ? s.appliedIds.has(id) : false));
+  const setApplied = useAppliedJobsStore((s) => s.setApplied);
+  const hydrateApplied = useAppliedJobsStore((s) => s.hydrate);
   const [applicantCount, setApplicantCount] = useState<number>(0);
   const [comment, setComment] = useState("");
   const [comments, setComments] = useState<PostComment[]>([]);
@@ -94,17 +98,16 @@ const PostDetail = () => {
     if (!id) return;
     let cancelled = false;
     (async () => {
-      const [stats, list, didApply, appCount] = await Promise.all([
+      const [stats, list, appCount] = await Promise.all([
         fetchLikeStats(id),
         fetchComments(id),
-        hasApplied(id),
         fetchApplicantCount(id),
       ]);
+      void hydrateApplied(currentUserId ?? null);
       if (cancelled) return;
       setLiked(stats.likedByMe);
       setLikeCount(stats.count);
       setComments(list);
-      setApplied(didApply);
       setApplicantCount(appCount);
     })();
     return () => { cancelled = true; };
@@ -142,11 +145,11 @@ const PostDetail = () => {
     }
     if (applied) {
       // withdraw
-      setApplied(false);
+      setApplied(id, false);
       setApplicantCount((c) => Math.max(0, c - 1));
       const res = await withdrawApplication(id);
       if (!res.ok) {
-        setApplied(true);
+        setApplied(id, true);
         setApplicantCount((c) => c + 1);
         toast.error("Could not withdraw");
       } else {
@@ -154,11 +157,11 @@ const PostDetail = () => {
       }
       return;
     }
-    setApplied(true);
+    setApplied(id, true);
     setApplicantCount((c) => c + 1);
     const res = await applyToPost(id);
     if (!res.ok) {
-      setApplied(false);
+      setApplied(id, false);
       setApplicantCount((c) => Math.max(0, c - 1));
       toast.error(res.error || "Could not apply");
     } else {
@@ -471,7 +474,8 @@ const PostDetail = () => {
                     ? "bg-primary text-primary-foreground hover:opacity-90"
                     : applied
                     ? "bg-accent/20 text-accent border border-accent/30"
-                    : "bg-primary text-primary-foreground hover:opacity-90"
+                    : // Step 3.1: orange action button, same as feed cards.
+                      "bg-accent text-accent-foreground hover:opacity-90"
                 }`}
                 >
                   {isOwnPost ? <Settings2 className="w-4 h-4" /> : <Send className="w-4 h-4" />}

@@ -8,7 +8,9 @@ import { Link, useNavigate } from "react-router-dom";
 import UserAvatar from "@/components/UserAvatar";
 import SecureVideo from "@/components/SecureVideo";
 import { fetchLikeStats, fetchCommentCount, toggleLike } from "@/lib/interactions";
-import { applyToPost, hasApplied, withdrawApplication, manageJobApplicationsPath } from "@/lib/applications";
+import { applyToPost, withdrawApplication, manageJobApplicationsPath } from "@/lib/applications";
+import { useAppliedJobsStore } from "@/lib/appliedJobsStore";
+import { postKindOf, postBadge } from "@/lib/feedCards";
 import { useAuth } from "@/lib/authCache";
 import { isEmployerPost } from "@/lib/posts";
 import { formatRelativeTime } from "@/lib/time";
@@ -97,9 +99,13 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
   const [likeCount, setLikeCount] = useState(0);
   const [commentCount, setCommentCount] = useState(0);
   const { userId: currentUserId } = useAuth();
-  const [applied, setApplied] = useState(false);
+  // Step 3.1: Applied state comes from the shared store so every copy of
+  // this job (feed, recommended, post page) always agrees.
+  const applied = useAppliedJobsStore((s) => s.appliedIds.has(post.id));
+  const setApplied = useAppliedJobsStore((s) => s.setApplied);
+  const hydrateApplied = useAppliedJobsStore((s) => s.hydrate);
   const [muted, setMuted] = useState(true); // start muted for autoplay; user can unmute
-  const cardRef = useRef<HTMLDivElement>(null);
+  const videoWrapRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const navigate = useNavigate();
 
@@ -111,20 +117,23 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
   const { savedIds, toggleSave, userId } = useSavedJobs();
   const saved = savedIds.has(post.id);
 
+  // Load the shared Applied set once per signed-in user.
+  useEffect(() => {
+    if (isJobListing) void hydrateApplied(currentUserId ?? null);
+  }, [currentUserId, isJobListing, hydrateApplied]);
+
   // Hydrate like + comment counts from DB
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const [stats, cCount, didApply] = await Promise.all([
+      const [stats, cCount] = await Promise.all([
         fetchLikeStats(post.id),
         fetchCommentCount(post.id),
-        post.tag === "hiring" || isJobListing ? hasApplied(post.id) : Promise.resolve(false),
       ]);
       if (cancelled) return;
       setLiked(stats.likedByMe);
       setLikeCount(stats.count);
       setCommentCount(cCount);
-      setApplied(didApply);
     })();
     return () => { cancelled = true; };
   }, [post.id, post.tag]);
@@ -195,20 +204,20 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
       return;
     }
     if (applied) {
-      setApplied(false);
+      setApplied(post.id, false);
       const res = await withdrawApplication(post.id);
       if (!res.ok) {
-        setApplied(true);
+        setApplied(post.id, true);
         toast.error("Could not withdraw");
       } else {
         toast.success("Application withdrawn");
       }
       return;
     }
-    setApplied(true);
+    setApplied(post.id, true);
     const res = await applyToPost(post.id);
     if (!res.ok) {
-      setApplied(false);
+      setApplied(post.id, false);
       toast.error(res.error || "Could not apply");
     } else {
       toast.success("Application sent");
@@ -218,14 +227,24 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
   // Step 2.4: report visibility to the coordinator. Mount the <video>
   // only near the viewport (poster-first); the coordinator decides the
   // single playing card from all reported ratios.
+  // Step 3.1: visibility is measured on the VIDEO element area, not the
+  // whole (tall) card, so a fully visible video autoplays even when the
+  // card's text below is still off-screen. Two observers: one with a
+  // rootMargin only decides mounting; the ratio observer uses the real
+  // viewport so ratios are never inflated by the mount margin.
   useEffect(() => {
     ensureVisibilityListener();
     const entry: FeedVideoEntry = { el: null, ratio: 0, ready: false };
     feedVideos.set(post.id, entry);
-    const observer = new IntersectionObserver(
+    const mountObserver = new IntersectionObserver(
+      ([e]) => {
+        if (e.isIntersecting) setShouldMountVideo(true);
+      },
+      { threshold: 0, rootMargin: "300px 0px" }
+    );
+    const ratioObserver = new IntersectionObserver(
       ([e]) => {
         entry.ratio = e.isIntersecting ? e.intersectionRatio : 0;
-        if (e.isIntersecting) setShouldMountVideo(true);
         // Leaving view clears manual overrides so the card can autoplay
         // again next time it scrolls in.
         if (entry.ratio < AUTOPLAY_VISIBILITY_THRESHOLD) {
@@ -235,11 +254,15 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
         }
         recomputeFeedAutoplay();
       },
-      { threshold: [0, 0.25, 0.5, 0.6, 0.75, 0.9, 1], rootMargin: "300px 0px" }
+      { threshold: [0, 0.25, 0.5, 0.6, 0.75, 0.9, 1] }
     );
-    if (cardRef.current) observer.observe(cardRef.current);
+    if (videoWrapRef.current) {
+      mountObserver.observe(videoWrapRef.current);
+      ratioObserver.observe(videoWrapRef.current);
+    }
     return () => {
-      observer.disconnect();
+      mountObserver.disconnect();
+      ratioObserver.disconnect();
       safePause(entry.el);
       feedVideos.delete(post.id);
       userPausedIds.delete(post.id);
@@ -300,16 +323,16 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
     recomputeFeedAutoplay();
   };
 
-  // Badge styles: OPEN TO WORK (green), HIRING (blue), WORKPLACE (primary), COMMUNITY (neutral)
-  const kind = post.postKind || (post.tag === "hiring" ? "hiring" : "community");
-  const badge =
-    kind === "open_to_work"
-      ? { label: "OPEN TO WORK", cls: "bg-emerald-500 text-white" }
-      : kind === "hiring"
-      ? { label: "JOB", cls: "bg-hiring text-hiring-foreground" }
-      : kind === "workplace"
-      ? { label: "WORKPLACE", cls: "bg-primary text-primary-foreground" }
-      : { label: "COMMUNITY", cls: "bg-muted text-muted-foreground border border-border" };
+  // Step 3.1 (Claude A): exact badge colours, text labels kept.
+  const kind = postKindOf(post);
+  const badge = postBadge(kind);
+
+  // Step 3.1: tapping the card (outside the video and any button/link)
+  // opens the post. Video taps still toggle play/pause (Step 2.4).
+  const openPost = (e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest("a, button")) return;
+    navigate(`/post/${post.id}`);
+  };
 
   // Unified large video-first card used for ALL post kinds
   // (hiring, open-to-work, community, workplace). The previous mini
@@ -317,11 +340,11 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
   // shows the full video prominently.
   return (
     <div
-      ref={cardRef}
-      className="bg-card rounded-xl overflow-hidden card-shadow hover:card-shadow-hover transition-shadow duration-300"
+      onClick={openPost}
+      className="bg-white dark:bg-card rounded-xl overflow-hidden card-shadow hover:card-shadow-hover transition-shadow duration-300 cursor-pointer"
     >
       {/* Video thumbnail */}
-      <div className="relative aspect-video bg-black overflow-hidden group cursor-pointer" onClick={togglePlayPause}>
+      <div ref={videoWrapRef} className="relative aspect-video bg-black overflow-hidden group cursor-pointer" onClick={togglePlayPause}>
         {post.videoUrl && shouldMountVideo ? (
           <SecureVideo
             ref={videoRef}
@@ -398,7 +421,10 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
               <Link to={`/user/${post.userId}`} className="font-heading font-bold text-sm text-card-foreground truncate hover:text-primary transition-colors">
                 {post.userName}
               </Link>
-              <span className={`text-[10px] tracking-wide px-2 py-0.5 rounded-full font-bold ${badge.cls}`}>
+              <span
+                className="text-[10px] tracking-wide px-2 py-0.5 rounded-full font-bold"
+                style={{ backgroundColor: badge.backgroundColor, color: badge.color }}
+              >
                 {badge.label}
               </span>
             </div>
@@ -528,7 +554,8 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
                   ? "bg-primary text-primary-foreground hover:opacity-90"
                   : applied
                   ? "bg-accent/20 text-accent border border-accent/30"
-                  : "bg-primary text-primary-foreground hover:opacity-90"
+                  : // Step 3.1: orange is reserved for action buttons — Apply is the card's main action.
+                    "bg-accent text-accent-foreground hover:opacity-90"
               }`}
             >
               {isOwnPost ? <Settings2 className="w-3.5 h-3.5" /> : <Send className="w-3.5 h-3.5" />}

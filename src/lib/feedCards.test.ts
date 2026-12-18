@@ -1,0 +1,106 @@
+import { describe, it, expect } from "vitest";
+import {
+  FEED_BAND_BG,
+  postKindOf,
+  postBadge,
+  dedupePostsById,
+  withoutPosts,
+  countByKind,
+  feedCountLabel,
+} from "./feedCards";
+import { withApplied, selectHasApplied } from "./appliedJobs";
+
+describe("postKindOf", () => {
+  it("prefers postKind and falls back to tag", () => {
+    expect(postKindOf({ postKind: "workplace", tag: "hiring" })).toBe("workplace");
+    expect(postKindOf({ postKind: null, tag: "hiring" })).toBe("hiring");
+    expect(postKindOf({})).toBe("community");
+    expect(postKindOf({ postKind: "experience" })).toBe("experience");
+  });
+});
+
+describe("postBadge (Claude A colours)", () => {
+  it("uses the exact badge colours with text labels", () => {
+    expect(postBadge("hiring")).toEqual({ label: "JOB", backgroundColor: "#1A2744", color: "#FFFFFF" });
+    expect(postBadge("open_to_work")).toEqual({ label: "OPEN TO WORK", backgroundColor: "#16A34A", color: "#FFFFFF" });
+    expect(postBadge("workplace")).toEqual({ label: "WORKPLACE", backgroundColor: "#0D9488", color: "#FFFFFF" });
+    expect(postBadge("experience")).toEqual({ label: "EXPERIENCE", backgroundColor: "#2563EB", color: "#FFFFFF" });
+    expect(postBadge("community")).toEqual({ label: "COMMUNITY", backgroundColor: "#64748B", color: "#FFFFFF" });
+    expect(FEED_BAND_BG).toBe("#E8ECF2");
+  });
+});
+
+describe("dedupePostsById", () => {
+  it("keeps the first occurrence and preserves order", () => {
+    const posts = [{ id: "a" }, { id: "b" }, { id: "a" }, { id: "c" }, { id: "b" }];
+    expect(dedupePostsById(posts).map((p) => p.id)).toEqual(["a", "b", "c"]);
+  });
+  it("leaves unique lists untouched", () => {
+    const posts = [{ id: "x" }, { id: "y" }];
+    expect(dedupePostsById(posts)).toEqual(posts);
+  });
+});
+
+describe("withoutPosts", () => {
+  it("removes recommended ids from the main list", () => {
+    const posts = [{ id: "a" }, { id: "b" }, { id: "c" }];
+    expect(withoutPosts(posts, new Set(["b"])).map((p) => p.id)).toEqual(["a", "c"]);
+    expect(withoutPosts(posts, new Set())).toBe(posts);
+  });
+});
+
+describe("feed counts", () => {
+  const mixed = [
+    { postKind: "hiring" },
+    { postKind: "hiring" },
+    { postKind: "hiring" },
+    { postKind: "community" },
+    { postKind: "community" },
+    { postKind: "workplace" },
+  ];
+  it("counts jobs separately from other posts", () => {
+    expect(countByKind(mixed)).toEqual({
+      jobs: 3,
+      openToWork: 0,
+      workplace: 1,
+      community: 2,
+      total: 6,
+    });
+  });
+  it("'jobs found' counts jobs only (audit: 6 shown, 3 real jobs)", () => {
+    expect(feedCountLabel(mixed, { segment: "jobs", isHiring: false })).toBe("3 jobs found");
+  });
+  it("all-posts label names each kind instead of inflating the job count", () => {
+    expect(feedCountLabel(mixed, { segment: "all", isHiring: false })).toBe(
+      "3 jobs · 1 workplace post · 2 community posts"
+    );
+  });
+  it("community segment counts community posts", () => {
+    expect(feedCountLabel(mixed, { segment: "community", isHiring: false })).toBe(
+      "2 community posts"
+    );
+  });
+  it("employer label breaks down open-to-work and community", () => {
+    const employerFeed = [{ postKind: "open_to_work" }, { postKind: "open_to_work" }, { postKind: "community" }];
+    expect(feedCountLabel(employerFeed, { segment: "all", isHiring: true })).toBe(
+      "2 open to work · 1 community post"
+    );
+    expect(feedCountLabel([], { segment: "all", isHiring: true })).toBe("0 posts");
+    expect(feedCountLabel([], { segment: "all", isHiring: false })).toBe("0 jobs found");
+  });
+});
+
+describe("applied-state store helpers", () => {
+  it("withApplied adds and removes without mutating the original", () => {
+    const start = new Set(["job-1"]);
+    const added = withApplied(start, "job-2", true);
+    expect([...added].sort()).toEqual(["job-1", "job-2"]);
+    expect([...start]).toEqual(["job-1"]);
+    expect([...withApplied(added, "job-1", false)]).toEqual(["job-2"]);
+  });
+  it("selectHasApplied reads the shared set", () => {
+    const state = { appliedIds: new Set(["job-9"]) };
+    expect(selectHasApplied(state, "job-9")).toBe(true);
+    expect(selectHasApplied(state, "job-1")).toBe(false);
+  });
+});

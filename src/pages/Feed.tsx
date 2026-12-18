@@ -4,6 +4,7 @@ import EmptyState from "@/components/EmptyState";
 import { FeedSkeleton } from "@/components/skeletons/FeedSkeleton";
 import { jobTypes, jobTypeLabels } from "@/lib/models";
 import { isJobAcceptingApplications } from "@/lib/applications";
+import { dedupePostsById, withoutPosts, feedCountLabel, postKindOf } from "@/lib/feedCards";
 import { countries } from "@/lib/locations";
 import { useCitiesForCountry } from "@/lib/useCitiesForCountry";
 import { jobCategories } from "@/lib/categories";
@@ -79,7 +80,8 @@ const Feed = () => {
 
   const filtered = useMemo(() => {
     // Always exclude hidden + the viewer's own posts (no self-duplication in feed).
-    let posts = allPosts.filter((p) => !p.hiddenFromFeed && p.userId !== userId);
+    // Step 3.1: dedupe by post id — the same post must never appear twice.
+    let posts = dedupePostsById(allPosts.filter((p) => !p.hiddenFromFeed && p.userId !== userId));
 
     // Hide filled or expired job listings from the public feed.
     posts = posts.filter((p) => {
@@ -93,8 +95,7 @@ const Feed = () => {
     });
 
     // Role-based scoping. We infer post kind from postKind, falling back to tag.
-    const kindOf = (p: VideoPost) =>
-      p.postKind || (p.tag === "hiring" ? "hiring" : "community");
+    const kindOf = postKindOf;
 
     if (isHiring) {
       // Employers — All Posts: Open to Work + Community. Open to Work: only seeker videos.
@@ -173,6 +174,13 @@ const Feed = () => {
       })
       .slice(0, 3);
   }, [filtered, myProfile.city, myProfile.country, isHiring]);
+
+  // Step 3.1: recommended posts are shown in their own section, so the
+  // main list below excludes them — no card ever appears twice.
+  const mainPosts = useMemo(
+    () => withoutPosts(filtered, new Set(recommended.map((p) => p.id))),
+    [filtered, recommended]
+  );
 
   const filteredSeekers = useMemo(() => {
     if (!isHiring) return [];
@@ -380,13 +388,14 @@ const Feed = () => {
           <>
             {/* Employer feed: Open to Work first, then Hiring + Community */}
             <p className="text-xs text-muted-foreground mb-4">
-              {filtered.length} post{filtered.length !== 1 ? "s" : ""}
+              {feedCountLabel(filtered, { segment, isHiring: true })}
             </p>
             {postsLoading ? (
               <FeedSkeleton />
             ) : (
               <>
-            <div className="max-w-[640px] mx-auto flex flex-col gap-6">
+            {/* Step 3.1 (Claude A): white cards on the #E8ECF2 band */}
+            <div className="max-w-[640px] mx-auto bg-[#E8ECF2] dark:bg-muted/30 rounded-3xl px-3 py-4 sm:px-4 flex flex-col gap-6">
               {filtered.map((post) => (
                 <VideoPostCard key={post.id} post={post} />
               ))}
@@ -448,9 +457,11 @@ const Feed = () => {
           </>
         ) : (
           <>
+            {/* Step 3.1 (Claude A): white cards on the #E8ECF2 band */}
+            <div className="max-w-[640px] mx-auto bg-[#E8ECF2] dark:bg-muted/30 rounded-3xl px-3 py-4 sm:px-4">
             {/* Recommended for you */}
             {recommended.length > 0 && (
-              <section className="mb-6 max-w-[640px] mx-auto">
+              <section className="mb-6">
                 <h2 className="text-sm font-heading font-bold text-foreground mb-3 flex items-center gap-1.5">
                   <Sparkles className="w-4 h-4 text-primary" /> Recommended for you
                 </h2>
@@ -463,15 +474,15 @@ const Feed = () => {
             )}
 
             <p className="text-xs text-muted-foreground mb-4">
-              {filtered.length} job{filtered.length !== 1 ? "s" : ""} found
+              {feedCountLabel(filtered, { segment, isHiring: false })}
             </p>
 
             {postsLoading ? (
               <FeedSkeleton />
             ) : (
               <>
-            <div className="max-w-[640px] mx-auto flex flex-col gap-6">
-              {filtered.map((post) => (
+            <div className="flex flex-col gap-6">
+              {mainPosts.map((post) => (
                 <VideoPostCard key={post.id} post={post} />
               ))}
             </div>
@@ -492,6 +503,7 @@ const Feed = () => {
             )}
               </>
             )}
+            </div>
           </>
         )}
       </div>

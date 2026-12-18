@@ -12,6 +12,7 @@ import type { Experience, VideoPost } from "./models";
 import { supabase } from "@/integrations/supabase/client";
 import { awaitCurrentUserId, getCurrentUser } from "@/lib/authCache";
 import { fetchAllPosts, fetchUserPosts, deletePost as deletePostDb } from "./posts";
+import { dedupePostsById } from "./feedCards";
 import {
   fetchUserExperiences,
   createExperience,
@@ -682,7 +683,8 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
 
   loadPostsFromDb: async () => {
     const real = await fetchAllPosts();
-    set({ posts: real });
+    // Step 3.1: never hold the same post twice.
+    set({ posts: dedupePostsById(real) });
   },
 
   loadMyPostsFromDb: async () => {
@@ -692,7 +694,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
     set((s) => {
       // Replace any existing posts by this user with fresh DB data
       const others = s.posts.filter((p) => p.userId !== userId);
-      return { posts: [...mine, ...others] };
+      return { posts: dedupePostsById([...mine, ...others]) };
     });
   },
 }));
