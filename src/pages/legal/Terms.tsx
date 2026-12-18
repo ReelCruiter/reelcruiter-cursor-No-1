@@ -1,32 +1,95 @@
 import LegalLayout from "@/components/LegalLayout";
 
+const H = ({ children }: { children: React.ReactNode }) => (
+  <h2 className="text-xl font-heading font-bold text-foreground pt-4">{children}</h2>
+);
+
 export default function Terms() {
   return (
-    <LegalLayout title="User Agreement">
-      <p><strong>Last updated:</strong> June 2026</p>
+    <LegalLayout title="Terms of Service">
+      <p><strong>Last updated:</strong> [DATE]</p>
+
+      <H>The service</H>
       <p>
-        By using ReelCruiter, you agree to these terms. ReelCruiter provides a video first platform connecting job seekers and employers.
+        Reelcruiter (<strong>[LEGAL NAME]</strong>, KvK <strong>[NUMBER]</strong>,{" "}
+        <strong>[ADDRESS]</strong>) is a platform where job seekers present themselves with a
+        profile, CV, and intro video/text/audio, and employers post jobs and review applications.
+        We provide the platform; we are not a party to any employment relationship and do not
+        guarantee jobs, hires, or responses.
       </p>
-      <h2 className="text-xl font-heading font-bold text-foreground pt-4">Your account</h2>
-      <p>You are responsible for maintaining the confidentiality of your credentials and for all activity under your account.</p>
-      <h2 className="text-xl font-heading font-bold text-foreground pt-4">Acceptable use</h2>
-      <p>You may not post unlawful, discriminatory, harassing, or misleading content. Employers and candidates must provide accurate information about roles and qualifications.</p>
-      <h2 className="text-xl font-heading font-bold text-foreground pt-4">Content</h2>
-      <p>You retain ownership of videos and content you upload. You grant ReelCruiter a license to host, display, and distribute that content as needed to operate the service.</p>
-      <h2 className="text-xl font-heading font-bold text-foreground pt-4">Service communications</h2>
+
+      <H>Accounts</H>
       <p>
-        By creating an account, you agree that ReelCruiter may send you activity notifications by email
-        and, where your device and browser support it, by push notification. These alerts cover messages,
-        followers, applications, likes, comments, and other important activity on the platform.
+        You must be 18 or older, provide accurate information, and keep your password secure. You
+        are responsible for activity on your account. One person, one account, unless we agree
+        otherwise.
       </p>
+
+      <H>Content rules</H>
       <p>
-        Notifications are turned on by default. You can turn them off at any time in Settings. Push
-        notifications also require permission from your operating system or browser; you may decline that
-        permission while still using ReelCruiter, and email alerts will continue unless you disable
-        notifications in Settings.
+        You own the content you upload (videos, CVs, job posts) and grant us a licence to store
+        and display it solely to operate Reelcruiter. You must have the rights to what you upload.
+        Prohibited: false or misleading profiles/jobs; discriminatory job ads; harassment; content
+        involving minors; uploading someone else's personal data without a lawful basis; scraping
+        or attempting to access other users' private data; circumventing privacy controls (for
+        example, sharing a candidate's CV outside the hiring process it was sent for).
       </p>
-      <h2 className="text-xl font-heading font-bold text-foreground pt-4">Limitation of liability</h2>
-      <p>ReelCruiter is provided &ldquo;as is.&rdquo; We are not responsible for hiring decisions made by users of the platform.</p>
+
+      <H>Employers</H>
+      <p>
+        Employers may use candidate data <strong>only</strong> to assess that candidate for the job
+        they applied to. Downloading, copying, or reusing candidate CVs/videos for other purposes
+        — including other vacancies without the candidate's consent — is prohibited. Employers
+        must respond to applications honestly and must not misrepresent a job, pay, or working
+        conditions.
+      </p>
+
+      <H>Job seekers</H>
+      <p>
+        A video intro is optional: you may complete your profile and apply with a written intro or
+        audio note instead, with equal visibility. We never rank or filter candidates by whether
+        they uploaded a video.
+      </p>
+
+      <H>Service communications</H>
+      <p>
+        By creating an account, you agree that Reelcruiter may send you activity notifications by
+        email and, where your device and browser support it, by push notification. These alerts
+        cover messages, followers, applications, likes, comments, and other important activity on
+        the platform. Notifications are turned on by default; you can turn them off at any time in
+        Settings.
+      </p>
+
+      <H>Fees</H>
+      <p>
+        Pilot pricing, where it applies, is <strong>[€99–149 per location per month — confirm]</strong>,
+        invoiced <strong>[monthly in advance]</strong>. Fees and terms for paid plans are shown
+        before you subscribe; price changes apply from the next billing period with at least{" "}
+        <strong>[30] days'</strong> notice.
+      </p>
+
+      <H>Availability and liability</H>
+      <p>
+        We aim for a reliable service but provide it "as is" without guarantees of uninterrupted
+        availability. To the extent permitted by Dutch law, our liability is limited to the fees
+        you paid us in the <strong>[12] months</strong> before the claim, and we are not liable for
+        indirect loss, lost profits, or hiring decisions made by employers. Nothing limits
+        liability that cannot be limited by law.
+      </p>
+
+      <H>Termination</H>
+      <p>
+        You may delete your account at any time (Settings → Delete account). We may suspend or
+        terminate accounts that break these Terms, misuse candidate data, or put users at risk —
+        immediately where safety requires it, otherwise with notice and a chance to respond.
+      </p>
+
+      <H>Law</H>
+      <p>
+        These Terms are governed by the law of the <strong>Netherlands</strong>. Disputes go to the
+        competent court in <strong>[CITY]</strong>, after a good-faith attempt to resolve them with
+        us first. Contact: <strong>[support@reelcruiter.com]</strong>.
+      </p>
     </LegalLayout>
   );
 }

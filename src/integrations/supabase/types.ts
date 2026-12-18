@@ -173,6 +173,7 @@ export type Database = {
         Row: {
           applicant_id: string
           cover_note: string | null
+          decided_at: string | null
           created_at: string
           id: string
           post_id: string
@@ -181,6 +182,7 @@ export type Database = {
         Insert: {
           applicant_id: string
           cover_note?: string | null
+          decided_at?: string | null
           created_at?: string
           id?: string
           post_id: string
@@ -189,6 +191,7 @@ export type Database = {
         Update: {
           applicant_id?: string
           cover_note?: string | null
+          decided_at?: string | null
           created_at?: string
           id?: string
           post_id?: string
@@ -462,6 +465,7 @@ export type Database = {
           active_mode: string
           avatar_url: string | null
           bio: string | null
+          age_verified: boolean
           bio_user_edited: boolean
           blur_phone_on_cv: boolean
           company_description: string | null
@@ -495,6 +499,7 @@ export type Database = {
           active_mode?: string
           avatar_url?: string | null
           bio?: string | null
+          age_verified?: boolean
           bio_user_edited?: boolean
           blur_phone_on_cv?: boolean
           company_description?: string | null
@@ -528,6 +533,7 @@ export type Database = {
           active_mode?: string
           avatar_url?: string | null
           bio?: string | null
+          age_verified?: boolean
           bio_user_edited?: boolean
           blur_phone_on_cv?: boolean
           company_description?: string | null

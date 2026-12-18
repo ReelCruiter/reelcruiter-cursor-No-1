@@ -1,23 +1,66 @@
 import LegalLayout from "@/components/LegalLayout";
 
+const H = ({ children }: { children: React.ReactNode }) => (
+  <h2 className="text-xl font-heading font-bold text-foreground pt-4">{children}</h2>
+);
+
 export default function Privacy() {
   return (
     <LegalLayout title="Privacy Policy">
-      <p><strong>Last updated:</strong> June 2026</p>
+      <p><strong>Last updated:</strong> [DATE]</p>
+
+      <H>Who we are</H>
       <p>
-        ReelCruiter respects your privacy. This policy describes what data we collect and how we use it.
+        Reelcruiter is operated by <strong>[LEGAL NAME]</strong>, KvK <strong>[NUMBER]</strong>,{" "}
+        <strong>[ADDRESS]</strong>, Netherlands ("we", "us"). We are the data controller for
+        personal data processed through reelcruiter.com. Privacy contact:{" "}
+        <strong>[privacy@reelcruiter.com]</strong>.
       </p>
-      <h2 className="text-xl font-heading font-bold text-foreground pt-4">Data we collect</h2>
-      <p>Account information (name, email), profile data, videos you upload, messages, and usage data necessary to operate the service.</p>
-      <h2 className="text-xl font-heading font-bold text-foreground pt-4">How we use data</h2>
-      <p>To provide hiring features, authenticate users, improve the product, and communicate about your account.</p>
-      <h2 className="text-xl font-heading font-bold text-foreground pt-4">Sharing</h2>
-      <p>Profile and video content you mark as public is visible to other users. We use Supabase for secure data storage and do not sell personal data.</p>
-      <h2 className="text-xl font-heading font-bold text-foreground pt-4">Notifications</h2>
+
+      <H>What we collect, and why</H>
+      <ul className="list-disc pl-5 space-y-1">
+        <li><strong>Account data</strong> — name, email, password (hashed), role (job seeker / employer), and your confirmation that you are 18 or older. <em>Purpose:</em> create and secure your account. <em>Basis:</em> performance of our contract with you.</li>
+        <li><strong>Profile data</strong> — bio, skills, experience, location, CV, intro video/text/audio, and contact details you choose to add. <em>Purpose:</em> show your profile to employers as described below, and let you apply for jobs. <em>Basis:</em> contract; your consent where a setting controls visibility.</li>
+        <li><strong>Application data</strong> — jobs you apply to, messages with employers, application status (applied / reviewed / shortlisted / rejected / withdrawn). <em>Purpose:</em> run the hiring process you took part in. <em>Basis:</em> contract.</li>
+        <li><strong>Employer data</strong> — company name, website, job posts and job videos. <em>Purpose:</em> publish jobs and manage applications. <em>Basis:</em> contract.</li>
+        <li><strong>Technical data</strong> — device/browser information, IP address, and logs needed for security and to keep the service working. <em>Basis:</em> legitimate interests (security and reliability).</li>
+        <li><strong>Support data</strong> — messages you send us. <em>Basis:</em> contract / legitimate interests.</li>
+      </ul>
+      <p>
+        We do <strong>not</strong> use your data for AI scoring, ranking, emotion recognition, or
+        biometric identification, and we do not sell personal data.
+      </p>
+
+      <H>Who can see what</H>
+      <ul className="list-disc pl-5 space-y-1">
+        <li>Your <strong>date of birth is never shown to employers</strong>. We do not store your date of birth at all — it is only used to confirm you are 18 or older when you sign up.</li>
+        <li>Your <strong>CV</strong> (which contains the contact details you put in it) is private by default. Only you and employers you have an active application with can open it, through short-lived signed links. If you withdraw an application, or the employer rejects it, that employer's access ends.</li>
+        <li>Your public profile — name, bio, skills, experience, location area and videos — is visible to other signed-in users so employers can discover you. Your CV and contact details are never part of that public profile.</li>
+        <li>Employers see the applications sent to their own jobs. They cannot browse or download CVs of candidates who never applied to them.</li>
+      </ul>
+
+      <H>Who processes data for us</H>
+      <p>
+        We use service providers ("processors") only to run Reelcruiter, under data-processing
+        agreements: <strong>Supabase</strong> (database, authentication, file storage),{" "}
+        <strong>Vercel</strong> (website hosting), and <strong>[EMAIL PROVIDER]</strong>. Data is
+        stored in <strong>[EU/EEA region — confirm in Supabase settings]</strong>.
+      </p>
+
+      <H>How long we keep it</H>
+      <ul className="list-disc pl-5 space-y-1">
+        <li><strong>Account and profile data:</strong> while your account is active. Delete your account and we delete this data within <strong>[30] days</strong>, except where law requires longer retention.</li>
+        <li><strong>Applications:</strong> if an application is rejected or withdrawn, the application data is deleted within <strong>28 days after the decision</strong> (withdrawn applications are deleted straight away).</li>
+        <li><strong>Job posts:</strong> while published, and <strong>[90] days</strong> after removal for dispute handling.</li>
+        <li><strong>Security logs:</strong> <strong>[90] days</strong>.</li>
+        <li><strong>Support messages:</strong> <strong>[12] months</strong> after resolution.</li>
+      </ul>
+
+      <H>Notifications</H>
       <p>
         We send email and push notifications about activity on your account, such as messages, new
         followers, job applications, likes, and comments. When you sign up, you consent to these
-        service communications as described in our User Agreement. Notifications are enabled by default;
+        service communications as described in our Terms. Notifications are enabled by default;
         you may opt out anytime under Settings → Notifications.
       </p>
       <p>
@@ -25,8 +68,33 @@ export default function Privacy() {
         alerts you have not opted out of. Your browser or device may ask for separate permission before
         push alerts can be shown.
       </p>
-      <h2 className="text-xl font-heading font-bold text-foreground pt-4">Your rights</h2>
-      <p>You may update your profile, export data, or delete your account from Settings.</p>
+
+      <H>Your rights</H>
+      <p>
+        You can, at any time: access your data; <strong>download your data</strong> (Settings →
+        "Download my data" — profile, applications, messages, and uploaded-file list); correct it;
+        delete it; restrict or object to processing; and withdraw consent where consent was the
+        basis. Contact <strong>[privacy@reelcruiter.com]</strong> and we respond within one month.
+        You may also complain to the Dutch Data Protection Authority (Autoriteit Persoonsgegevens).
+      </p>
+
+      <H>Age</H>
+      <p>
+        Reelcruiter is for people aged <strong>18 or older</strong>. We do not knowingly collect
+        data from anyone under 18; if we learn an account belongs to someone under 18, we delete it.
+      </p>
+
+      <H>Cookies</H>
+      <p>
+        We use only cookies/storage needed to sign you in and keep the service secure. We do not
+        use advertising or tracking cookies.
+      </p>
+
+      <H>Changes</H>
+      <p>
+        If we change this policy materially, we will announce it in the app and by email before it
+        takes effect.
+      </p>
     </LegalLayout>
   );
 }

@@ -30,6 +30,7 @@ import {
   Pencil,
   Trash2,
   LifeBuoy,
+  Download,
   Bookmark,
   UserPlus,
   Bell,
@@ -188,6 +189,20 @@ const Settings = () => {
     resetSupportForm();
   };
 
+  const [exporting, setExporting] = useState(false);
+  const handleDownloadData = async () => {
+    setExporting(true);
+    try {
+      const { downloadMyData } = await import("@/lib/dataExport");
+      await downloadMyData();
+      toast.success("Your data download has started");
+    } catch (e: any) {
+      toast.error(e.message || "We couldn't prepare your download. Please try again.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const handleDelete = async () => {
     setDeleting(true);
     try {
@@ -286,6 +301,12 @@ const Settings = () => {
             label="Contact Support"
             description="Get help from the ReelCruiter team"
             onClick={() => setSupportOpen(true)}
+          />
+          <Row
+            icon={<Download className="w-4 h-4" />}
+            label={exporting ? "Preparing your download…" : "Download my data"}
+            description="Get a copy of your profile, applications, messages and file list"
+            onClick={exporting ? undefined : handleDownloadData}
           />
           <Row
             icon={<Trash2 className="w-4 h-4" />}
