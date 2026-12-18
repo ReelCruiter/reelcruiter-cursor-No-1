@@ -17,7 +17,8 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { useProfileStore } from "@/lib/profileStore";
-import { uploadResumeFile } from "@/lib/uploadResumeFile";
+import { reprocessStoredCvBlur, uploadResumeFile } from "@/lib/uploadResumeFile";
+import { blurToggleMessage, shouldReprocessStoredCv } from "@/lib/resumeBlurSetting";
 
 interface JobSeekerResumeSectionProps {
   variant: "profile" | "edit";
@@ -30,11 +31,13 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [hidePhoneOnResume, setHidePhoneOnResume] = useState(false);
+  const [reprocessing, setReprocessing] = useState(false);
+  // Step 1.3: persisted profile preference (default ON), not local state.
+  const blurPhoneOnCv = profile.blurPhoneOnCv;
 
   const hasResume = Boolean(profile.resumeUrl);
   const isPublishing = hasResume && profile.resumeUrl.startsWith("data:");
-  const busy = uploading || deleting;
+  const busy = uploading || deleting || reprocessing;
 
   const onFile = async (f: File | null) => {
     if (!f) return;
@@ -50,9 +53,47 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
 
     setUploading(true);
     try {
-      await uploadResumeFile(f, { hidePhone: hidePhoneOnResume, showToasts: true });
+      await uploadResumeFile(f, { showToasts: true });
     } finally {
       setUploading(false);
+    }
+  };
+
+  const onToggleBlur = async (next: boolean) => {
+    const hasStoredCv = Boolean(profile.resumeUrl);
+    updateProfile({ blurPhoneOnCv: next });
+    const save = await saveProfileToDb();
+    if (save.error) {
+      toast.error(save.error);
+      await useProfileStore.getState().loadProfileFromDb();
+      return;
+    }
+
+    if (!shouldReprocessStoredCv(next, hasStoredCv)) {
+      toast.success(blurToggleMessage(next, hasStoredCv));
+      return;
+    }
+
+    // Switching ON with a CV already stored: blur that stored CV too, so
+    // the live file matches what the toggle promises.
+    const toastId = toast.loading(blurToggleMessage(next, hasStoredCv));
+    setReprocessing(true);
+    try {
+      const result = await reprocessStoredCvBlur();
+      if (result === "blurred") {
+        toast.success("Phone number blurred on your saved CV.", { id: toastId });
+      } else if (result === "no_phone_found") {
+        toast.success("No readable phone number found in your saved CV — nothing to blur.", {
+          id: toastId,
+        });
+      } else {
+        toast.warning(
+          "Phone blur is on, but we couldn't update your saved CV. Re-upload it to apply the blur.",
+          { id: toastId, duration: 10000 }
+        );
+      }
+    } finally {
+      setReprocessing(false);
     }
   };
 
@@ -86,13 +127,14 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
             Blur phone number on CV
           </Label>
             <p className="text-xs text-muted-foreground">
-              Hides phone numbers in the saved PDF.
+              Hides phone numbers in the saved PDF. Switching it on also updates your saved CV.
             </p>
         </div>
         <Switch
           id={`hide-phone-cv-${variant}`}
-          checked={hidePhoneOnResume}
-          onCheckedChange={setHidePhoneOnResume}
+          checked={blurPhoneOnCv}
+          disabled={reprocessing}
+          onCheckedChange={onToggleBlur}
         />
       </div>
 

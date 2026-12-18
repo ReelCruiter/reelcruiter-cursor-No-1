@@ -8,6 +8,7 @@ import {
   uploadResumeFile,
   type UploadResumeOutcome,
 } from "@/lib/uploadResumeFile";
+import { useProfileStore } from "@/lib/profileStore";
 
 interface ResumeUploadBlockProps {
   compact?: boolean;
@@ -24,7 +25,17 @@ const ResumeUploadBlock = ({
 }: ResumeUploadBlockProps) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
-  const [hidePhoneOnResume, setHidePhoneOnResume] = useState(false);
+  // Step 1.3: the blur toggle is a persisted profile preference (default
+  // ON), not throwaway component state that reset on reload.
+  const blurPhoneOnCv = useProfileStore((s) => s.profile.blurPhoneOnCv);
+  const updateProfile = useProfileStore((s) => s.updateProfile);
+  const saveProfileToDb = useProfileStore((s) => s.saveProfileToDb);
+
+  const onToggleBlur = (next: boolean) => {
+    updateProfile({ blurPhoneOnCv: next });
+    // Persist right away; the upload's own save also carries it.
+    void saveProfileToDb();
+  };
 
   const onFile = async (f: File | null) => {
     if (!f) return;
@@ -41,10 +52,7 @@ const ResumeUploadBlock = ({
     onUploadStart?.();
     setUploading(true);
     try {
-      const outcome = await uploadResumeFile(f, {
-        hidePhone: hidePhoneOnResume,
-        showToasts,
-      });
+      const outcome = await uploadResumeFile(f, { showToasts });
       onUploaded?.(outcome);
     } finally {
       setUploading(false);
@@ -70,8 +78,8 @@ const ResumeUploadBlock = ({
         </div>
         <Switch
           id="hide-phone-cv-block"
-          checked={hidePhoneOnResume}
-          onCheckedChange={setHidePhoneOnResume}
+          checked={blurPhoneOnCv}
+          onCheckedChange={onToggleBlur}
         />
       </div>
 

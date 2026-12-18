@@ -1,5 +1,6 @@
 import { toast } from "sonner";
 import { useProfileStore } from "@/lib/profileStore";
+import { effectiveHidePhone } from "@/lib/resumeBlurSetting";
 import type { ApplyResumeResult } from "@/lib/applyResumeToProfile";
 
 const fileToDataUrl = (f: File) =>
@@ -11,6 +12,8 @@ const fileToDataUrl = (f: File) =>
   });
 
 export interface UploadResumeOptions {
+  /** Per-upload override. When omitted, the stored profile preference
+   * (Step 1.3, default ON) applies — every upload path honours it. */
   hidePhone?: boolean;
   /** When true, shows success/error toasts (Edit Profile). Off for onboarding step flow. */
   showToasts?: boolean;
@@ -29,7 +32,11 @@ export async function uploadResumeFile(
   file: File,
   options: UploadResumeOptions = {}
 ): Promise<UploadResumeOutcome> {
-  const { hidePhone = false, showToasts = true } = options;
+  const { showToasts = true } = options;
+  const hidePhone = effectiveHidePhone(
+    options.hidePhone,
+    useProfileStore.getState().profile.blurPhoneOnCv
+  );
   const { applyResumeFromFile, updateProfile, saveProfileToDb } = useProfileStore.getState();
 
   const emptyResult: ApplyResumeResult = {
@@ -207,5 +214,50 @@ export async function uploadResumeFile(
     const message = "Resume added, but we could not read it. Try a text-based PDF.";
     if (showToasts && toastId) toast.error(message, { id: toastId });
     return { filled: emptyResult, phoneBlurred: false, error: message };
+  }
+}
+
+export type ReprocessStoredCvResult =
+  | "blurred"
+  | "no_phone_found"
+  | "no_cv"
+  | "failed";
+
+/**
+ * Step 1.3: apply the phone blur to the CV that is already stored, used
+ * when the user switches the toggle ON with a CV on their profile.
+ * Downloads the stored PDF (owner signed URL, Step 1.2), blurs any
+ * readable phone numbers, and replaces the stored file. Profile details
+ * (bio/skills/experiences) are untouched — same replace-only rule as a
+ * CV re-upload. An already-blurred CV is image-only, so no readable
+ * phone number is found and nothing changes.
+ */
+export async function reprocessStoredCvBlur(): Promise<ReprocessStoredCvResult> {
+  const { profile, updateProfile, saveProfileToDb } = useProfileStore.getState();
+  if (!profile.resumeUrl) return "no_cv";
+
+  try {
+    const { fetchResumePdfBytes } = await import("@/lib/resumePreview");
+    const bytes = await fetchResumePdfBytes(profile.resumeUrl);
+    const stored = new File([bytes], profile.resumeName || "Resume.pdf", {
+      type: "application/pdf",
+    });
+
+    const { blurPhoneNumbersInPdf, pdfContainsPhoneNumber } = await import(
+      "@/lib/resumePhoneRedact"
+    );
+    if (!(await pdfContainsPhoneNumber(stored))) return "no_phone_found";
+
+    const blurred = await blurPhoneNumbersInPdf(stored);
+    const url = await fileToDataUrl(blurred);
+    updateProfile({ resumeUrl: url, resumeName: blurred.name });
+    const save = await saveProfileToDb();
+    if (save.error) {
+      await useProfileStore.getState().loadProfileFromDb();
+      return "failed";
+    }
+    return "blurred";
+  } catch {
+    return "failed";
   }
 }
