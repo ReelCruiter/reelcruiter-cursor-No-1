@@ -1,0 +1,136 @@
+import { describe, expect, it } from "vitest";
+import {
+  AUTOPLAY_VISIBILITY_THRESHOLD,
+  autoplayAllowed,
+  pickMostVisible,
+  selectActiveVideo,
+} from "./feedAutoplay";
+import { videoAccessState } from "./videoAccess";
+
+const envOk = { reducedMotion: false, saveData: false };
+
+describe("pickMostVisible (Step 2.4)", () => {
+  it("requires at least 60% visibility", () => {
+    expect(AUTOPLAY_VISIBILITY_THRESHOLD).toBe(0.6);
+    expect(pickMostVisible([{ id: "a", ratio: 0.59 }])).toBeNull();
+    expect(pickMostVisible([{ id: "a", ratio: 0.6 }])).toBe("a");
+  });
+
+  it("the most visible card wins", () => {
+    expect(
+      pickMostVisible([
+        { id: "a", ratio: 0.7 },
+        { id: "b", ratio: 0.95 },
+        { id: "c", ratio: 0.61 },
+      ])
+    ).toBe("b");
+  });
+
+  it("ties go to the first card in feed order", () => {
+    expect(
+      pickMostVisible([
+        { id: "a", ratio: 0.8 },
+        { id: "b", ratio: 0.8 },
+      ])
+    ).toBe("a");
+  });
+
+  it("ignores invalid ratios and empty lists", () => {
+    expect(pickMostVisible([])).toBeNull();
+    expect(pickMostVisible([{ id: "a", ratio: Number.NaN }])).toBeNull();
+  });
+});
+
+describe("autoplayAllowed gates", () => {
+  it("allows autoplay normally", () => {
+    expect(autoplayAllowed(envOk)).toBe(true);
+  });
+  it("blocks autoplay for reduced motion", () => {
+    expect(autoplayAllowed({ reducedMotion: true, saveData: false })).toBe(false);
+  });
+  it("blocks autoplay for data saver", () => {
+    expect(autoplayAllowed({ reducedMotion: false, saveData: true })).toBe(false);
+  });
+});
+
+describe("selectActiveVideo", () => {
+  const two = [
+    { id: "a", ratio: 0.9 },
+    { id: "b", ratio: 0.65 },
+  ];
+
+  it("plays the most visible card", () => {
+    expect(selectActiveVideo({ candidates: two, env: envOk })).toBe("a");
+  });
+
+  it("plays nothing when autoplay is gated off", () => {
+    expect(
+      selectActiveVideo({ candidates: two, env: { reducedMotion: true, saveData: false } })
+    ).toBeNull();
+    expect(
+      selectActiveVideo({ candidates: two, env: { reducedMotion: false, saveData: true } })
+    ).toBeNull();
+  });
+
+  it("manual tap-play wins and works even when autoplay is gated off", () => {
+    expect(
+      selectActiveVideo({
+        candidates: two,
+        env: { reducedMotion: true, saveData: true },
+        userPlayId: "b",
+      })
+    ).toBe("b");
+  });
+
+  it("manual play ends when the card leaves the screen", () => {
+    expect(
+      selectActiveVideo({
+        candidates: [
+          { id: "a", ratio: 0.9 },
+          { id: "b", ratio: 0 },
+        ],
+        env: envOk,
+        userPlayId: "b",
+      })
+    ).toBe("a");
+  });
+
+  it("a user-paused card is not resumed by autoplay", () => {
+    expect(
+      selectActiveVideo({
+        candidates: two,
+        env: envOk,
+        userPausedIds: new Set(["a"]),
+      })
+    ).toBeNull();
+  });
+
+  it("nothing plays below the threshold", () => {
+    expect(
+      selectActiveVideo({ candidates: [{ id: "a", ratio: 0.4 }], env: envOk })
+    ).toBeNull();
+  });
+});
+
+describe("videoAccessState (locked vs error wording)", () => {
+  it("signed-out access block shows the sign-in state", () => {
+    expect(
+      videoAccessState({ accessBlocked: true, error: true, playbackFailed: false })
+    ).toBe("locked");
+  });
+  it("signing failure with a session is a retryable error", () => {
+    expect(
+      videoAccessState({ accessBlocked: false, error: true, playbackFailed: false })
+    ).toBe("error");
+  });
+  it("playback failure is a retryable error", () => {
+    expect(
+      videoAccessState({ accessBlocked: false, error: false, playbackFailed: true })
+    ).toBe("error");
+  });
+  it("no failure is ready", () => {
+    expect(
+      videoAccessState({ accessBlocked: false, error: false, playbackFailed: false })
+    ).toBe("ready");
+  });
+});

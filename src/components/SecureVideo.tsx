@@ -1,6 +1,8 @@
 import { forwardRef, useEffect, useRef, useState } from "react";
-import { RotateCcw, VideoOff } from "lucide-react";
+import { Lock, RotateCcw, VideoOff } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { seekToFirstFrame, useSecureVideoUrl } from "@/lib/videoUrl";
+import { videoAccessState } from "@/lib/videoAccess";
 
 type Props = Omit<React.VideoHTMLAttributes<HTMLVideoElement>, "src"> & {
   src: string;
@@ -42,7 +44,8 @@ const SecureVideo = forwardRef<HTMLVideoElement, Props>(function SecureVideo(
   },
   ref
 ) {
-  const { url, loading, error, retry } = useSecureVideoUrl(src, { streamDirectly });
+  const { url, loading, error, accessBlocked, retry } = useSecureVideoUrl(src, { streamDirectly });
+  const navigate = useNavigate();
   const [playbackFailed, setPlaybackFailed] = useState(false);
   const autoRetriedRef = useRef(false);
 
@@ -78,6 +81,29 @@ const SecureVideo = forwardRef<HTMLVideoElement, Props>(function SecureVideo(
 
   if (!url || error || playbackFailed) {
     // Fail closed, but never silently: no playable source is exposed here.
+    // Step 2.4: signed-out viewers get a sign-in prompt, not a fake error.
+    const state = videoAccessState({ accessBlocked, error, playbackFailed });
+    if (state === "locked") {
+      return (
+        <div
+          className={`bg-black flex flex-col items-center justify-center gap-2 text-center px-4 py-6 ${className ?? "w-full h-full"}`}
+          role="status"
+        >
+          <Lock className="w-6 h-6 text-card/70" aria-hidden />
+          <p className="text-xs text-card/80">Sign in to watch this video</p>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              navigate("/signin");
+            }}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-card bg-card/15 hover:bg-card/25 rounded-full px-3 py-1.5 transition-colors"
+          >
+            Sign in
+          </button>
+        </div>
+      );
+    }
     return (
       <div
         className={`bg-black flex flex-col items-center justify-center gap-2 text-center px-4 py-6 ${className ?? "w-full h-full"}`}

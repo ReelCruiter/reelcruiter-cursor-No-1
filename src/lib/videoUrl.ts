@@ -127,12 +127,15 @@ export function useSecureVideoUrl(
   url: string;
   loading: boolean;
   error: boolean;
+  /** Signing failed because there is no signed-in session (Step 1.2). */
+  accessBlocked: boolean;
   retry: () => void;
 } {
   const streamDirectly = options?.streamDirectly ?? false;
   const [url, setUrl] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(!!originalUrl);
   const [error, setError] = useState<boolean>(false);
+  const [accessBlocked, setAccessBlocked] = useState<boolean>(false);
   const [nonce, setNonce] = useState(0);
 
   useEffect(() => {
@@ -143,11 +146,13 @@ export function useSecureVideoUrl(
       setUrl("");
       setLoading(false);
       setError(false);
+      setAccessBlocked(false);
       return;
     }
 
     setLoading(true);
     setError(false);
+    setAccessBlocked(false);
 
     (async () => {
       const signed = await getSignedVideoUrl(originalUrl);
@@ -156,9 +161,14 @@ export function useSecureVideoUrl(
       if (!signed) {
         // Fail closed (Step 1.2): bucket file we could not sign — play
         // nothing, but say so (Step 2.1) instead of spinning forever.
+        // Step 2.4: if there is no auth session, this is an access block
+        // ("Sign in to watch"), not a playback error.
+        const { data: sessionData } = await supabase.auth.getSession();
+        if (cancelled) return;
         setUrl("");
         setLoading(false);
         setError(true);
+        setAccessBlocked(!sessionData.session);
         return;
       }
 
@@ -190,5 +200,5 @@ export function useSecureVideoUrl(
     };
   }, [originalUrl, streamDirectly, nonce]);
 
-  return { url, loading, error, retry: () => setNonce((n) => n + 1) };
+  return { url, loading, error, accessBlocked, retry: () => setNonce((n) => n + 1) };
 }
