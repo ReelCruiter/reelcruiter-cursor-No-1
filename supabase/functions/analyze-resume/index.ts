@@ -200,32 +200,61 @@ function getAiConfig(): AiConfig | null {
   return null;
 }
 
+/**
+ * Step 1.1 contract fix: the caller is identified from the Authorization
+ * JWT (primary source). The body's userId is accepted only as a fallback;
+ * when both are present they must match, otherwise the call is rejected
+ * with 403 so one account can never analyse as another. Mirrors
+ * resolveAnalyzeUserId in src/lib/analyzeResumeContract.ts — keep in sync.
+ */
+function resolveAnalyzeUserId(
+  jwtUserId: string | null | undefined,
+  bodyUserId: unknown
+): { ok: true; userId: string } | { ok: false; status: 401 | 403; code: string } {
+  const jwtId = typeof jwtUserId === "string" ? jwtUserId.trim() : "";
+  const bodyId = typeof bodyUserId === "string" ? bodyUserId.trim() : "";
+
+  if (jwtId && bodyId && jwtId !== bodyId) {
+    return { ok: false, status: 403, code: "user_mismatch" };
+  }
+  if (jwtId) return { ok: true, userId: jwtId };
+  if (bodyId) return { ok: true, userId: bodyId };
+  return { ok: false, status: 401, code: "unauthorized" };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
 
   try {
+    const body = await req.json().catch(() => null);
+
     const authHeader = req.headers.get("Authorization");
-    if (!authHeader) {
-      return new Response(JSON.stringify({ error: "Unauthorized" }), {
-        status: 401,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
+    let jwtUserId: string | null = null;
+    if (authHeader) {
+      const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+      const anonKey =
+        Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? Deno.env.get("SUPABASE_ANON_KEY")!;
+      const userClient = createClient(supabaseUrl, anonKey, {
+        global: { headers: { Authorization: authHeader } },
       });
+      const { data: userData } = await userClient.auth.getUser();
+      jwtUserId = userData.user?.id ?? null;
     }
 
-    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const anonKey =
-      Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? Deno.env.get("SUPABASE_ANON_KEY")!;
-    const userClient = createClient(supabaseUrl, anonKey, {
-      global: { headers: { Authorization: authHeader } },
-    });
-    const { data: userData, error: userError } = await userClient.auth.getUser();
-    if (userError || !userData.user) {
-      return new Response(JSON.stringify({ error: "Unauthorized" }), {
-        status: 401,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+    const identity = resolveAnalyzeUserId(jwtUserId, body?.userId);
+    if (!identity.ok) {
+      return new Response(
+        JSON.stringify({
+          error: identity.code === "user_mismatch" ? "userId does not match the signed-in user" : "Unauthorized",
+          code: identity.code,
+        }),
+        {
+          status: identity.status,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        }
+      );
     }
 
     const ai = getAiConfig();
@@ -235,8 +264,6 @@ Deno.serve(async (req) => {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
-
-    const body = await req.json();
     const text = typeof body?.text === "string" ? body.text.trim() : "";
     if (!text || text.length < 40) {
       return new Response(JSON.stringify({ error: "Resume text is too short" }), {

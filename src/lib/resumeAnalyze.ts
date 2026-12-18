@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { buildAnalyzeResumeBody } from "@/lib/analyzeResumeContract";
 import type { ParsedResume } from "@/lib/resumeParse";
 import { inferSkillsFromResume } from "@/lib/resumeSkillInference";
 import {
@@ -12,6 +13,7 @@ export type ResumeAiErrorCode =
   | "unconfigured"
   | "rejected"
   | "network"
+  | "auth"
   | "unknown";
 
 export interface ResumeAiProfile {
@@ -66,15 +68,16 @@ async function invokeAnalyzeResume(
   parsed: ParsedResume
 ): Promise<InvokeOutcome> {
   try {
+    // Step 1.1 contract fix: the edge function identifies the caller from
+    // the Authorization JWT and cross-checks the body's userId, so every
+    // call path (sign-up upload, profile upload, Regenerate — all funnel
+    // through here) must send the signed-in user's id.
+    const { data: userData } = await supabase.auth.getUser();
+    const userId = userData?.user?.id ?? "";
+    if (!userId) return { ok: false, errorCode: "auth" };
+
     const { data, error } = await supabase.functions.invoke("analyze-resume", {
-      body: {
-        text: cvText,
-        hints: {
-          name: parsed.name,
-          city: parsed.city,
-          country: parsed.country,
-        },
-      },
+      body: buildAnalyzeResumeBody(cvText, parsed, userId),
     });
 
     if (error) {
@@ -88,6 +91,7 @@ async function invokeAnalyzeResume(
         if (body?.code === "provider_quota") code = "quota";
         else if (body?.code === "not_configured") code = "unconfigured";
         else if (body?.code === "bio_rejected") code = "rejected";
+        else if (body?.code === "user_mismatch" || body?.code === "unauthorized") code = "auth";
         else if (body?.error) code = classifyAiError(String(body.error));
       }
       return { ok: false, errorCode: code };
@@ -104,7 +108,9 @@ async function invokeAnalyzeResume(
             ? "unconfigured"
             : payload.code === "bio_rejected"
               ? "rejected"
-              : classifyAiError(payload.error);
+              : payload.code === "user_mismatch" || payload.code === "unauthorized"
+                ? "auth"
+                : classifyAiError(payload.error);
       return { ok: false, errorCode: code };
     }
 
@@ -177,6 +183,8 @@ export function resumeAiErrorMessage(
         return "AI could not produce a clean summary from this CV. Tap Regenerate with AI in Edit Profile to try again, or write your About there.";
       case "network":
         return "Could not reach the AI service. Tap Regenerate with AI in Edit Profile to try again, or add your About manually.";
+      case "auth":
+        return "Please sign in again, then tap Regenerate with AI in Edit Profile — or add your About manually.";
       case "unknown":
         return "AI summary was unavailable. Tap Regenerate with AI in Edit Profile to try again, or add your About manually.";
       default:
@@ -195,6 +203,8 @@ export function resumeAiErrorMessage(
       return "AI could not produce a clean summary. We used the summary from your CV — tap Edit Profile to make it your own.";
     case "network":
       return "Could not reach the AI service. We used the summary from your CV — tap Edit Profile to make it your own.";
+    case "auth":
+      return "Please sign in again to use the AI summary. We used the summary from your CV — tap Edit Profile to make it your own.";
     case "unknown":
       return "AI summary was unavailable. We used the summary from your CV — tap Edit Profile to make it your own.";
     default:

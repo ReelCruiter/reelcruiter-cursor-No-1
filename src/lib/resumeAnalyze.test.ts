@@ -1,7 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/integrations/supabase/client", () => ({
-  supabase: { functions: { invoke: vi.fn() } },
+  supabase: {
+    functions: { invoke: vi.fn() },
+    auth: {
+      getUser: vi.fn(async () => ({
+        data: { user: { id: "test-user-id" } },
+        error: null,
+      })),
+    },
+  },
 }));
 import {
   isGarbledBio,
@@ -205,6 +213,41 @@ describe("Step 1.1 reliable AI bio generation", () => {
     expect(fn).toContain("do NOT copy or closely rephrase its wording");
     expect(fn).toContain("2–3 sentences");
     expect(fn).toContain("Never invent facts");
+  });
+
+  it("sends the signed-in user's id in the analyze-resume payload", async () => {
+    invokeMock.mockResolvedValue({
+      data: { bio: GOOD_BIO, skills: ["Customer Service", "Teamwork", "Barista Skills"] },
+      error: null,
+    });
+
+    await analyzeResumeWithAi(CV_TEXT, { skills: [], experiences: [] });
+
+    expect(invokeMock).toHaveBeenCalledWith(
+      "analyze-resume",
+      expect.objectContaining({
+        body: expect.objectContaining({ userId: "test-user-id", text: CV_TEXT }),
+      })
+    );
+  });
+
+  it("does not call the edge function when there is no signed-in user", async () => {
+    const getUserMock = supabase.auth.getUser as unknown as ReturnType<typeof vi.fn>;
+    getUserMock.mockResolvedValueOnce({ data: { user: null }, error: null });
+
+    const result = await analyzeResumeWithAi(CV_TEXT, { skills: [], experiences: [] });
+
+    expect(invokeMock).not.toHaveBeenCalled();
+    expect(result.source).toBe("fallback");
+    expect(result.errorCode).toBe("auth");
+  });
+
+  it("edge function derives identity from the JWT and rejects a mismatched body userId", () => {
+    const fn = readFileSync("supabase/functions/analyze-resume/index.ts", "utf8");
+    expect(fn).toContain("resolveAnalyzeUserId(jwtUserId, body?.userId)");
+    expect(fn).toContain("user_mismatch");
+    expect(fn).toContain("status: 403");
+    expect(fn).toContain("auth.getUser()");
   });
 });
 
