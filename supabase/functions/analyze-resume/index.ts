@@ -222,6 +222,77 @@ function resolveAnalyzeUserId(
   return { ok: false, status: 401, code: "unauthorized" };
 }
 
+/** The bucket CV PDFs actually live in (client: ensureResumeUploaded). */
+const RESUME_BUCKET = "resumes";
+
+/**
+ * The profile records the CV as profiles.resume_url — a public storage
+ * URL into the "resumes" bucket. Recover the storage path from it.
+ * Mirrors parseResumeStoragePath in src/lib/analyzeResumeContract.ts.
+ */
+function parseResumeStoragePath(url: string): { bucket: string; path: string } | null {
+  try {
+    const u = new URL(url);
+    for (const marker of ["/storage/v1/object/public/", "/storage/v1/object/sign/"]) {
+      const idx = u.pathname.indexOf(marker);
+      if (idx === -1) continue;
+      const rest = u.pathname.slice(idx + marker.length);
+      const slash = rest.indexOf("/");
+      if (slash === -1) continue;
+      const bucket = rest.slice(0, slash);
+      const path = decodeURIComponent(rest.slice(slash + 1));
+      if (bucket && path) return { bucket, path };
+    }
+  } catch {
+    /* not a URL */
+  }
+  return null;
+}
+
+/**
+ * Decide which stored CV this caller may read. An explicit body
+ * resumePath is honoured only when it belongs to the caller: exactly the
+ * path recorded on their profile, or under their own auth-user folder.
+ * Mirrors resolveResumePathForUser in the client contract.
+ */
+function resolveResumePathForUser(
+  authUserId: string,
+  profileResumePath: string,
+  bodyResumePath: unknown
+): { ok: true; path: string; source: string } | { ok: false; status: 403; code: string } {
+  const profilePath = profileResumePath.trim();
+  const bodyPath = typeof bodyResumePath === "string" ? bodyResumePath.trim() : "";
+
+  if (bodyPath) {
+    const owned =
+      (profilePath && bodyPath === profilePath) ||
+      (authUserId && bodyPath.startsWith(`${authUserId}/`));
+    if (!owned) return { ok: false, status: 403, code: "resume_path_mismatch" };
+    return { ok: true, path: bodyPath, source: "body" };
+  }
+  if (profilePath) return { ok: true, path: profilePath, source: "profile" };
+  return { ok: true, path: "", source: "none" };
+}
+
+/** Extract plain text from PDF bytes (fallback path only). */
+async function extractTextFromPdfBytes(bytes: Uint8Array): Promise<string> {
+  const pdfjs = await import("https://esm.sh/pdfjs-dist@4.2.67/build/pdf.mjs");
+  pdfjs.GlobalWorkerOptions.workerSrc =
+    "https://esm.sh/pdfjs-dist@4.2.67/build/pdf.worker.mjs";
+  const doc = await pdfjs.getDocument({ data: bytes }).promise;
+  const pages: string[] = [];
+  for (let i = 1; i <= doc.numPages; i++) {
+    const page = await doc.getPage(i);
+    const content = await page.getTextContent();
+    pages.push(
+      content.items
+        .map((item: { str?: string }) => (typeof item.str === "string" ? item.str : ""))
+        .join(" ")
+    );
+  }
+  return pages.join("\n").replace(/\s+/g, " ").trim();
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
@@ -232,11 +303,13 @@ Deno.serve(async (req) => {
 
     const authHeader = req.headers.get("Authorization");
     let jwtUserId: string | null = null;
+    // deno-lint-ignore no-explicit-any
+    let userClient: any = null;
     if (authHeader) {
       const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
       const anonKey =
         Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? Deno.env.get("SUPABASE_ANON_KEY")!;
-      const userClient = createClient(supabaseUrl, anonKey, {
+      userClient = createClient(supabaseUrl, anonKey, {
         global: { headers: { Authorization: authHeader } },
       });
       const { data: userData } = await userClient.auth.getUser();
@@ -264,12 +337,92 @@ Deno.serve(async (req) => {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
-    const text = typeof body?.text === "string" ? body.text.trim() : "";
+    // CV text: the client sends extracted text as the primary payload
+    // (sign-up analysis runs before the file is stored). When no usable
+    // text arrives, fall back to the caller's stored CV: resolve the
+    // profile by auth user id, read profiles.resume_url, and download
+    // from the "resumes" bucket. An explicit body resumePath is honoured
+    // only when it belongs to the caller.
+    let text = typeof body?.text === "string" ? body.text.trim() : "";
+
+    let profileResumePath = "";
+    if (userClient) {
+      const { data: profileRow } = await userClient
+        .from("profiles")
+        .select("resume_url")
+        .eq("user_id", identity.userId)
+        .maybeSingle();
+      const parsedPath = parseResumeStoragePath(profileRow?.resume_url ?? "");
+      if (parsedPath && parsedPath.bucket === RESUME_BUCKET) {
+        profileResumePath = parsedPath.path;
+      }
+    }
+
+    const resumeResolution = resolveResumePathForUser(
+      identity.userId,
+      profileResumePath,
+      body?.resumePath
+    );
+    if (!resumeResolution.ok) {
+      return new Response(
+        JSON.stringify({
+          error: "resumePath does not belong to the signed-in user",
+          code: resumeResolution.code,
+        }),
+        {
+          status: resumeResolution.status,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        }
+      );
+    }
+
     if (!text || text.length < 40) {
-      return new Response(JSON.stringify({ error: "Resume text is too short" }), {
-        status: 400,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+      if (!resumeResolution.path || !userClient) {
+        return new Response(
+          JSON.stringify({ error: "No CV found for this user", code: "no_cv" }),
+          {
+            status: 404,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          }
+        );
+      }
+      const { data: fileData, error: downloadError } = await userClient.storage
+        .from(RESUME_BUCKET)
+        .download(resumeResolution.path);
+      if (downloadError || !fileData) {
+        console.error("[analyze-resume] stored CV download failed", {
+          source: resumeResolution.source,
+          error: downloadError?.message?.slice(0, 300),
+        });
+        return new Response(
+          JSON.stringify({ error: "No CV found for this user", code: "no_cv" }),
+          {
+            status: 404,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          }
+        );
+      }
+      try {
+        text = await extractTextFromPdfBytes(new Uint8Array(await fileData.arrayBuffer()));
+      } catch (err) {
+        console.error("[analyze-resume] stored CV text extraction failed", {
+          source: resumeResolution.source,
+          error: err instanceof Error ? err.message.slice(0, 300) : "unknown",
+        });
+        text = "";
+      }
+      if (!text || text.length < 40) {
+        return new Response(
+          JSON.stringify({
+            error: "Stored CV could not be read (it may be the phone-blurred image copy)",
+            code: "resume_unreadable",
+          }),
+          {
+            status: 422,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          }
+        );
+      }
     }
 
     const hints = body?.hints && typeof body.hints === "object" ? body.hints : {};
@@ -293,6 +446,12 @@ Deno.serve(async (req) => {
     // not retried (retrying cannot fix billing).
     let lastError = "AI analysis failed";
     let lastCode = "provider_error";
+    let lastProviderStatus: number | undefined;
+    // If the configured model is rejected as unknown/decommissioned, the
+    // retry switches to a known-good fallback model for that provider.
+    let activeModel = ai.model;
+    const fallbackModel =
+      ai.providerLabel === "Groq" ? "llama-3.1-8b-instant" : "gpt-4o-mini";
 
     for (let attempt = 1; attempt <= 2; attempt++) {
       const messages: Array<{ role: string; content: string }> = [
@@ -315,7 +474,7 @@ Deno.serve(async (req) => {
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            model: ai.model,
+            model: activeModel,
             messages,
             response_format: { type: "json_object" },
             temperature: 0.2,
@@ -326,6 +485,12 @@ Deno.serve(async (req) => {
       } catch (err) {
         lastError = err instanceof Error ? err.message : "network error reaching the AI provider";
         lastCode = "provider_error";
+        lastProviderStatus = undefined;
+        console.error("[analyze-resume] provider fetch failed", {
+          attempt,
+          model: activeModel,
+          error: lastError.slice(0, 300),
+        });
         continue;
       }
 
@@ -340,9 +505,30 @@ Deno.serve(async (req) => {
           lower.includes("insufficient") ||
           lower.includes("billing") ||
           lower.includes("credits");
+        const isProviderAuth = res.status === 401 || res.status === 403;
+        const isModelError =
+          res.status === 400 &&
+          (lower.includes("model") &&
+            (lower.includes("not found") ||
+              lower.includes("decommission") ||
+              lower.includes("does not exist") ||
+              lower.includes("invalid")));
         lastError = errBody || `${ai.providerLabel} HTTP ${res.status}`;
-        lastCode = isQuota ? "provider_quota" : "provider_error";
-        if (isQuota) break;
+        lastCode = isQuota ? "provider_quota" : isProviderAuth ? "provider_auth" : "provider_error";
+        lastProviderStatus = res.status;
+        // Log the real provider failure (status + truncated body, never
+        // the API key) so Supabase logs show the actual cause.
+        console.error("[analyze-resume] provider rejected request", {
+          attempt,
+          model: activeModel,
+          status: res.status,
+          code: lastCode,
+          body: errBody.slice(0, 500),
+        });
+        if (isQuota || isProviderAuth) break;
+        if (isModelError && activeModel !== fallbackModel) {
+          activeModel = fallbackModel;
+        }
         continue;
       }
 
@@ -376,10 +562,19 @@ Deno.serve(async (req) => {
       });
     }
 
-    return new Response(JSON.stringify({ error: lastError, code: lastCode }), {
-      status: 502,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    console.error("[analyze-resume] all attempts failed", {
+      code: lastCode,
+      providerStatus: lastProviderStatus,
+      model: activeModel,
+      error: lastError.slice(0, 500),
     });
+    return new Response(
+      JSON.stringify({ error: lastError, code: lastCode, providerStatus: lastProviderStatus }),
+      {
+        status: 502,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      }
+    );
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unexpected error";
     return new Response(JSON.stringify({ error: message }), {

@@ -10,7 +10,7 @@ export interface ApplyResumeResult {
   skills: number;
   experiences: number;
   aiSource?: "ai" | "fallback";
-  aiError?: "quota" | "unconfigured" | "rejected" | "network" | "unknown";
+  aiError?: "quota" | "unconfigured" | "rejected" | "network" | "auth" | "provider" | "no_cv" | "unknown";
   /** Step 1.1: a new bio suggestion exists but the current bio was edited by
    * the user, so it was NOT applied. The UI asks Accept / Edit / Discard. */
   bioNeedsReview?: boolean;

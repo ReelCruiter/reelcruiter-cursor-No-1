@@ -29,22 +29,31 @@ export function regenerateBioDecision(
  */
 export async function regenerateBioWithAi(): Promise<RegenerateBioOutcome> {
   const { useProfileStore } = await import("@/lib/profileStore");
-  const { profile } = useProfileStore.getState();
-  if (!profile.resumeUrl) return { status: "no_resume" };
+  const { profile, userId, resumeText } = useProfileStore.getState();
 
   try {
-    const res = await fetch(profile.resumeUrl);
-    if (!res.ok) throw new Error("Could not load your CV");
-    const blob = await res.blob();
-    const file = new File([blob], profile.resumeName || "cv.pdf", {
-      type: blob.type || "application/pdf",
+    // Step 1.1 fix: analyse the CV text captured at upload time (session
+    // cache → storage sidecar → authenticated PDF download), the same
+    // source of truth the upload wrote. Re-extracting from the stored
+    // PDF alone fails when that PDF is the phone-blurred, image-only
+    // copy, and a plain fetch() cannot read private-bucket URLs.
+    const { resolveResumeText } = await import("@/lib/resumeTextCache");
+    const { text, source } = await resolveResumeText({
+      userId,
+      resumeUrl: profile.resumeUrl,
+      cachedText: resumeText,
     });
 
-    const { extractTextFromPdf, parseResumeText } = await import("@/lib/resumeParse");
-    const text = await extractTextFromPdf(file);
-    if (!text || text.length < 40) {
-      return { status: "failed", message: "We could not read your CV. Try uploading it again." };
+    if (source === "none") {
+      if (!profile.resumeUrl) return { status: "no_resume" };
+      return {
+        status: "failed",
+        message:
+          "Your saved CV is the phone-blurred copy, which AI cannot re-read. Upload your original PDF once more and AI will write your bio.",
+      };
     }
+
+    const { parseResumeText } = await import("@/lib/resumeParse");
 
     const parsed = parseResumeText(text);
     const { analyzeResumeWithAi, resumeAiErrorMessage } = await import("@/lib/resumeAnalyze");
@@ -70,7 +79,8 @@ export async function regenerateBioWithAi(): Promise<RegenerateBioOutcome> {
     const save = await useProfileStore.getState().saveProfileToDb();
     if (save.error) return { status: "failed", message: save.error };
     return { status: "applied", bio: ai.bio };
-  } catch {
+  } catch (err) {
+    console.error("[regenerate-bio] failed", err);
     return { status: "failed", message: "Something went wrong. Please try again." };
   }
 }

@@ -8,6 +8,10 @@ vi.mock("@/integrations/supabase/client", () => ({
         data: { user: { id: "test-user-id" } },
         error: null,
       })),
+      getSession: vi.fn(async () => ({
+        data: { session: { user: { id: "test-user-id" } } },
+        error: null,
+      })),
     },
   },
 }));
@@ -123,7 +127,18 @@ describe("buildProfilePatchFromResume AI bio", () => {
   });
 });
 
-import { resumeAiErrorMessage, analyzeResumeWithAi } from "@/lib/resumeAnalyze";
+vi.mock("@/lib/profileStore", () => ({
+  useProfileStore: {
+    getState: () => ({
+      profile: {
+        resumeUrl:
+          "https://qubhkwpuqkmezvvphsvw.supabase.co/storage/v1/object/public/resumes/test-user-id/resume-1797583629432.pdf",
+      },
+    }),
+  },
+}));
+
+import { resumeAiErrorMessage, analyzeResumeWithAi, mapServerErrorCode } from "@/lib/resumeAnalyze";
 import { supabase } from "@/integrations/supabase/client";
 import { bioLooksCopiedFromCv } from "@/lib/resumeSkillFilter";
 import { readFileSync } from "node:fs";
@@ -231,15 +246,103 @@ describe("Step 1.1 reliable AI bio generation", () => {
     );
   });
 
+  it("sends the stored CV's resumes-bucket path as resumePath", async () => {
+    invokeMock.mockResolvedValue({
+      data: { bio: GOOD_BIO, skills: ["Customer Service", "Teamwork", "Barista Skills"] },
+      error: null,
+    });
+
+    await analyzeResumeWithAi(CV_TEXT, { skills: [], experiences: [] });
+
+    expect(invokeMock).toHaveBeenCalledWith(
+      "analyze-resume",
+      expect.objectContaining({
+        body: expect.objectContaining({
+          resumePath: "test-user-id/resume-1797583629432.pdf",
+        }),
+      })
+    );
+  });
+
   it("does not call the edge function when there is no signed-in user", async () => {
     const getUserMock = supabase.auth.getUser as unknown as ReturnType<typeof vi.fn>;
+    const getSessionMock = supabase.auth.getSession as unknown as ReturnType<typeof vi.fn>;
     getUserMock.mockResolvedValueOnce({ data: { user: null }, error: null });
+    getSessionMock.mockResolvedValueOnce({ data: { session: null }, error: null });
 
     const result = await analyzeResumeWithAi(CV_TEXT, { skills: [], experiences: [] });
 
     expect(invokeMock).not.toHaveBeenCalled();
     expect(result.source).toBe("fallback");
     expect(result.errorCode).toBe("auth");
+  });
+
+  it("falls back to the local session user when getUser fails right after sign-up", async () => {
+    const getUserMock = supabase.auth.getUser as unknown as ReturnType<typeof vi.fn>;
+    getUserMock.mockRejectedValueOnce(new Error("network blip"));
+    invokeMock.mockResolvedValue({
+      data: { bio: GOOD_BIO, skills: ["Customer Service", "Teamwork", "Barista Skills"] },
+      error: null,
+    });
+
+    const result = await analyzeResumeWithAi(CV_TEXT, { skills: [], experiences: [] });
+
+    expect(result.source).toBe("ai");
+    expect(invokeMock).toHaveBeenCalledWith(
+      "analyze-resume",
+      expect.objectContaining({
+        body: expect.objectContaining({ userId: "test-user-id", text: CV_TEXT }),
+      })
+    );
+  });
+
+  it("maps structured server codes instead of collapsing into unknown", () => {
+    expect(mapServerErrorCode("provider_error", "boom")).toBe("provider");
+    expect(mapServerErrorCode("provider_auth", "bad key")).toBe("provider");
+    expect(mapServerErrorCode("provider_quota")).toBe("quota");
+    expect(mapServerErrorCode("bio_rejected")).toBe("rejected");
+    expect(mapServerErrorCode("text_too_short")).toBe("rejected");
+    expect(mapServerErrorCode("unauthorized")).toBe("auth");
+    expect(mapServerErrorCode("no_cv")).toBe("no_cv");
+    expect(mapServerErrorCode("resume_path_mismatch")).toBe("auth");
+    expect(mapServerErrorCode(undefined, "quota exceeded 429")).toBe("quota");
+  });
+
+  it("surfaces provider failures as a specific provider error, not generic unknown", async () => {
+    invokeMock.mockResolvedValue({
+      data: { error: "model not found", code: "provider_error", providerStatus: 400 },
+      error: null,
+    });
+
+    const result = await analyzeResumeWithAi(CV_TEXT, { skills: [], experiences: [] });
+
+    expect(result.source).toBe("fallback");
+    expect(result.errorCode).toBe("provider");
+    expect(resumeAiErrorMessage(result.errorCode, false)).toContain("AI service returned an error");
+  });
+
+  it("edge function logs provider failures and falls back to a known-good model", () => {
+    const fn = readFileSync("supabase/functions/analyze-resume/index.ts", "utf8");
+    expect(fn).toContain("provider rejected request");
+    expect(fn).toContain("providerStatus");
+    expect(fn).toContain("provider_auth");
+    expect(fn).toContain("llama-3.1-8b-instant");
+    expect(fn).toContain('code: "resume_unreadable"');
+  });
+
+  it("edge function resolves the CV from the real storage layout", () => {
+    const fn = readFileSync("supabase/functions/analyze-resume/index.ts", "utf8");
+    // Real layout: profiles.resume_url holds a public URL into the
+    // "resumes" bucket; there is no "cvs" bucket and no cv_path column.
+    expect(fn).toContain('const RESUME_BUCKET = "resumes"');
+    expect(fn).not.toContain('from("cvs")');
+    expect(fn).not.toContain("cv_path");
+    expect(fn).toContain('.select("resume_url")');
+    expect(fn).toContain('.eq("user_id", identity.userId)');
+    expect(fn).toContain("resolveResumePathForUser(");
+    expect(fn).toContain('code: "no_cv"');
+    expect(fn).toContain("No CV found for this user");
+    expect(fn).toContain('code: "resume_path_mismatch"');
   });
 
   it("edge function derives identity from the JWT and rejects a mismatched body userId", () => {

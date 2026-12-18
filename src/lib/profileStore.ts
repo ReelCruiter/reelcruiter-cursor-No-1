@@ -119,6 +119,11 @@ interface ProfileStore {
   updateExperience: (id: string, patch: Partial<Experience>) => Promise<{ error: string | null }>;
   removeExperience: (id: string) => Promise<{ error: string | null }>;
   applyResumeFromFile: (file: File) => Promise<ApplyResumeResult>;
+  /** Step 1.1: CV text extracted at upload time. Regenerate with AI reads
+   * this (via resumeTextCache) instead of re-extracting from the stored
+   * PDF, whose phone-blurred copy is image-only and has no text layer. */
+  resumeText: string;
+  setResumeText: (text: string) => void;
   // Step 1.1 bio review (Accept / Edit / Discard after a CV upload)
   pendingBioReview: { suggestedBio: string } | null;
   setPendingBioReview: (review: { suggestedBio: string } | null) => void;
@@ -238,6 +243,8 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
   posts: [],
   userId: null,
   loading: false,
+  resumeText: "",
+  setResumeText: (text) => set({ resumeText: text }),
 
   loadProfileFromDb: async () => {
     set({ loading: true });
@@ -294,9 +301,12 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
       delete pendingSafe.resumeUrl;
     }
 
+    const { loadCachedResumeText } = await import("./resumeTextCache");
+
     set((s) => ({
       userId,
       loading: false,
+      resumeText: s.resumeText || loadCachedResumeText(userId),
       profile: {
         ...s.profile,
         name:
@@ -580,6 +590,14 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
     }
 
     const parsed = parseResumeText(text);
+
+    // Step 1.1: remember the extracted text so Regenerate with AI can
+    // re-analyse it later. The stored PDF may be the phone-blurred,
+    // image-only copy, which has no text layer to re-extract from.
+    set({ resumeText: text });
+    const { cacheResumeText } = await import("./resumeTextCache");
+    cacheResumeText(get().userId, text);
+
     const aiProfile = await analyzeResumeWithAi(text, parsed);
     const { profile } = get();
     const result: ApplyResumeResult = {

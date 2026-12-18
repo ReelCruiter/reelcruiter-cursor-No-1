@@ -1,5 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
-import { buildAnalyzeResumeBody } from "@/lib/analyzeResumeContract";
+import { buildAnalyzeResumeBody, resumePathFromUrl } from "@/lib/analyzeResumeContract";
 import type { ParsedResume } from "@/lib/resumeParse";
 import { inferSkillsFromResume } from "@/lib/resumeSkillInference";
 import {
@@ -14,7 +14,42 @@ export type ResumeAiErrorCode =
   | "rejected"
   | "network"
   | "auth"
+  | "provider"
+  | "no_cv"
   | "unknown";
+
+/**
+ * Map the edge function's structured error code to a client code. Exported
+ * for tests. Unknown/absent codes fall back to message classification so
+ * older function versions still classify sensibly.
+ */
+export function mapServerErrorCode(
+  serverCode: unknown,
+  serverError?: unknown
+): ResumeAiErrorCode {
+  switch (serverCode) {
+    case "provider_quota":
+      return "quota";
+    case "not_configured":
+      return "unconfigured";
+    case "bio_rejected":
+    case "text_too_short":
+      return "rejected";
+    case "user_mismatch":
+    case "unauthorized":
+      return "auth";
+    case "provider_error":
+    case "provider_auth":
+    case "resume_unreadable":
+      return "provider";
+    case "no_cv":
+      return "no_cv";
+    case "resume_path_mismatch":
+      return "auth";
+    default:
+      return classifyAiError(typeof serverError === "string" ? serverError : "");
+  }
+}
 
 export interface ResumeAiProfile {
   bio: string;
@@ -61,6 +96,7 @@ const RETRYABLE: ReadonlySet<ResumeAiErrorCode> = new Set([
   "network",
   "unknown",
   "rejected",
+  "provider",
 ]);
 
 async function invokeAnalyzeResume(
@@ -72,45 +108,83 @@ async function invokeAnalyzeResume(
     // the Authorization JWT and cross-checks the body's userId, so every
     // call path (sign-up upload, profile upload, Regenerate — all funnel
     // through here) must send the signed-in user's id.
-    const { data: userData } = await supabase.auth.getUser();
-    const userId = userData?.user?.id ?? "";
+    // getUser() is a network call and can fail transiently right after
+    // sign-up; fall back to the locally stored session user instead of
+    // short-circuiting the whole analysis as an auth failure.
+    let userId = "";
+    try {
+      const { data: userData } = await supabase.auth.getUser();
+      userId = userData?.user?.id ?? "";
+    } catch {
+      /* fall through to the session lookup below */
+    }
+    if (!userId) {
+      const { data: sessionData } = await supabase.auth.getSession();
+      userId = sessionData?.session?.user?.id ?? "";
+    }
     if (!userId) return { ok: false, errorCode: "auth" };
 
+    // Include the stored CV's storage path when one exists (Regenerate /
+    // re-upload). The function verifies it belongs to this user and can
+    // fall back to downloading it from the "resumes" bucket. During the
+    // first sign-up upload no stored path exists yet — analysis runs
+    // before the file is saved — so the extracted text is the payload.
+    let resumePath = "";
+    try {
+      const { useProfileStore } = await import("@/lib/profileStore");
+      resumePath = resumePathFromUrl(useProfileStore.getState().profile.resumeUrl);
+    } catch {
+      /* path is an optional fallback; text remains the primary payload */
+    }
+
     const { data, error } = await supabase.functions.invoke("analyze-resume", {
-      body: buildAnalyzeResumeBody(cvText, parsed, userId),
+      body: buildAnalyzeResumeBody(cvText, parsed, userId, resumePath || undefined),
     });
 
     if (error) {
       // FunctionsHttpError hides the JSON body in error.context; read it so
-      // quota / not-configured / rejected are classified correctly instead of
-      // collapsing into a generic "unavailable".
+      // quota / not-configured / rejected / provider failures are classified
+      // correctly instead of collapsing into a generic "unavailable".
       let code: ResumeAiErrorCode = classifyAiError(error.message || "");
+      let serverCode: unknown;
+      let serverError: unknown;
+      let providerStatus: unknown;
       const ctx = (error as { context?: Response }).context;
       if (ctx && typeof ctx.json === "function") {
         const body = await ctx.json().catch(() => null);
-        if (body?.code === "provider_quota") code = "quota";
-        else if (body?.code === "not_configured") code = "unconfigured";
-        else if (body?.code === "bio_rejected") code = "rejected";
-        else if (body?.code === "user_mismatch" || body?.code === "unauthorized") code = "auth";
-        else if (body?.error) code = classifyAiError(String(body.error));
+        serverCode = body?.code;
+        serverError = body?.error;
+        providerStatus = body?.providerStatus;
+        code = mapServerErrorCode(serverCode, serverError);
       }
+      // Surface the real failure for debugging; the toast stays friendly.
+      console.warn("[analyze-resume] invoke failed", {
+        code,
+        serverCode,
+        providerStatus,
+        serverError: typeof serverError === "string" ? serverError.slice(0, 300) : serverError,
+        status: ctx?.status,
+      });
       return { ok: false, errorCode: code };
     }
 
-    const payload = data as { bio?: string; skills?: unknown; error?: string; code?: string } | null;
+    const payload = data as {
+      bio?: string;
+      skills?: unknown;
+      error?: string;
+      code?: string;
+      providerStatus?: number;
+    } | null;
     if (!payload) return { ok: false, errorCode: "unknown" };
 
     if (payload.error) {
-      const code =
-        payload.code === "provider_quota"
-          ? "quota"
-          : payload.code === "not_configured"
-            ? "unconfigured"
-            : payload.code === "bio_rejected"
-              ? "rejected"
-              : payload.code === "user_mismatch" || payload.code === "unauthorized"
-                ? "auth"
-                : classifyAiError(payload.error);
+      const code = mapServerErrorCode(payload.code, payload.error);
+      console.warn("[analyze-resume] function returned an error", {
+        code,
+        serverCode: payload.code,
+        providerStatus: payload.providerStatus,
+        serverError: payload.error.slice(0, 300),
+      });
       return { ok: false, errorCode: code };
     }
 
@@ -118,7 +192,8 @@ async function invokeAnalyzeResume(
     if (!isAcceptableAiBio(bio, cvText)) return { ok: false, errorCode: "rejected" };
 
     return { ok: true, bio: bio.slice(0, 1200), skills: normalizeAiSkills(payload.skills, cvText) };
-  } catch {
+  } catch (err) {
+    console.warn("[analyze-resume] network failure", err);
     return { ok: false, errorCode: "network" };
   }
 }
@@ -185,6 +260,10 @@ export function resumeAiErrorMessage(
         return "Could not reach the AI service. Tap Regenerate with AI in Edit Profile to try again, or add your About manually.";
       case "auth":
         return "Please sign in again, then tap Regenerate with AI in Edit Profile — or add your About manually.";
+      case "provider":
+        return "The AI service returned an error. Tap Regenerate with AI in Edit Profile to try again, or add your About manually.";
+      case "no_cv":
+        return "We could not find your saved CV. Upload your CV again, then tap Regenerate with AI — or add your About manually.";
       case "unknown":
         return "AI summary was unavailable. Tap Regenerate with AI in Edit Profile to try again, or add your About manually.";
       default:
@@ -205,6 +284,10 @@ export function resumeAiErrorMessage(
       return "Could not reach the AI service. We used the summary from your CV — tap Edit Profile to make it your own.";
     case "auth":
       return "Please sign in again to use the AI summary. We used the summary from your CV — tap Edit Profile to make it your own.";
+    case "provider":
+      return "The AI service returned an error. We used the summary from your CV — tap Edit Profile to make it your own.";
+    case "no_cv":
+      return "We could not find your saved CV. We used the summary from your CV — tap Edit Profile to make it your own.";
     case "unknown":
       return "AI summary was unavailable. We used the summary from your CV — tap Edit Profile to make it your own.";
     default:
