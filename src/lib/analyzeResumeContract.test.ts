@@ -2,15 +2,20 @@ import { describe, expect, it } from "vitest";
 import {
   buildAnalyzeResumeBody,
   buildModelChain,
+  buildProfileUpdatePayload,
+  extractMissingColumn,
   hasSufficientCvText,
   isModelUnavailableError,
   mergeProfileLookupResults,
   parseResumeStoragePath,
   resolveAnalyzeUserId,
+  resolveBioSaveAction,
   resolveCvTextSource,
   resolveResumePathForUser,
   resumePathFromUrl,
   runModelChain,
+  sanitizeCurrentRole,
+  updateProfileWithColumnFallback,
   type ModelAttemptOutcome,
 } from "@/lib/analyzeResumeContract";
 
@@ -304,6 +309,107 @@ describe("Step 1.1 analyze-resume contract", () => {
     });
     expect(feedbacks).toEqual([null, "the bio had 5 words"]);
     expect(result.ok).toBe(true);
+  });
+
+  it("builds the profile update payload from whitelisted columns only (no current_role, no role)", () => {
+    // profiles has no current_role column and `role` is the account
+    // type — neither may ever be written by the AI save.
+    expect(
+      buildProfileUpdatePayload({
+        bio: "I am a barista with three years of cafe experience.",
+        current_role: "Barista",
+        currentRole: "Barista",
+        role: "job_seeker",
+        skills: ["Customer Service"],
+        experience_level: "mid",
+      })
+    ).toEqual({ bio: "I am a barista with three years of cafe experience." });
+
+    // An empty bio is dropped so a failed generation cannot blank a bio.
+    expect(buildProfileUpdatePayload({ bio: "   ", current_role: "Barista" })).toEqual({});
+    expect(buildProfileUpdatePayload({})).toEqual({});
+  });
+
+  it("sanitises current_role into a short job title or empty string", () => {
+    expect(sanitizeCurrentRole("  Retail   Sales Associate ")).toBe("Retail Sales Associate");
+    expect(sanitizeCurrentRole("Barista")).toBe("Barista");
+    expect(sanitizeCurrentRole("")).toBe("");
+    expect(sanitizeCurrentRole(undefined)).toBe("");
+    expect(sanitizeCurrentRole("jane@example.com")).toBe("");
+    expect(sanitizeCurrentRole("+31 6 12345678")).toBe("");
+    expect(sanitizeCurrentRole("Work History")).toBe("");
+    expect(sanitizeCurrentRole("x".repeat(120))).toBe("");
+  });
+
+  it("extracts the missing column from a PGRST204 error only", () => {
+    expect(
+      extractMissingColumn({
+        code: "PGRST204",
+        message: "Could not find the 'current_role' column of 'profiles' in the schema cache",
+      })
+    ).toBe("current_role");
+    expect(
+      extractMissingColumn({ code: "PGRST204", message: "Could not find the 'bio' column of 'profiles' in the schema cache" })
+    ).toBe("bio");
+    expect(extractMissingColumn({ code: "23505", message: "duplicate key value" })).toBeNull();
+    expect(extractMissingColumn({ message: "network error" })).toBeNull();
+    expect(extractMissingColumn(null)).toBeNull();
+  });
+
+  it("drops a missing column on PGRST204 and retries so the bio still saves", async () => {
+    const attempts: Array<Record<string, unknown>> = [];
+    const dropped: string[] = [];
+    const outcome = await updateProfileWithColumnFallback(
+      { bio: "I am a barista.", current_role: "Barista" },
+      async (payload) => {
+        attempts.push(payload);
+        if ("current_role" in payload) {
+          return {
+            error: {
+              code: "PGRST204",
+              message: "Could not find the 'current_role' column of 'profiles' in the schema cache",
+            },
+          };
+        }
+        return { error: null };
+      },
+      (column) => dropped.push(column)
+    );
+
+    expect(outcome).toEqual({ saved: true, droppedColumns: ["current_role"], reason: "saved" });
+    expect(dropped).toEqual(["current_role"]);
+    expect(attempts).toEqual([
+      { bio: "I am a barista.", current_role: "Barista" },
+      { bio: "I am a barista." },
+    ]);
+  });
+
+  it("does not retry non-PGRST204 update errors and never throws", async () => {
+    let calls = 0;
+    const outcome = await updateProfileWithColumnFallback({ bio: "I am a barista." }, async () => {
+      calls++;
+      return { error: { code: "42501", message: "permission denied" } };
+    });
+    expect(calls).toBe(1);
+    expect(outcome).toEqual({ saved: false, droppedColumns: [], reason: "update_error" });
+  });
+
+  it("reports empty_payload when the only column is dropped as missing", async () => {
+    const outcome = await updateProfileWithColumnFallback({ bio: "I am a barista." }, async () => ({
+      error: {
+        code: "PGRST204",
+        message: "Could not find the 'bio' column of 'profiles' in the schema cache",
+      },
+    }));
+    expect(outcome).toEqual({ saved: false, droppedColumns: ["bio"], reason: "empty_payload" });
+  });
+
+  it("protects a hand-edited bio from the server-side save", () => {
+    expect(resolveBioSaveAction({ id: "p1", bio_user_edited: true })).toBe("protected");
+    expect(resolveBioSaveAction({ id: "p1", bio_user_edited: false })).toBe("save");
+    expect(resolveBioSaveAction({ id: "p1", bio_user_edited: null })).toBe("save");
+    expect(resolveBioSaveAction(null)).toBe("no_profile");
+    expect(resolveBioSaveAction({ bio_user_edited: false })).toBe("no_profile");
   });
 
   it("rejects calls with no identity at all", () => {

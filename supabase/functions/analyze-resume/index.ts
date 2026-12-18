@@ -24,7 +24,9 @@ Output ONLY valid JSON with:
 Bad skills (never output): "2022", "Work History", "Restaurant Manager at Bistro"
 Good skills: "Customer Service", "Team Leadership", "Operations Management"
 
-{"bio":"...","skills":["Customer Service","Team Leadership"]}`;
+3. "current_role": The candidate's current or most recent job title as a short title only (for example "Barista" or "Retail Sales Associate"), taken from the CV. Use "" if the CV does not make it clear. Never invent a title, and never include an employer name, dates, or contact details.
+
+{"bio":"...","skills":["Customer Service","Team Leadership"],"current_role":"Barista"}`;
 
 const MONTH_NAMES =
   /^(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)$/i;
@@ -472,6 +474,222 @@ function mergeProfileLookupResults(
   return { found: false, lookup: "not_found", resumeUrl: "", errorCode: null };
 }
 
+/**
+ * Step 1.1 profile-save fix: the previously deployed function failed
+ * every save with "Could not find the 'current_role' column of
+ * 'profiles'" (PostgREST PGRST204) after the AI call had succeeded, so
+ * a good bio was lost to one optional field. The real profiles schema
+ * has NO current_role column: `role` is the account type
+ * ('job_seeker' / 'employer', set at sign-up), skills live in
+ * user_skills, and there is no job-title/headline column. The AI's
+ * current_role is therefore returned in the response only and is NEVER
+ * written to profiles (a job title in `role` would corrupt the
+ * account type).
+ *
+ * The profile update is built from a whitelist of columns verified to
+ * exist, and a PGRST204 "column not found" error drops the named
+ * column and retries, so one optional/missing field can never fail the
+ * whole bio save. A save failure is non-fatal: the AI result is still
+ * returned (HTTP 200) and the client persists it through its own save
+ * path. Mirrors the helpers in src/lib/analyzeResumeContract.ts — keep
+ * in sync.
+ */
+const PROFILE_AI_UPDATE_COLUMNS = ["bio"];
+
+/** Clean the AI's current_role into a short job title, or "" when unusable. */
+function sanitizeCurrentRole(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const title = raw.trim().replace(/\s+/g, " ");
+  if (title.length < 2 || title.length > 80) return "";
+  if (!/[a-zA-Z]/.test(title)) return "";
+  if (/@|https?:|mailto:|tel:/i.test(title)) return "";
+  if (/\+?\d[\d\s\-()]{5,}\d/.test(title)) return "";
+  if (/^(skills?|experience|work history|education|summary|profile|contact|cv|resume)$/i.test(title)) {
+    return "";
+  }
+  return title;
+}
+
+/**
+ * Build the profiles update payload from candidate AI fields, keeping
+ * only whitelisted columns that exist in the real schema. current_role
+ * and role are excluded by design (see above); an empty bio is dropped
+ * so a failed generation can never blank a stored bio.
+ */
+function buildProfileUpdatePayload(
+  fields: Record<string, unknown>
+): Record<string, unknown> {
+  const payload: Record<string, unknown> = {};
+  for (const column of PROFILE_AI_UPDATE_COLUMNS) {
+    const value = fields[column];
+    if (typeof value === "string" && !value.trim()) continue;
+    if (value === undefined || value === null) continue;
+    payload[column] = value;
+  }
+  return payload;
+}
+
+type PostgrestLikeError = { code?: string; message?: string };
+
+/**
+ * Extract the column named by a PostgREST "column not found" error
+ * (PGRST204: "Could not find the 'current_role' column of 'profiles'
+ * in the schema cache"). Returns null for any other error.
+ */
+function extractMissingColumn(error: PostgrestLikeError | null | undefined): string | null {
+  if (!error) return null;
+  const message = typeof error.message === "string" ? error.message : "";
+  const match = message.match(/Could not find the '([^']+)' column/);
+  if (!match) return null;
+  if (error.code && error.code !== "PGRST204") return null;
+  return match[1];
+}
+
+type ProfileSaveOutcome = {
+  saved: boolean;
+  droppedColumns: string[];
+  reason: "saved" | "empty_payload" | "update_error";
+};
+
+/**
+ * Run a profiles update that survives schema drift: when PostgREST
+ * reports a missing column (PGRST204), drop that column from the
+ * payload and retry, so the remaining fields (the bio) still save.
+ * Any other error stops immediately. Never throws.
+ */
+async function updateProfileWithColumnFallback(
+  payload: Record<string, unknown>,
+  runUpdate: (
+    payload: Record<string, unknown>
+  ) => Promise<{ error: PostgrestLikeError | null }>,
+  onDrop?: (column: string) => void
+): Promise<ProfileSaveOutcome> {
+  const current: Record<string, unknown> = { ...payload };
+  const droppedColumns: string[] = [];
+
+  while (Object.keys(current).length > 0) {
+    const { error } = await runUpdate({ ...current });
+    if (!error) return { saved: true, droppedColumns, reason: "saved" };
+
+    const missing = extractMissingColumn(error);
+    if (!missing || !(missing in current)) {
+      return { saved: false, droppedColumns, reason: "update_error" };
+    }
+    delete current[missing];
+    droppedColumns.push(missing);
+    onDrop?.(missing);
+  }
+
+  return { saved: false, droppedColumns, reason: "empty_payload" };
+}
+
+type BioSaveAction = "save" | "protected" | "no_profile";
+
+/**
+ * Decide whether a generated bio may be written to profiles. A
+ * hand-edited bio (bio_user_edited = true) is protected: the generated
+ * bio is returned to the client for its Accept/Edit/Discard review
+ * instead of being saved over the user's words. A missing profile row
+ * (possible during sign-up) is also a skip — the client's own upsert
+ * creates the row with the bio included.
+ */
+function resolveBioSaveAction(
+  profile: { id?: string; bio_user_edited?: boolean | null } | null | undefined
+): BioSaveAction {
+  if (!profile || !profile.id) return "no_profile";
+  if (profile.bio_user_edited) return "protected";
+  return "save";
+}
+
+type BioSaveResult = {
+  saved: boolean;
+  bioProtected: boolean;
+  droppedColumns: string[];
+  reason: string;
+};
+
+/**
+ * Persist a generated bio to profiles (whitelisted columns only),
+ * honouring bio protection. Every outcome is non-fatal and logged
+ * (outcome fields only, never the bio text): the AI result is returned
+ * to the client regardless, and the client saves through its own path
+ * too, so a server-side save hiccup can never lose a good bio.
+ */
+async function saveGeneratedBio(
+  // deno-lint-ignore no-explicit-any
+  userClient: any,
+  userId: string,
+  bio: string
+): Promise<BioSaveResult> {
+  const skip = (reason: string, bioProtected = false): BioSaveResult => ({
+    saved: false,
+    bioProtected,
+    droppedColumns: [],
+    reason,
+  });
+
+  if (!userClient) return skip("no_client");
+
+  let profile: { id?: string; bio_user_edited?: boolean | null } | null = null;
+  const byUserId = await userClient
+    .from("profiles")
+    .select("id, bio_user_edited")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (byUserId.data) {
+    profile = byUserId.data;
+  } else if (!byUserId.error) {
+    const byId = await userClient
+      .from("profiles")
+      .select("id, bio_user_edited")
+      .eq("id", userId)
+      .maybeSingle();
+    if (byId.data) profile = byId.data;
+    else if (byId.error) {
+      console.error("[analyze-resume] profile save lookup failed", {
+        code: byId.error.code ?? "unknown",
+        message: byId.error.message?.slice(0, 300),
+      });
+      return skip("lookup_error");
+    }
+  } else {
+    console.error("[analyze-resume] profile save lookup failed", {
+      code: byUserId.error.code ?? "unknown",
+      message: byUserId.error.message?.slice(0, 300),
+    });
+    return skip("lookup_error");
+  }
+
+  const action = resolveBioSaveAction(profile);
+  if (action === "no_profile") return skip("no_profile");
+  if (action === "protected") return skip("bio_user_edited", true);
+
+  const profileId = profile!.id as string;
+  const payload = buildProfileUpdatePayload({ bio });
+  const outcome = await updateProfileWithColumnFallback(
+    payload,
+    async (p) => {
+      const { error } = await userClient.from("profiles").update(p).eq("id", profileId);
+      return { error };
+    },
+    (column) =>
+      console.error("[analyze-resume] profile save dropped missing column", { column })
+  );
+
+  if (!outcome.saved) {
+    console.error("[analyze-resume] profile save failed (non-fatal)", {
+      reason: outcome.reason,
+      droppedColumns: outcome.droppedColumns,
+    });
+  }
+  return {
+    saved: outcome.saved,
+    bioProtected: false,
+    droppedColumns: outcome.droppedColumns,
+    reason: outcome.reason,
+  };
+}
+
 /** Extract plain text from PDF bytes (fallback path only). */
 async function extractTextFromPdfBytes(bytes: Uint8Array): Promise<string> {
   const pdfjs = await import("https://esm.sh/pdfjs-dist@4.2.67/build/pdf.mjs");
@@ -699,7 +917,11 @@ Deno.serve(async (req) => {
     // timeout) retry the same model once; a rejected response retries
     // with feedback about what was wrong. Quota/auth failures stop
     // immediately (retrying cannot fix billing or a bad key).
-    const chainResult = await runModelChain<{ bio: string; skills: string[] }>(
+    const chainResult = await runModelChain<{
+      bio: string;
+      skills: string[];
+      currentRole: string;
+    }>(
       ai.models,
       async (model, ctx) => {
         const messages: Array<{ role: string; content: string }> = [
@@ -709,7 +931,7 @@ Deno.serve(async (req) => {
         if (ctx.feedback) {
           messages.push({
             role: "user",
-            content: `Your previous response could not be used because ${ctx.feedback}. Respond again with ONLY the JSON object: a fresh first-person bio of 2-3 sentences (about 35-80 words) based on the CV facts, in completely new wording that does not copy the CV, plus 6-8 skills.`,
+            content: `Your previous response could not be used because ${ctx.feedback}. Respond again with ONLY the JSON object: a fresh first-person bio of 2-3 sentences (about 35-80 words) based on the CV facts, in completely new wording that does not copy the CV, plus 6-8 skills and the current_role title (or "" if unclear).`,
           });
         }
 
@@ -800,7 +1022,11 @@ Deno.serve(async (req) => {
           };
         }
 
-        const parsed = extractJsonObject(content) as { bio?: unknown; skills?: unknown } | null;
+        const parsed = extractJsonObject(content) as {
+          bio?: unknown;
+          skills?: unknown;
+          current_role?: unknown;
+        } | null;
         if (!parsed) {
           return {
             kind: "content_rejected",
@@ -816,14 +1042,46 @@ Deno.serve(async (req) => {
 
         // A good bio is returned even when few skills survive filtering; the
         // client fills skills from its own CV inference in that case.
-        return { kind: "success", value: { bio, skills: sanitizeSkills(parsed.skills) } };
+        // current_role is sanitised and returned for the client only —
+        // profiles has no such column, so it is never written there.
+        return {
+          kind: "success",
+          value: {
+            bio,
+            skills: sanitizeSkills(parsed.skills),
+            currentRole: sanitizeCurrentRole(parsed.current_role),
+          },
+        };
       }
     );
 
     if (chainResult.ok) {
-      return new Response(JSON.stringify(chainResult.value), {
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      // Persist the bio server-side (whitelisted columns, bio
+      // protection honoured, PGRST204-resilient). The save is
+      // non-fatal by design: whatever its outcome, the AI result is
+      // returned with HTTP 200 and the client persists it through its
+      // own save path as well — a profile-save hiccup must never lose
+      // a good bio or surface as a save-profile failure.
+      const save = await saveGeneratedBio(userClient, identity.userId, chainResult.value.bio);
+      console.log("[analyze-resume] profile save", {
+        saved: save.saved,
+        bioProtected: save.bioProtected,
+        droppedColumns: save.droppedColumns,
+        reason: save.reason,
       });
+      return new Response(
+        JSON.stringify({
+          bio: chainResult.value.bio,
+          skills: chainResult.value.skills,
+          currentRole: chainResult.value.currentRole,
+          profileSaved: save.saved,
+          bioProtected: save.bioProtected,
+          droppedColumns: save.droppedColumns,
+        }),
+        {
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        }
+      );
     }
 
     console.error("[analyze-resume] all attempts failed", {

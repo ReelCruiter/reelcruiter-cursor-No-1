@@ -343,7 +343,8 @@ describe("Step 1.1 reliable AI bio generation", () => {
       'const GROQ_MODEL_CHAIN = ["llama-3.1-8b-instant", "llama-3.3-70b-versatile"]'
     );
     expect(fn).toContain('buildModelChain("Groq", Deno.env.get("GROQ_MODEL")');
-    expect(fn).toContain("runModelChain<{ bio: string; skills: string[] }>(");
+    expect(fn).toContain("runModelChain<{");
+    expect(fn).toContain("currentRole: string;");
     // Groq reports a missing model as HTTP 404 model_not_found — the old
     // 400-only check never fell back. Both must count now.
     expect(fn).toContain("isModelUnavailableError(res.status, errBody)");
@@ -398,8 +399,11 @@ describe("Step 1.1 reliable AI bio generation", () => {
     // The text-provided path is decided first; the profiles lookup only
     // runs in the stored-CV fallback, so a missing profile row or empty
     // resume_url during onboarding can never 404 a text-provided call.
-    const textGate = fn.indexOf("hasSufficientCvText(providedText)");
-    const profileLookup = fn.indexOf('.from("profiles")');
+    // Scoped to the serve handler: helper definitions above it also
+    // reference the profiles table (the post-AI bio save).
+    const serveStart = fn.indexOf("Deno.serve");
+    const textGate = fn.indexOf("hasSufficientCvText(providedText)", serveStart);
+    const profileLookup = fn.indexOf('.from("profiles")', serveStart);
     expect(textGate).toBeGreaterThan(-1);
     expect(profileLookup).toBeGreaterThan(textGate);
     expect(fn).toContain("MIN_SUFFICIENT_CV_TEXT = 200");
@@ -430,6 +434,30 @@ describe("Step 1.1 reliable AI bio generation", () => {
     expect(fn).toContain("user_mismatch");
     expect(fn).toContain("status: 403");
     expect(fn).toContain("auth.getUser()");
+  });
+
+  it("edge function saves the bio through a whitelisted, PGRST204-resilient update (no current_role write)", () => {
+    const fn = readFileSync("supabase/functions/analyze-resume/index.ts", "utf8");
+    // profiles has no current_role column and `role` is the account
+    // type: the update payload is built from a whitelist, and
+    // current_role is only returned to the client.
+    expect(fn).toContain('PROFILE_AI_UPDATE_COLUMNS = ["bio"]');
+    expect(fn).toContain("buildProfileUpdatePayload({ bio })");
+    expect(fn).toContain("currentRole: chainResult.value.currentRole");
+    expect(fn).not.toMatch(/\.update\(\{[^}]*current_role/);
+    expect(fn).not.toMatch(/current_role:\s*chainResult/);
+    // A missing column (PGRST204) drops that column and retries, and a
+    // failed save never turns a successful AI call into a 500.
+    expect(fn).toContain("PGRST204");
+    expect(fn).toContain("updateProfileWithColumnFallback");
+    expect(fn).toContain("profile save dropped missing column");
+    expect(fn).toContain("profile save failed (non-fatal)");
+    expect(fn).not.toContain("Could not save profile");
+    // Bio protection applies on the save path: a hand-edited bio is
+    // returned for client review instead of being overwritten.
+    expect(fn).toContain('select("id, bio_user_edited")');
+    expect(fn).toContain("resolveBioSaveAction(profile)");
+    expect(fn).toContain("bioProtected: save.bioProtected");
   });
 });
 

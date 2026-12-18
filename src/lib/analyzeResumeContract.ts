@@ -351,6 +351,136 @@ export async function runModelChain<T>(
   };
 }
 
+/**
+ * Step 1.1 profile-save fix: the deployed analyze-resume function failed
+ * every save with "Could not find the 'current_role' column of
+ * 'profiles'" (PostgREST PGRST204) after the AI call had succeeded, so a
+ * good bio was lost to one optional field. The real profiles schema
+ * (migrations + generated types) has NO current_role column: `role` is
+ * the account type ('job_seeker' / 'employer', set at sign-up), skills
+ * live in user_skills, and there is no job-title/headline column. The
+ * AI's current_role therefore has nowhere suitable to go on profiles —
+ * it is returned in the response for the client to use later and is
+ * NEVER written to profiles (writing a job title into `role` would
+ * corrupt the account type).
+ *
+ * The profile update is built from a whitelist of columns verified to
+ * exist, and a PGRST204 "column not found" error drops the named
+ * column and retries, so one optional/missing field can never fail the
+ * whole bio save. Mirrored in the edge function — keep in sync.
+ */
+export const PROFILE_AI_UPDATE_COLUMNS = ["bio"] as const;
+
+/** Clean the AI's current_role into a short job title, or "" when unusable. */
+export function sanitizeCurrentRole(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const title = raw.trim().replace(/\s+/g, " ");
+  if (title.length < 2 || title.length > 80) return "";
+  if (!/[a-zA-Z]/.test(title)) return "";
+  if (/@|https?:|mailto:|tel:/i.test(title)) return "";
+  if (/\+?\d[\d\s\-()]{5,}\d/.test(title)) return "";
+  if (/^(skills?|experience|work history|education|summary|profile|contact|cv|resume)$/i.test(title)) {
+    return "";
+  }
+  return title;
+}
+
+/**
+ * Build the profiles update payload from candidate AI fields, keeping
+ * only whitelisted columns that exist in the real schema. current_role
+ * and role are excluded by design (see above); an empty bio is dropped
+ * so a failed generation can never blank a stored bio.
+ */
+export function buildProfileUpdatePayload(
+  fields: Record<string, unknown>
+): Record<string, unknown> {
+  const payload: Record<string, unknown> = {};
+  for (const column of PROFILE_AI_UPDATE_COLUMNS) {
+    const value = fields[column];
+    if (typeof value === "string" && !value.trim()) continue;
+    if (value === undefined || value === null) continue;
+    payload[column] = value;
+  }
+  return payload;
+}
+
+export interface PostgrestLikeError {
+  code?: string;
+  message?: string;
+}
+
+/**
+ * Extract the column named by a PostgREST "column not found" error
+ * (PGRST204: "Could not find the 'current_role' column of 'profiles' in
+ * the schema cache"). Returns null for any other error.
+ */
+export function extractMissingColumn(error: PostgrestLikeError | null | undefined): string | null {
+  if (!error) return null;
+  const message = typeof error.message === "string" ? error.message : "";
+  const match = message.match(/Could not find the '([^']+)' column/);
+  if (!match) return null;
+  if (error.code && error.code !== "PGRST204") return null;
+  return match[1];
+}
+
+export interface ProfileSaveOutcome {
+  saved: boolean;
+  droppedColumns: string[];
+  reason: "saved" | "empty_payload" | "update_error";
+}
+
+/**
+ * Run a profiles update that survives schema drift: when PostgREST
+ * reports a missing column (PGRST204), drop that column from the
+ * payload and retry, so the remaining fields (the bio) still save. Any
+ * other error stops immediately. Never throws — the caller treats a
+ * failed save as non-fatal because the AI result is also returned to
+ * the client, which persists it through its own save path.
+ */
+export async function updateProfileWithColumnFallback(
+  payload: Record<string, unknown>,
+  runUpdate: (
+    payload: Record<string, unknown>
+  ) => Promise<{ error: PostgrestLikeError | null }>,
+  onDrop?: (column: string) => void
+): Promise<ProfileSaveOutcome> {
+  const current: Record<string, unknown> = { ...payload };
+  const droppedColumns: string[] = [];
+
+  while (Object.keys(current).length > 0) {
+    const { error } = await runUpdate({ ...current });
+    if (!error) return { saved: true, droppedColumns, reason: "saved" };
+
+    const missing = extractMissingColumn(error);
+    if (!missing || !(missing in current)) {
+      return { saved: false, droppedColumns, reason: "update_error" };
+    }
+    delete current[missing];
+    droppedColumns.push(missing);
+    onDrop?.(missing);
+  }
+
+  return { saved: false, droppedColumns, reason: "empty_payload" };
+}
+
+export type BioSaveAction = "save" | "protected" | "no_profile";
+
+/**
+ * Decide whether a generated bio may be written to profiles. A
+ * hand-edited bio (bio_user_edited = true) is protected: the generated
+ * bio is returned to the client for its Accept/Edit/Discard review
+ * instead of being saved over the user's words. A missing profile row
+ * (possible during sign-up, before the row exists) is also a skip —
+ * the client's own upsert creates the row with the bio included.
+ */
+export function resolveBioSaveAction(
+  profile: { id?: string; bio_user_edited?: boolean | null } | null | undefined
+): BioSaveAction {
+  if (!profile || !profile.id) return "no_profile";
+  if (profile.bio_user_edited) return "protected";
+  return "save";
+}
+
 export type AnalyzeUserResolution =
   | { ok: true; userId: string }
   | { ok: false; status: 401 | 403; code: "unauthorized" | "user_mismatch" };
