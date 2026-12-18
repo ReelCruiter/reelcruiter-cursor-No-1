@@ -219,6 +219,7 @@ export type Database = {
           id: string
           read: boolean
           recipient_id: string
+          seen: boolean
           sender_id: string
         }
         Insert: {
@@ -266,6 +267,7 @@ export type Database = {
           post_id: string | null
           read: boolean
           recipient_id: string
+          seen: boolean
           role_context: string
           type: Database["public"]["Enums"]["notification_type"]
         }
@@ -278,6 +280,7 @@ export type Database = {
           read?: boolean
           recipient_id: string
           role_context?: string
+          seen?: boolean
           type: Database["public"]["Enums"]["notification_type"]
         }
         Update: {
@@ -289,6 +292,7 @@ export type Database = {
           read?: boolean
           recipient_id?: string
           role_context?: string
+          seen?: boolean
           type?: Database["public"]["Enums"]["notification_type"]
         }
         Relationships: []
@@ -831,6 +835,8 @@ export type Database = {
         | "like"
         | "comment"
         | "application"
+        | "application_shortlisted"
+        | "application_rejected"
       report_reason:
         | "spam"
         | "harassment"
@@ -973,6 +979,8 @@ export const Constants = {
         "like",
         "comment",
         "application",
+        "application_shortlisted",
+        "application_rejected",
       ],
       report_reason: [
         "spam",
