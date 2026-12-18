@@ -50,13 +50,17 @@ export function buildAnalyzeResumeBody(
 export const RESUME_BUCKET = "resumes";
 
 /**
- * Parse a Supabase storage URL (public or signed) into bucket + path.
- * The profile stores the CV as profiles.resume_url (a public URL into
- * the "resumes" bucket); this recovers the storage path from it.
+ * Parse a stored CV reference into bucket + path. Accepts a bare storage
+ * path (Step 1.2: new uploads store paths), a legacy public URL, or a
+ * signed URL into the "resumes" bucket.
  */
 export function parseResumeStoragePath(
   url: string
 ): { bucket: string; path: string } | null {
+  if (url && !url.includes("://") && !url.startsWith("data:") && !url.startsWith("blob:")) {
+    const path = url.replace(/^\/+/, "");
+    return path ? { bucket: RESUME_BUCKET, path } : null;
+  }
   try {
     const u = new URL(url);
     for (const marker of ["/storage/v1/object/public/", "/storage/v1/object/sign/"]) {

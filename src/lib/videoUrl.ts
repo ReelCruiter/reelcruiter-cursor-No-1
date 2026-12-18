@@ -29,8 +29,13 @@ export const extractStoragePath = (urlOrPath: string): string | null => {
 };
 
 /**
- * Produce a short-lived signed URL for a stored video. Falls back to the
- * original URL if we can't parse a path (e.g. external URL).
+ * Produce a short-lived signed URL for a stored video.
+ *
+ * Step 1.2: fail closed. If the value points into our private post-videos
+ * bucket but signing fails (signed out, expired access, storage error),
+ * return "" so nothing plays — never fall back to the original stored URL.
+ * Values that are not bucket files at all (external URLs, blob:/data:
+ * previews) pass through unchanged.
  */
 export async function getSignedVideoUrl(urlOrPath: string): Promise<string> {
   const path = extractStoragePath(urlOrPath);
@@ -38,8 +43,36 @@ export async function getSignedVideoUrl(urlOrPath: string): Promise<string> {
   const { data, error } = await supabase.storage
     .from(BUCKET)
     .createSignedUrl(path, SIGNED_TTL_SECONDS);
-  if (error || !data?.signedUrl) return urlOrPath;
+  if (error || !data?.signedUrl) return "";
   return data.signedUrl;
+}
+
+/**
+ * Step 1.2: thumbnails/posters live in the same private bucket as the
+ * videos, so they must be signed the same way (1 hour). Returns undefined
+ * when there is no usable poster (including signing failure — fail closed).
+ */
+export function useSignedPosterUrl(
+  thumbnail: string | null | undefined
+): string | undefined {
+  const [poster, setPoster] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!thumbnail?.trim()) {
+      setPoster(undefined);
+      return;
+    }
+    (async () => {
+      const signed = await getSignedVideoUrl(thumbnail.trim());
+      if (!cancelled) setPoster(signed || undefined);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [thumbnail]);
+
+  return poster;
 }
 
 /**
@@ -76,6 +109,13 @@ export function useSecureVideoUrl(
     (async () => {
       const signed = await getSignedVideoUrl(originalUrl);
       if (cancelled) return;
+
+      if (!signed) {
+        // Fail closed (Step 1.2): bucket file we could not sign — play nothing.
+        setUrl("");
+        setLoading(false);
+        return;
+      }
 
       if (streamDirectly) {
         setUrl(signed);

@@ -259,8 +259,8 @@ export async function uploadPostVideo(file: File, userId: string): Promise<{ url
     .from("post-videos")
     .upload(path, file, { contentType: file.type, upsert: false });
   if (error) return { url: null, error: error.message };
-  const { data } = supabase.storage.from("post-videos").getPublicUrl(path);
-  return { url: data.publicUrl, error: null };
+  // Step 1.2: store the storage path; playback signs it on demand.
+  return { url: path, error: null };
 }
 
 async function uploadPostVideoWithThumbnail(
@@ -281,8 +281,8 @@ async function uploadPostVideoWithThumbnail(
         .from("post-videos")
         .upload(thumbPath, blob, { contentType: "image/jpeg", upsert: false });
       if (!thumbErr) {
-        const { data } = supabase.storage.from("post-videos").getPublicUrl(thumbPath);
-        thumbnailUrl = data.publicUrl;
+        // Step 1.2: store the storage path; posters are signed on display.
+        thumbnailUrl = thumbPath;
       }
     }
   } catch {

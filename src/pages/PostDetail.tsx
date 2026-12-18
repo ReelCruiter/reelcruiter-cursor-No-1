@@ -15,7 +15,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { toast } from "sonner";
 import { formatRelativeTime as fmtRelative, formatRelativeTimeShort } from "@/lib/time";
 import PostActionsMenu from "@/components/PostActionsMenu";
-import { videoPosterAttr } from "@/lib/videoPoster";
+import { isRealThumbnail } from "@/lib/videoPoster";
+import { useSignedPosterUrl } from "@/lib/videoUrl";
 import { sharePost } from "@/lib/sharePost";
 import { useProfileStore } from "@/lib/profileStore";
 
@@ -43,6 +44,10 @@ const PostDetail = () => {
   const [comments, setComments] = useState<PostComment[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [myAvatar, setMyAvatar] = useState<string>("");
+  // Step 1.2: posters are private-bucket files — sign them like the video.
+  const signedPoster = useSignedPosterUrl(
+    isRealThumbnail(post?.thumbnail) ? post?.thumbnail : undefined
+  );
   const [myName, setMyName] = useState<string>("");
   const [composerOpen, setComposerOpen] = useState(false);
   const [sort, setSort] = useState<"top" | "newest">("newest");
@@ -354,7 +359,7 @@ const PostDetail = () => {
             {post.videoUrl ? (
               <SecureVideo
                 src={post.videoUrl}
-                poster={videoPosterAttr(post.thumbnail)}
+                poster={signedPoster}
                 controls
                 playsInline
                 preload="metadata"

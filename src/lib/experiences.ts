@@ -36,8 +36,8 @@ export async function uploadExperienceVideo(
     .from("post-videos")
     .upload(path, file, { contentType: file.type, upsert: false });
   if (error) return { url: null, error: error.message };
-  const { data } = supabase.storage.from("post-videos").getPublicUrl(path);
-  return { url: data.publicUrl, error: null };
+  // Step 1.2: store the storage path; playback signs it on demand.
+  return { url: path, error: null };
 }
 
 export async function fetchUserExperiences(userId: string): Promise<Experience[]> {

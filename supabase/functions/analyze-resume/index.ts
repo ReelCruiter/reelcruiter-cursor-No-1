@@ -362,6 +362,11 @@ const RESUME_BUCKET = "resumes";
  * Mirrors parseResumeStoragePath in src/lib/analyzeResumeContract.ts.
  */
 function parseResumeStoragePath(url: string): { bucket: string; path: string } | null {
+  // Step 1.2: new uploads store a bare storage path, not a URL.
+  if (url && !url.includes("://") && !url.startsWith("data:") && !url.startsWith("blob:")) {
+    const path = url.replace(/^\/+/, "");
+    return path ? { bucket: RESUME_BUCKET, path } : null;
+  }
   try {
     const u = new URL(url);
     for (const marker of ["/storage/v1/object/public/", "/storage/v1/object/sign/"]) {

@@ -15,6 +15,7 @@ import {
   Video as VideoIcon,
   FileText,
   Building2,
+  Lock,
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import VideoPostCard from "@/components/VideoPostCard";
@@ -34,7 +35,12 @@ import { useFollow } from "@/lib/follows";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { fetchProfileRow, PUBLIC_PROFILE_SELECT } from "@/lib/profileFields";
+import {
+  fetchProfileRow,
+  PUBLIC_PROFILE_SELECT,
+  fetchCandidateContactAccess,
+  fetchCandidateResumeRef,
+} from "@/lib/profileFields";
 import { fetchUserPosts, brandPostForEmployer, employerProfileByline } from "@/lib/posts";
 import { isActiveJobListing } from "@/lib/applications";
 import { fetchUserExperiences } from "@/lib/experiences";
@@ -67,7 +73,7 @@ type PublicProfile = {
   company_youtube?: string | null;
   company_whatsapp?: string | null;
   intro_video_url?: string | null;
-  resume_url?: string | null;
+  // Step 1.2: no resume_url here — the public select must not carry it.
   last_active_at?: string | null;
 };
 
@@ -136,6 +142,10 @@ const UserProfile = () => {
   const [userPosts, setUserPosts] = useState<VideoPost[]>([]);
   const [userExperiences, setUserExperiences] = useState<Experience[]>([]);
   const [userSkills, setUserSkills] = useState<{ id: string; name: string }[]>([]);
+  // Step 1.2: CV/contact access. "loading" until the check resolves so the
+  // locked card never flashes for someone who actually has access.
+  const [contactAccess, setContactAccess] = useState<"loading" | "locked" | "unlocked">("loading");
+  const [resumeRef, setResumeRef] = useState<string>("");
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -187,7 +197,31 @@ const UserProfile = () => {
     : profile?.avatar_url || fallback?.userAvatar || "";
   const displayBio = profile?.bio || fallback?.description || "";
   const introVideoUrl = profile?.intro_video_url || "";
-  const resumeUrl = profile?.resume_url || "";
+
+  // Step 1.2: the CV reference is fetched only after the access check
+  // passes (self, or employer with an active application). Signed-out
+  // viewers never pass, so they never receive a CV path or link.
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    (async () => {
+      setContactAccess("loading");
+      setResumeRef("");
+      const allowed = await fetchCandidateContactAccess(userId);
+      if (cancelled) return;
+      if (!allowed) {
+        setContactAccess("locked");
+        return;
+      }
+      const ref = await fetchCandidateResumeRef(userId);
+      if (cancelled) return;
+      setResumeRef(ref);
+      setContactAccess("unlocked");
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, currentUserId]);
 
   const locationSource = isHiring ? profile?.company_location : profile?.location;
   const [city, country] = (locationSource || "").split(",").map((s) => s.trim());
@@ -370,9 +404,32 @@ const UserProfile = () => {
           </section>
         )}
 
-        {/* Resume PDF — show whenever a CV was uploaded (job seeker content) */}
-        {resumeUrl && (
-          <ResumePdfCard url={resumeUrl} fileName={resumeFileName(resumeUrl)} variant="public" />
+        {/* Resume PDF (Step 1.2): only for the candidate themself or an
+            employer they have an active application with. Everyone else —
+            including signed-out visitors — sees the locked card, and no CV
+            path or signed URL is ever minted for them. */}
+        {contactAccess === "unlocked" && resumeRef && (
+          <ResumePdfCard url={resumeRef} fileName={resumeFileName(resumeRef)} variant="public" />
+        )}
+        {contactAccess === "locked" && !isHiring && (
+          <section
+            className="mt-5 rounded-2xl border border-border bg-muted/40 p-5 sm:p-6"
+            aria-label="Contact details locked"
+          >
+            <div className="flex items-start gap-4">
+              <div className="w-12 h-12 rounded-2xl bg-muted flex items-center justify-center shrink-0">
+                <Lock className="w-6 h-6 text-muted-foreground" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="font-heading font-bold text-base text-foreground">
+                  Contact details unlock after they apply
+                </h2>
+                <p className="text-sm text-muted-foreground mt-1 leading-relaxed">
+                  Their CV and contact details stay private until they apply to one of your jobs.
+                </p>
+              </div>
+            </div>
+          </section>
         )}
 
         {/* About */}
