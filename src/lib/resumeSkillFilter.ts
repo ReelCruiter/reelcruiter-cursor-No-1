@@ -33,7 +33,7 @@ export function isValidProfileSkill(skill: string): boolean {
 
 /** Profile About should read as the candidate speaking (I/my), not a recruiter describing them. */
 export function bioUsesFirstPerson(bio: string): boolean {
-  return /\b(I'm|I am|I have|I bring|I've|My |me,|me\.|me to)\b/i.test(bio.trim());
+  return /\b(I|I'm|I've|my|me)\b/.test(bio.trim());
 }
 
 export function bioUsesThirdPerson(bio: string): boolean {
@@ -62,10 +62,10 @@ export function isAcceptableAiBio(bio: string, cvText = ""): boolean {
   if (!trimmed || isGarbledBio(trimmed)) return false;
   if (/@|mailto:|tel:|\+\d{6,}/i.test(trimmed)) return false;
   if (!bioUsesFirstPerson(trimmed) || bioUsesThirdPerson(trimmed)) return false;
-  if (trimmed.length < 80 || trimmed.length > 900) return false;
+  if (trimmed.length < 60 || trimmed.length > 900) return false;
 
   const words = trimmed.split(/\s+/).filter(Boolean);
-  if (words.length < 28 || words.length > 130) return false;
+  if (words.length < 20 || words.length > 130) return false;
 
   if (cvText && bioLooksCopiedFromCv(trimmed, cvText)) return false;
 
@@ -86,12 +86,13 @@ export function bioLooksCopiedFromCv(bio: string, cvText: string): boolean {
   const cvNorm = normalizeForCompare(cvText);
   if (!bioNorm || !cvNorm) return false;
 
+  // A verbatim run of 7+ words (40+ chars) is real copying. Shorter overlaps
+  // are normal shared vocabulary between a fresh bio and the CV it
+  // summarises, and must not reject a good bio.
   const bioWords = bioNorm.split(/\s+/).filter(Boolean);
-  for (let size = 8; size >= 5; size--) {
-    for (let i = 0; i <= bioWords.length - size; i++) {
-      const phrase = bioWords.slice(i, i + size).join(" ");
-      if (phrase.length >= 28 && cvNorm.includes(phrase)) return true;
-    }
+  for (let i = 0; i <= bioWords.length - 7; i++) {
+    const phrase = bioWords.slice(i, i + 7).join(" ");
+    if (phrase.length >= 40 && cvNorm.includes(phrase)) return true;
   }
 
   const genericObjectives = [

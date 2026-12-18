@@ -51,27 +51,20 @@ function classifyAiError(message: string): ResumeAiErrorCode {
   return "unknown";
 }
 
-export async function analyzeResumeWithAi(
-  text: string,
+type InvokeOutcome =
+  | { ok: true; bio: string; skills: string[] }
+  | { ok: false; errorCode: ResumeAiErrorCode };
+
+const RETRYABLE: ReadonlySet<ResumeAiErrorCode> = new Set([
+  "network",
+  "unknown",
+  "rejected",
+]);
+
+async function invokeAnalyzeResume(
+  cvText: string,
   parsed: ParsedResume
-): Promise<ResumeAiProfile> {
-  const cvText = text.slice(0, 14000);
-
-  const fallback = (errorCode: ResumeAiErrorCode): ResumeAiProfile => {
-    // Step 1.1: when the AI summary fails we never invent template bio text.
-    // The bio stays empty (or keeps the user's own CV summary, handled by the
-    // caller) and the UI prompts the user to write their About. Skill
-    // inference from the CV text is unchanged.
-    const skills = sanitizeProfileSkills(inferSkillsFromResume(cvText, parsed), 8, cvText);
-
-    return {
-      bio: "",
-      skills,
-      source: "fallback",
-      errorCode,
-    };
-  };
-
+): Promise<InvokeOutcome> {
   try {
     const { data, error } = await supabase.functions.invoke("analyze-resume", {
       body: {
@@ -85,11 +78,23 @@ export async function analyzeResumeWithAi(
     });
 
     if (error) {
-      return fallback(classifyAiError(error.message || ""));
+      // FunctionsHttpError hides the JSON body in error.context; read it so
+      // quota / not-configured / rejected are classified correctly instead of
+      // collapsing into a generic "unavailable".
+      let code: ResumeAiErrorCode = classifyAiError(error.message || "");
+      const ctx = (error as { context?: Response }).context;
+      if (ctx && typeof ctx.json === "function") {
+        const body = await ctx.json().catch(() => null);
+        if (body?.code === "provider_quota") code = "quota";
+        else if (body?.code === "not_configured") code = "unconfigured";
+        else if (body?.code === "bio_rejected") code = "rejected";
+        else if (body?.error) code = classifyAiError(String(body.error));
+      }
+      return { ok: false, errorCode: code };
     }
 
     const payload = data as { bio?: string; skills?: unknown; error?: string; code?: string } | null;
-    if (!payload) return fallback("unknown");
+    if (!payload) return { ok: false, errorCode: "unknown" };
 
     if (payload.error) {
       const code =
@@ -97,24 +102,63 @@ export async function analyzeResumeWithAi(
           ? "quota"
           : payload.code === "not_configured"
             ? "unconfigured"
-            : classifyAiError(payload.error);
-      return fallback(code);
+            : payload.code === "bio_rejected"
+              ? "rejected"
+              : classifyAiError(payload.error);
+      return { ok: false, errorCode: code };
     }
 
     const bio = typeof payload.bio === "string" ? payload.bio.trim().replace(/\s+/g, " ") : "";
-    const skills = normalizeAiSkills(payload.skills, cvText);
+    if (!isAcceptableAiBio(bio, cvText)) return { ok: false, errorCode: "rejected" };
 
-    if (!isAcceptableAiBio(bio, cvText)) return fallback("rejected");
-    if (skills.length < 3) return fallback("rejected");
+    return { ok: true, bio: bio.slice(0, 1200), skills: normalizeAiSkills(payload.skills, cvText) };
+  } catch {
+    return { ok: false, errorCode: "network" };
+  }
+}
+
+export async function analyzeResumeWithAi(
+  text: string,
+  parsed: ParsedResume
+): Promise<ResumeAiProfile> {
+  const cvText = text.slice(0, 14000);
+
+  const fallback = (errorCode: ResumeAiErrorCode): ResumeAiProfile => {
+    // Step 1.1: when the AI summary truly fails we never invent template bio
+    // text. The caller may use the user's own CV summary as a last resort;
+    // otherwise the bio stays empty and the UI prompts the user to write
+    // their About (with a one-tap AI retry in Edit Profile). Skill
+    // inference from the CV text is unchanged.
+    const skills = sanitizeProfileSkills(inferSkillsFromResume(cvText, parsed), 8, cvText);
 
     return {
-      bio: bio.slice(0, 1200),
+      bio: "",
       skills,
-      source: "ai",
+      source: "fallback",
+      errorCode,
     };
-  } catch {
-    return fallback("network");
+  };
+
+  // Two attempts: transient failures (network, provider hiccup, rejected
+  // bio) get one retry after a short pause. Quota / not-configured failures
+  // are not retried — a retry cannot fix billing or missing setup.
+  let outcome = await invokeAnalyzeResume(cvText, parsed);
+  if (!outcome.ok && RETRYABLE.has(outcome.errorCode)) {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    outcome = await invokeAnalyzeResume(cvText, parsed);
   }
+
+  if (!outcome.ok) return fallback(outcome.errorCode);
+
+  // A good bio is kept even when the AI returned few skills; top the skills
+  // up from CV inference instead of discarding the bio.
+  let skills = outcome.skills;
+  if (skills.length < 3) {
+    const inferred = sanitizeProfileSkills(inferSkillsFromResume(cvText, parsed), 8, cvText);
+    skills = sanitizeProfileSkills([...skills, ...inferred], 8, cvText);
+  }
+
+  return { bio: outcome.bio, skills, source: "ai" };
 }
 
 export function resumeAiErrorMessage(
@@ -126,32 +170,33 @@ export function resumeAiErrorMessage(
   if (!bioFilled) {
     switch (code) {
       case "quota":
-        return "AI summary was unavailable (API credits). Add your About manually in Edit Profile.";
+        return "AI summary was unavailable (API credits). Add your About in Edit Profile, or tap Regenerate with AI to try again.";
       case "unconfigured":
         return "AI is not configured. Add your About manually in Edit Profile.";
       case "rejected":
-        return "AI could not produce a clean summary from this CV. Write your About in Edit Profile.";
+        return "AI could not produce a clean summary from this CV. Tap Regenerate with AI in Edit Profile to try again, or write your About there.";
       case "network":
-        return "Could not reach the AI service. Add your About manually in Edit Profile.";
+        return "Could not reach the AI service. Tap Regenerate with AI in Edit Profile to try again, or add your About manually.";
       case "unknown":
-        return "AI summary was unavailable. Add your About manually in Edit Profile.";
+        return "AI summary was unavailable. Tap Regenerate with AI in Edit Profile to try again, or add your About manually.";
       default:
         return null;
     }
   }
 
-  // bioFilled here means the summary written in the user's own CV was used.
+  // bioFilled here means the summary written in the user's own CV was used
+  // as a last resort after the AI failed.
   switch (code) {
     case "quota":
-      return "AI summary was unavailable (API credits). We used the summary from your CV — you can edit it anytime.";
+      return "AI summary was unavailable (API credits). We used the summary from your CV — tap Edit Profile to make it your own.";
     case "unconfigured":
-      return "AI is not configured. We used the summary from your CV — you can edit it anytime.";
+      return "AI is not configured. We used the summary from your CV — tap Edit Profile to make it your own.";
     case "rejected":
-      return "AI could not produce a clean summary. We used the summary from your CV — refine it in Edit Profile if needed.";
+      return "AI could not produce a clean summary. We used the summary from your CV — tap Edit Profile to make it your own.";
     case "network":
-      return "Could not reach the AI service. We used the summary from your CV.";
+      return "Could not reach the AI service. We used the summary from your CV — tap Edit Profile to make it your own.";
     case "unknown":
-      return "AI summary was unavailable. We used the summary from your CV.";
+      return "AI summary was unavailable. We used the summary from your CV — tap Edit Profile to make it your own.";
     default:
       return null;
   }

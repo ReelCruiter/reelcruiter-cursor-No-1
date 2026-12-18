@@ -17,7 +17,7 @@ Rules:
 
 Output ONLY valid JSON with:
 
-1. "bio": A brand-new professional About summary of 50–100 words (4–6 sentences). Write in FIRST PERSON using "I", "my", and "me" — as if the candidate wrote their own profile. Never write in third person (no "he/she/they", no "[Name] is…"). Recruiter-friendly English. Highlight experience level, industries, strengths, and value to employers. Must be original prose.
+1. "bio": A brand-new About summary of 2–3 sentences (about 35–80 words). Write in FIRST PERSON using "I", "my", and "me" — as if the candidate wrote their own profile. Never write in third person (no "he/she/they", no "[Name] is…"). Warm, plain, recruiter-friendly English. Base it only on facts in the CV: the candidate's role, experience, and strengths. Never invent facts, employers, years, or qualifications that are not in the CV. IMPORTANT: if the CV contains its own summary/objective section, treat it only as a source of facts — do NOT copy or closely rephrase its wording. Employers will read the CV itself, so this bio must say it freshly in different words. Must be original prose.
 
 2. "skills": Six to eight INFERRED professional competencies (Title Case). Derive these from the WHOLE CV — including duties and roles even when not listed under a Skills heading. Examples: Customer Service, Team Leadership, Operations Management, Communication, Problem Solving. Never use years, dates, numbers, company names, cities, job titles, months, or CV section labels.
 
@@ -86,19 +86,20 @@ function bioLooksCopiedFromCv(bio: string, cvText: string): boolean {
   const cvNorm = normalizeForCompare(cvText);
   if (!bioNorm || !cvNorm) return false;
 
+  // A verbatim run of 7+ words (40+ chars) is real copying. Shorter overlaps
+  // ("customer service in a busy cafe") are normal shared vocabulary between
+  // a fresh bio and the CV it summarises, and must not reject a good bio.
   const bioWords = bioNorm.split(/\s+/).filter(Boolean);
-  for (let size = 8; size >= 5; size--) {
-    for (let i = 0; i <= bioWords.length - size; i++) {
-      const phrase = bioWords.slice(i, i + size).join(" ");
-      if (phrase.length >= 28 && cvNorm.includes(phrase)) return true;
-    }
+  for (let i = 0; i <= bioWords.length - 7; i++) {
+    const phrase = bioWords.slice(i, i + 7).join(" ");
+    if (phrase.length >= 40 && cvNorm.includes(phrase)) return true;
   }
 
   return false;
 }
 
 function bioUsesFirstPerson(bio: string): boolean {
-  return /\b(I'm|I am|I have|I bring|I've|My |me,|me\.|me to)\b/i.test(bio.trim());
+  return /\b(I|I'm|I've|my|me)\b/.test(bio.trim());
 }
 
 function bioUsesThirdPerson(bio: string): boolean {
@@ -108,15 +109,40 @@ function bioUsesThirdPerson(bio: string): boolean {
   return false;
 }
 
-function sanitizeBio(raw: unknown, cvText: string): string {
-  if (typeof raw !== "string") return "";
+type BioCheck = { bio: string; reason: string };
+
+function checkBio(raw: unknown, cvText: string): BioCheck {
+  if (typeof raw !== "string" || !raw.trim()) return { bio: "", reason: "the bio was empty" };
   const bio = raw.trim().replace(/\s+/g, " ").slice(0, 1200);
-  if (isGarbledBio(bio)) return "";
-  if (!bioUsesFirstPerson(bio) || bioUsesThirdPerson(bio)) return "";
+  if (isGarbledBio(bio)) return { bio: "", reason: "the bio looked garbled or contained contact details" };
+  if (!bioUsesFirstPerson(bio) || bioUsesThirdPerson(bio)) {
+    return { bio: "", reason: "the bio was not written in first person (I/my/me)" };
+  }
   const words = bio.split(/\s+/).filter(Boolean);
-  if (words.length < 28 || words.length > 130) return "";
-  if (bioLooksCopiedFromCv(bio, cvText)) return "";
-  return bio;
+  if (words.length < 20 || words.length > 130) {
+    return { bio: "", reason: `the bio had ${words.length} words; write 2-3 sentences of about 35-80 words` };
+  }
+  if (bioLooksCopiedFromCv(bio, cvText)) {
+    return { bio: "", reason: "the bio reused wording from the CV; rewrite it in completely fresh words" };
+  }
+  return { bio, reason: "" };
+}
+
+/** Models sometimes wrap JSON in code fences or add stray text; extract the object. */
+function extractJsonObject(content: string): unknown | null {
+  const cleaned = content.replace(/```(?:json)?/gi, "").trim();
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const start = cleaned.indexOf("{");
+    const end = cleaned.lastIndexOf("}");
+    if (start === -1 || end <= start) return null;
+    try {
+      return JSON.parse(cleaned.slice(start, end + 1));
+    } catch {
+      return null;
+    }
+  }
 }
 
 type AiConfig = {
@@ -234,76 +260,97 @@ Deno.serve(async (req) => {
       .filter(Boolean)
       .join("\n");
 
-    const res = await fetch(`${ai.baseUrl}/chat/completions`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${ai.apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: ai.model,
-        messages: [
-          { role: "system", content: SYSTEM_PROMPT },
-          { role: "user", content: userContent },
-        ],
-        response_format: { type: "json_object" },
-        temperature: 0.2,
-        max_tokens: 700,
-      }),
-    });
+    // Up to two attempts. Transient provider failures (429/5xx, network,
+    // timeout), unparseable output, and a rejected bio are retried once —
+    // the retry tells the model exactly what was wrong. Quota errors are
+    // not retried (retrying cannot fix billing).
+    let lastError = "AI analysis failed";
+    let lastCode = "provider_error";
 
-    if (!res.ok) {
-      const errBody = await res.text();
-      const lower = errBody.toLowerCase();
-      const code =
-        res.status === 429 ||
-        res.status === 402 ||
-        lower.includes("quota") ||
-        lower.includes("rate_limit") ||
-        lower.includes("insufficient") ||
-        lower.includes("billing") ||
-        lower.includes("credits")
-          ? "provider_quota"
-          : "provider_error";
-      return new Response(
-        JSON.stringify({
-          error: errBody || `${ai.providerLabel} HTTP ${res.status}`,
-          code,
-        }),
-        { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
-    }
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const messages: Array<{ role: string; content: string }> = [
+        { role: "system", content: SYSTEM_PROMPT },
+        { role: "user", content: userContent },
+      ];
+      if (attempt === 2) {
+        messages.push({
+          role: "user",
+          content: `Your previous response could not be used because ${lastError}. Respond again with ONLY the JSON object: a fresh first-person bio of 2-3 sentences (about 35-80 words) based on the CV facts, in completely new wording that does not copy the CV, plus 6-8 skills.`,
+        });
+      }
 
-    const completion = await res.json();
-    const content = completion?.choices?.[0]?.message?.content;
-    if (typeof content !== "string" || !content.trim()) {
-      return new Response(JSON.stringify({ error: "Empty AI response" }), {
-        status: 502,
+      let res: Response;
+      try {
+        res = await fetch(`${ai.baseUrl}/chat/completions`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${ai.apiKey}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model: ai.model,
+            messages,
+            response_format: { type: "json_object" },
+            temperature: 0.2,
+            max_tokens: 700,
+          }),
+          signal: AbortSignal.timeout(25000),
+        });
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : "network error reaching the AI provider";
+        lastCode = "provider_error";
+        continue;
+      }
+
+      if (!res.ok) {
+        const errBody = await res.text();
+        const lower = errBody.toLowerCase();
+        const isQuota =
+          res.status === 429 ||
+          res.status === 402 ||
+          lower.includes("quota") ||
+          lower.includes("rate_limit") ||
+          lower.includes("insufficient") ||
+          lower.includes("billing") ||
+          lower.includes("credits");
+        lastError = errBody || `${ai.providerLabel} HTTP ${res.status}`;
+        lastCode = isQuota ? "provider_quota" : "provider_error";
+        if (isQuota) break;
+        continue;
+      }
+
+      const completion = await res.json().catch(() => null);
+      const content = completion?.choices?.[0]?.message?.content;
+      if (typeof content !== "string" || !content.trim()) {
+        lastError = "the AI returned an empty response";
+        lastCode = "provider_error";
+        continue;
+      }
+
+      const parsed = extractJsonObject(content) as { bio?: unknown; skills?: unknown } | null;
+      if (!parsed) {
+        lastError = "the AI response was not valid JSON";
+        lastCode = "provider_error";
+        continue;
+      }
+
+      const { bio, reason } = checkBio(parsed.bio, text);
+      if (!bio) {
+        lastError = reason;
+        lastCode = "bio_rejected";
+        continue;
+      }
+
+      // A good bio is returned even when few skills survive filtering; the
+      // client fills skills from its own CV inference in that case.
+      const skills = sanitizeSkills(parsed.skills);
+      return new Response(JSON.stringify({ bio, skills }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
-    let parsed: { bio?: unknown; skills?: unknown };
-    try {
-      parsed = JSON.parse(content);
-    } catch {
-      return new Response(JSON.stringify({ error: "Invalid AI response" }), {
-        status: 502,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    const bio = sanitizeBio(parsed.bio, text);
-    const skills = sanitizeSkills(parsed.skills);
-
-    if (!bio) {
-      return new Response(JSON.stringify({ error: "AI bio was not acceptable" }), {
-        status: 502,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    return new Response(JSON.stringify({ bio, skills }), {
+    return new Response(JSON.stringify({ error: lastError, code: lastCode }), {
+      status: 502,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (err) {

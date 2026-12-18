@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: { functions: { invoke: vi.fn() } },
@@ -115,7 +115,98 @@ describe("buildProfilePatchFromResume AI bio", () => {
   });
 });
 
-import { resumeAiErrorMessage } from "@/lib/resumeAnalyze";
+import { resumeAiErrorMessage, analyzeResumeWithAi } from "@/lib/resumeAnalyze";
+import { supabase } from "@/integrations/supabase/client";
+import { bioLooksCopiedFromCv } from "@/lib/resumeSkillFilter";
+import { readFileSync } from "node:fs";
+
+const invokeMock = supabase.functions.invoke as unknown as ReturnType<typeof vi.fn>;
+
+const GOOD_BIO =
+  "I have spent three years welcoming guests in busy cafes, preparing coffee orders quickly and keeping service friendly during the morning rush every day.";
+const CV_TEXT =
+  "Jane Smith. Experience: Barista at Cafe Central 2021-2024. Prepared espresso drinks, served customers, handled the till and trained new staff members.";
+
+describe("Step 1.1 reliable AI bio generation", () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+  });
+
+  it("retries once and succeeds on the second attempt", async () => {
+    invokeMock
+      .mockResolvedValueOnce({ data: null, error: { message: "network blip" } })
+      .mockResolvedValueOnce({
+        data: { bio: GOOD_BIO, skills: ["Customer Service", "Barista Skills", "Teamwork"] },
+        error: null,
+      });
+
+    const result = await analyzeResumeWithAi(CV_TEXT, { skills: [], experiences: [] });
+    expect(invokeMock).toHaveBeenCalledTimes(2);
+    expect(result.source).toBe("ai");
+    expect(result.bio).toBe(GOOD_BIO);
+  });
+
+  it("does not retry on quota errors", async () => {
+    invokeMock.mockResolvedValue({
+      data: { error: "quota exceeded", code: "provider_quota" },
+      error: null,
+    });
+
+    const result = await analyzeResumeWithAi(CV_TEXT, { skills: [], experiences: [] });
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(result.source).toBe("fallback");
+    expect(result.errorCode).toBe("quota");
+    expect(result.bio).toBe("");
+  });
+
+  it("keeps a good bio even when the AI returns fewer than 3 skills", async () => {
+    invokeMock.mockResolvedValue({
+      data: { bio: GOOD_BIO, skills: ["Customer Service"] },
+      error: null,
+    });
+
+    const result = await analyzeResumeWithAi(CV_TEXT, { skills: [], experiences: [] });
+    expect(result.source).toBe("ai");
+    expect(result.bio).toBe(GOOD_BIO);
+    expect(result.skills.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("fallback order: CV summary used only after AI truly fails, else empty", async () => {
+    invokeMock.mockResolvedValue({ data: null, error: { message: "down" } });
+    const ai = await analyzeResumeWithAi(CV_TEXT, { skills: [], experiences: [] });
+    expect(ai.source).toBe("fallback");
+    expect(ai.bio).toBe("");
+
+    const summary =
+      "Experienced barista with three years in busy Amsterdam cafes. Known for friendly service and fast, accurate orders during peak hours.";
+    const withSummary = buildProfilePatchFromResume(baseProfile(), {
+      skills: [],
+      experiences: [],
+      bio: summary,
+    });
+    expect(withSummary.bio).toContain("Experienced barista");
+
+    const withoutSummary = buildProfilePatchFromResume(baseProfile(), {
+      skills: [],
+      experiences: [],
+    });
+    expect(withoutSummary.bio).toBeUndefined();
+  });
+
+  it("copied-text guard blocks verbatim CV runs but allows shared vocabulary", () => {
+    const copied =
+      "I prepared espresso drinks, served customers, handled the till and trained new staff members during my time there every week.";
+    expect(bioLooksCopiedFromCv(copied, CV_TEXT)).toBe(true);
+    expect(bioLooksCopiedFromCv(GOOD_BIO, CV_TEXT)).toBe(false);
+  });
+
+  it("edge-function prompt forbids copying the CV summary wording", () => {
+    const fn = readFileSync("supabase/functions/analyze-resume/index.ts", "utf8");
+    expect(fn).toContain("do NOT copy or closely rephrase its wording");
+    expect(fn).toContain("2–3 sentences");
+    expect(fn).toContain("Never invent facts");
+  });
+});
 
 describe("Step 1.1 AI failure messaging", () => {
   it("never claims a template About was written when the bio was not filled", () => {

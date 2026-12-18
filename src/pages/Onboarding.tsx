@@ -9,7 +9,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { awaitCurrentUserId } from "@/lib/authCache";
 import { useProfileStore } from "@/lib/profileStore";
 import { toast } from "sonner";
-import { CheckCircle2, FileText, User, Video } from "lucide-react";
+import { CheckCircle2, FileText, Loader2, Sparkles, User, Video } from "lucide-react";
 
 type AccountRole = "job_seeker" | "employer";
 
@@ -20,6 +20,32 @@ export default function Onboarding() {
   const [location, setLocation] = useState("");
   const [cvUploaded, setCvUploaded] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [regeneratingBio, setRegeneratingBio] = useState(false);
+
+  const onRegenerateBio = async () => {
+    // Preserve any unsaved hand edits first so regeneration asks before
+    // replacing them (Step 1.1 protection).
+    if (bio.trim() && bio.trim() !== profile.bio.trim()) {
+      useProfileStore.getState().updateProfile({ bio });
+    }
+    setRegeneratingBio(true);
+    try {
+      const { regenerateBioWithAi } = await import("@/lib/regenerateBio");
+      const outcome = await regenerateBioWithAi();
+      if (outcome.status === "applied") {
+        setBio(outcome.bio);
+        toast.success("Fresh bio written from your CV");
+      } else if (outcome.status === "needs_review") {
+        toast.info("New bio ready — review it before it replaces yours");
+      } else if (outcome.status === "no_resume") {
+        toast.error("Upload a CV first, then AI can write your bio");
+      } else {
+        toast.error(outcome.message);
+      }
+    } finally {
+      setRegeneratingBio(false);
+    }
+  };
 
   const profile = useProfileStore((s) => s.profile);
   const loadProfileFromDb = useProfileStore((s) => s.loadProfileFromDb);
@@ -208,7 +234,25 @@ export default function Onboarding() {
               </p>
             )}
             <div className="space-y-1.5">
-              <Label htmlFor="bio">Professional bio</Label>
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="bio">Professional bio</Label>
+                {cvUploaded && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={regeneratingBio}
+                    onClick={onRegenerateBio}
+                  >
+                    {regeneratingBio ? (
+                      <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5 mr-1.5" />
+                    )}
+                    Regenerate with AI
+                  </Button>
+                )}
+              </div>
               <Textarea
                 id="bio"
                 value={bio}

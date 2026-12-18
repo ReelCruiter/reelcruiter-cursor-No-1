@@ -17,6 +17,23 @@ export interface ApplyResumeResult {
   suggestedBio?: string;
 }
 
+/**
+ * Last-resort fallback when AI generation truly fails: the summary written
+ * in the user's own CV, lightly trimmed to its first sentences. Used only
+ * when no fresh AI bio exists, and the UI tells the user honestly.
+ */
+export function trimCvSummary(summary: string): string {
+  const clean = summary.trim().replace(/\s+/g, " ");
+  if (clean.length <= 600) return clean;
+  const sentences = clean.match(/[^.!?]+[.!?]+/g) ?? [];
+  let out = "";
+  for (const s of sentences) {
+    if (out && (out + s).length > 600) break;
+    out += s;
+  }
+  return (out || clean.slice(0, 600)).trim();
+}
+
 function shouldFillBio(current: string, parsed: string): boolean {
   const cur = current.trim();
   if (!cur) return true;
@@ -84,7 +101,7 @@ export function buildProfilePatchFromResume(
         patch.bioUserEdited = false;
       }
     } else if (parsed.bio && shouldFillBio(profile.bio, parsed.bio)) {
-      patch.bio = parsed.bio;
+      patch.bio = trimCvSummary(parsed.bio);
       patch.bioUserEdited = false;
     }
   }
