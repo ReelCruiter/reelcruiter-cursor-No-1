@@ -125,11 +125,6 @@ interface ProfileStore {
   resumeText: string;
   setResumeText: (text: string) => void;
   // Step 1.1 bio review (Accept / Edit / Discard after a CV upload)
-  pendingBioReview: { suggestedBio: string } | null;
-  setPendingBioReview: (review: { suggestedBio: string } | null) => void;
-  acceptBioReview: () => Promise<{ error: string | null }>;
-  saveEditedBioReview: (bio: string) => Promise<{ error: string | null }>;
-  discardBioReview: () => void;
   // posts
   removePost: (id: string) => Promise<void>;
 }
@@ -580,7 +575,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
   applyResumeFromFile: async (file) => {
     const { extractTextFromPdf, parseResumeText } = await import("./resumeParse");
     const { analyzeResumeWithAi } = await import("./resumeAnalyze");
-    const { buildProfilePatchFromResume, bioReviewSuggestion } = await import("./applyResumeToProfile");
+    const { buildProfilePatchFromResume } = await import("./applyResumeToProfile");
     const { preloadCitiesData } = await import("./locations");
 
     await preloadCitiesData();
@@ -625,17 +620,16 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
 
     const patch = buildProfilePatchFromResume(profile, parsed, {
       aiBio: aiProfile.bio || undefined,
-      replaceBioOnUpload: Boolean(aiProfile.bio?.trim()),
     });
     if (patch.bio) result.bio = true;
-
-    // Step 1.1: if the current bio was edited by hand, the patch above left
-    // it untouched; surface the new suggestion for Accept / Edit / Discard.
-    const suggestion = bioReviewSuggestion(profile, parsed, aiProfile.bio || undefined);
-    if (suggestion) {
-      result.bioNeedsReview = true;
-      result.suggestedBio = suggestion;
-    }
+    result.bioSource = patch.bio
+      ? aiProfile.source === "ai"
+        ? "ai"
+        : "cv_summary"
+      : "none";
+    // Update 10: on re-upload an existing bio stays untouched and
+    // no review dialog interrupts — buildProfilePatchFromResume
+    // simply does not patch the bio when one is present.
     if (patch.name) result.name = true;
     if (patch.city || patch.country) result.location = true;
 
@@ -650,24 +644,6 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
 
     return result;
   },
-
-  pendingBioReview: null,
-  setPendingBioReview: (review) => set({ pendingBioReview: review }),
-  acceptBioReview: async () => {
-    const review = get().pendingBioReview;
-    if (!review) return { error: null };
-    get().updateProfile({ bio: review.suggestedBio, bioUserEdited: false });
-    const save = await get().saveProfileToDb();
-    if (!save.error) set({ pendingBioReview: null });
-    return save;
-  },
-  saveEditedBioReview: async (bio) => {
-    get().updateProfile({ bio, bioUserEdited: true });
-    const save = await get().saveProfileToDb();
-    if (!save.error) set({ pendingBioReview: null });
-    return save;
-  },
-  discardBioReview: () => set({ pendingBioReview: null }),
 
   loadMyExperiencesFromDb: async () => {
     const { userId } = get();

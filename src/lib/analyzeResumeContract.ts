@@ -506,25 +506,37 @@ export type BioSaveAction = "save" | "protected" | "no_profile";
  * the client's own upsert creates the row with the bio included.
  */
 export function resolveBioSaveAction(
-  profile: { id?: string; bio_user_edited?: boolean | null } | null | undefined
+  profile:
+    | { id?: string; bio?: string | null; bio_user_edited?: boolean | null }
+    | null
+    | undefined
 ): BioSaveAction {
   if (!profile || !profile.id) return "no_profile";
+  // Update 10 (Muhammad's decision): an existing bio — AI-written or
+  // hand-edited — is never overwritten on re-upload. The generated
+  // bio is only saved when the profile bio is empty. bio_user_edited
+  // stays tracked but no longer drives this decision.
+  if (typeof profile.bio === "string" && profile.bio.trim()) return "protected";
   if (profile.bio_user_edited) return "protected";
   return "save";
 }
 
 /**
- * Step 1.1 experiences fix: after a successful AI call the deployed
- * function inserted CV experiences into a table
- * that does not exist, and returned a bare 500 — losing a good bio to
- * an unrelated write. The real table is `experiences` (user_id, title,
- * company, start_date TEXT "YYYY-MM", end_date, is_current, video_url,
- * category, timestamps; description/location/sort_order exist on the
- * live table but not in the repo migrations, so the insert drops any
- * column PostgREST reports missing (PGRST204) and retries). The write
- * is non-fatal, never deletes rows, and dedupes on
- * (user_id, title, company, start_date) so re-uploads cannot duplicate
- * entries and manual rows are never touched. Mirrors the helpers in
+ * Step 1.1 experiences fix (Update 10): after a successful AI call
+ * the deployed function inserted CV experiences with columns the
+ * live table does not have (description/location/sort_order), got
+ * PGRST204, and returned HTTP 500 — discarding a good AI bio. The
+ * VERIFIED live `experiences` columns (2026-12-18) are exactly:
+ * id, user_id, title, company, start_date (text, NOT NULL), end_date,
+ * is_current, video_url, category (text, NOT NULL, default
+ * 'Engineering'), created_at, updated_at. There is NO description,
+ * NO sort_order and NO location column, so the insert payload uses
+ * ONLY user_id, title, company, start_date, end_date, is_current
+ * and (when valid) category. The PGRST204 column-drop retry stays
+ * as belt-and-braces. The write is non-fatal, never deletes or
+ * updates rows, and dedupes on (user_id, title, company, start_date)
+ * so re-uploads cannot duplicate entries and manual rows are never
+ * touched. Mirrors the helpers in
  * supabase/functions/analyze-resume/index.ts — keep in sync.
  */
 export const EXPERIENCE_CATEGORIES: string[] = [
@@ -568,9 +580,9 @@ export type CvExperience = {
   startDate: string;
   endDate: string | null;
   isCurrent: boolean;
-  category: string;
-  description: string;
-  location: string;
+  /** Valid app category, or null = omit from the insert so the
+   * table default ('Engineering') applies. Never sent as null. */
+  category: string | null;
 };
 
 const EXPERIENCE_MONTHS: Record<string, number> = {
@@ -581,17 +593,24 @@ const EXPERIENCE_MONTHS: Record<string, number> = {
 };
 
 /**
- * Normalise an AI-provided date to the "YYYY-MM" text format the
- * client writes (resumeParse parseMonthYear). Returns "" when the
- * value cannot be read as a plausible month.
+ * Normalise an AI-provided date to the live text format: "YYYY-MM"
+ * when the month is known, plain "YYYY" when only the year is known
+ * (start_date is NOT NULL text, so a bare year is a usable value).
+ * Returns "" when no plausible year can be read — callers skip
+ * entries whose start date normalises to "".
  */
 export function normalizeExperienceDate(raw: unknown): string {
-  if (typeof raw !== "string") return "";
-  const t = raw.trim();
+  const validYear = (year: number) => year >= 1950 && year <= 2100;
   const valid = (year: number, month: number) =>
-    year >= 1950 && year <= 2100 && month >= 1 && month <= 12
+    validYear(year) && month >= 1 && month <= 12
       ? `${year}-${String(month).padStart(2, "0")}`
       : "";
+
+  if (typeof raw === "number" && Number.isInteger(raw)) {
+    return validYear(raw) ? `${raw}` : "";
+  }
+  if (typeof raw !== "string") return "";
+  const t = raw.trim();
 
   const iso = t.match(/^(\d{4})-(\d{1,2})(?:-\d{1,2})?$/);
   if (iso) return valid(Number(iso[1]), Number(iso[2]));
@@ -604,7 +623,7 @@ export function normalizeExperienceDate(raw: unknown): string {
     return "";
   }
   const yearOnly = t.match(/^(\d{4})$/);
-  if (yearOnly) return valid(Number(yearOnly[1]), 1);
+  if (yearOnly) return validYear(Number(yearOnly[1])) ? yearOnly[1] : "";
   return "";
 }
 
@@ -618,10 +637,14 @@ function cleanExperienceText(raw: unknown, maxLength: number): string {
 
 /**
  * Clean the AI's experiences array into insertable entries. An entry
- * needs a usable title and start date (start_date is NOT NULL); a
+ * needs a usable title and a start date with a readable year
+ * (start_date is NOT NULL); entries without one are skipped. A
  * missing company falls back to "Unknown employer" like the client
- * parser. Categories are validated against the app's category list,
- * defaulting to "Other". Capped at 12, deduped within the list.
+ * parser. Categories are validated against the app's category list
+ * (src/lib/categories.ts); an unmatched category becomes null, which
+ * the insert builder omits so the table default applies (category
+ * is NOT NULL and must never be sent as null). Capped at 12,
+ * deduped within the list.
  */
 export function sanitizeCvExperiences(raw: unknown): CvExperience[] {
   if (!Array.isArray(raw)) return [];
@@ -644,7 +667,7 @@ export function sanitizeCvExperiences(raw: unknown): CvExperience[] {
     const categoryRaw = typeof rec.category === "string" ? rec.category.trim() : "";
     const category =
       EXPERIENCE_CATEGORIES.find((c) => c.toLowerCase() === categoryRaw.toLowerCase()) ??
-      "Other";
+      null;
 
     const key = `${title.toLowerCase()}|${company.toLowerCase()}|${startDate}`;
     if (seen.has(key)) continue;
@@ -657,8 +680,6 @@ export function sanitizeCvExperiences(raw: unknown): CvExperience[] {
       endDate,
       isCurrent,
       category,
-      description: cleanExperienceText(rec.description, 300),
-      location: cleanExperienceText(rec.location, 80),
     });
     if (out.length >= 12) break;
   }
@@ -676,6 +697,9 @@ export function experienceDedupeKey(
   return `${norm(userId)}|${norm(title)}|${norm(company)}|${norm(startDate)}`;
 }
 
+/** Insert row for the verified live `experiences` schema: ONLY
+ * these fields may ever be sent (no description/sort_order/location/
+ * video_url — those columns do not exist or are not ours to set). */
 export type ExperienceInsertRow = {
   user_id: string;
   title: string;
@@ -683,23 +707,21 @@ export type ExperienceInsertRow = {
   start_date: string;
   end_date: string | null;
   is_current: boolean;
-  category: string;
-  description?: string;
-  location?: string;
-  sort_order: number;
+  /** Present only when the AI category matched the app list;
+   * omitted otherwise so the NOT NULL column default applies. */
+  category?: string;
 };
 
 /**
- * Build `experiences` insert rows, skipping anything whose dedupe key
- * already exists (existing rows or earlier in this batch). Existing
- * rows are never modified or deleted. sort_order continues after the
- * user's current row count.
+ * Build `experiences` insert rows from the verified live columns
+ * only, skipping anything whose dedupe key already exists (existing
+ * rows or earlier in this batch). Existing rows are never modified
+ * or deleted. is_current rows always get end_date null.
  */
 export function buildExperienceInsertRows(
   userId: string,
   experiences: CvExperience[],
-  existingKeys: Set<string>,
-  sortBase: number
+  existingKeys: Set<string>
 ): ExperienceInsertRow[] {
   const rows: ExperienceInsertRow[] = [];
   const seen = new Set(existingKeys);
@@ -714,11 +736,8 @@ export function buildExperienceInsertRows(
       start_date: exp.startDate,
       end_date: exp.isCurrent ? null : exp.endDate,
       is_current: exp.isCurrent,
-      category: exp.category,
-      sort_order: sortBase + rows.length,
     };
-    if (exp.description) row.description = exp.description;
-    if (exp.location) row.location = exp.location;
+    if (exp.category) row.category = exp.category;
     rows.push(row);
   }
   return rows;
@@ -729,6 +748,9 @@ export type ExperiencesSaveOutcome = {
   inserted: number;
   droppedColumns: string[];
   reason: "saved" | "no_new" | "insert_error" | "empty_rows";
+  /** Last PostgREST/client error detail, for logging. */
+  errorCode?: string;
+  errorMessage?: string;
 };
 
 /**
@@ -754,17 +776,31 @@ export async function insertExperiencesWithColumnFallback(
     let error: PostgrestLikeError | null;
     try {
       ({ error } = await runInsert(current.map((r) => ({ ...r }))));
-    } catch {
+    } catch (err) {
       // A thrown client/network error is an insert_error outcome,
       // never an exception escaping into the response path.
-      return { saved: false, inserted: 0, droppedColumns, reason: "insert_error" };
+      return {
+        saved: false,
+        inserted: 0,
+        droppedColumns,
+        reason: "insert_error",
+        errorCode: "thrown",
+        errorMessage: err instanceof Error ? err.message.slice(0, 300) : "unknown",
+      };
     }
     if (!error) {
       return { saved: true, inserted: rows.length, droppedColumns, reason: "saved" };
     }
     const missing = extractMissingColumn(error);
     if (!missing || !(missing in current[0])) {
-      return { saved: false, inserted: 0, droppedColumns, reason: "insert_error" };
+      return {
+        saved: false,
+        inserted: 0,
+        droppedColumns,
+        reason: "insert_error",
+        errorCode: error.code ?? "unknown",
+        errorMessage: error.message?.slice(0, 300),
+      };
     }
     current = current.map((r) => {
       const copy = { ...r };
@@ -777,6 +813,77 @@ export async function insertExperiencesWithColumnFallback(
 
   return { saved: false, inserted: 0, droppedColumns, reason: "empty_rows" };
 }
+
+/** Shape of the HTTP 200 body returned after a successful AI call. */
+export type AnalyzeSuccessBody = {
+  bio: string;
+  /** Where the bio came from. The function only ever produces "ai"
+   * (or "none" when no bio exists); "cv_summary" is set client-side
+   * when the CV-summary fallback is applied. */
+  bioSource: "ai" | "cv_summary" | "none";
+  skills: string[];
+  currentRole: string;
+  experienceLevel: string;
+  profileSaved: boolean;
+  bioProtected: boolean;
+  droppedColumns: string[];
+  experiencesSaved: boolean;
+  experiencesInserted: number;
+};
+
+export type PostAiSaveDeps = {
+  saveProfile: () => Promise<{
+    saved: boolean;
+    bioProtected: boolean;
+    droppedColumns: string[];
+  }>;
+  saveExperiences: () => Promise<{ saved: boolean; inserted: number }>;
+  onProfileSaveError?: (err: unknown) => void;
+  onExperiencesSaveError?: (err: unknown) => void;
+};
+
+/**
+ * Structural non-fatal guarantee (Update 10): the HTTP 200 body is
+ * constructed FIRST from the AI result, then the profile and
+ * experiences saves are attempted, each in its own try/catch. Any
+ * save failure — returned error or thrown exception — only flips
+ * its `*Saved` flag; the bio always reaches the client with
+ * status 200. There is no path from here to a 500.
+ */
+export async function runPostAiSaves(
+  ai: { bio: string; skills: string[]; currentRole: string; experienceLevel: string },
+  deps: PostAiSaveDeps
+): Promise<{ status: 200; body: AnalyzeSuccessBody }> {
+  const body: AnalyzeSuccessBody = {
+    bio: ai.bio,
+    bioSource: ai.bio.trim() ? "ai" : "none",
+    skills: ai.skills,
+    currentRole: ai.currentRole,
+    experienceLevel: ai.experienceLevel,
+    profileSaved: false,
+    bioProtected: false,
+    droppedColumns: [],
+    experiencesSaved: false,
+    experiencesInserted: 0,
+  };
+  try {
+    const save = await deps.saveProfile();
+    body.profileSaved = save.saved;
+    body.bioProtected = save.bioProtected;
+    body.droppedColumns = save.droppedColumns;
+  } catch (err) {
+    deps.onProfileSaveError?.(err);
+  }
+  try {
+    const experiencesSave = await deps.saveExperiences();
+    body.experiencesSaved = experiencesSave.saved;
+    body.experiencesInserted = experiencesSave.inserted;
+  } catch (err) {
+    deps.onExperiencesSaveError?.(err);
+  }
+  return { status: 200, body };
+}
+
 
 export type AnalyzeUserResolution =
   | { ok: true; userId: string }

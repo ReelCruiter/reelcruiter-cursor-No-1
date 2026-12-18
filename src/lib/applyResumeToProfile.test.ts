@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { buildProfilePatchFromResume } from "@/lib/applyResumeToProfile";
+import {
+  buildProfilePatchFromResume,
+  isCvReupload,
+  trimCvSummary,
+} from "@/lib/applyResumeToProfile";
 import type { ProfileData } from "@/lib/profileStore";
 
 const baseProfile = (): ProfileData => ({
@@ -46,42 +50,34 @@ describe("buildProfilePatchFromResume location", () => {
   });
 });
 
-import { bioReviewSuggestion } from "@/lib/applyResumeToProfile";
-
-describe("Step 1.1 bio protection", () => {
+describe("Update 10: re-uploads keep the existing About", () => {
   const aiBio = "I'm a hospitality professional with five years of guest service experience.";
 
-  it("never overwrites a hand-edited bio on CV upload", () => {
-    const profile = { ...baseProfile(), bio: "My own words about myself.", bioUserEdited: true };
+  it("first upload with an empty bio applies the AI bio", () => {
+    const patch = buildProfilePatchFromResume(baseProfile(), { skills: [], experiences: [] }, {
+      aiBio,
+    });
+    expect(patch.bio).toBe(aiBio);
+    expect(patch.bioUserEdited).toBe(false);
+  });
+
+  it("re-upload with an AI-written bio leaves it completely untouched", () => {
+    const profile = { ...baseProfile(), bio: "Old AI bio text here.", bioUserEdited: false };
     const patch = buildProfilePatchFromResume(profile, { skills: [], experiences: [] }, {
       aiBio,
-      replaceBioOnUpload: true,
     });
     expect(patch.bio).toBeUndefined();
   });
 
-  it("asks for review when a hand-edited bio would change", () => {
+  it("re-upload with a hand-edited bio leaves it completely untouched", () => {
     const profile = { ...baseProfile(), bio: "My own words about myself.", bioUserEdited: true };
-    expect(bioReviewSuggestion(profile, { skills: [], experiences: [] }, aiBio)).toBe(aiBio);
-  });
-
-  it("does not ask when the suggestion matches the current bio", () => {
-    const profile = { ...baseProfile(), bio: aiBio, bioUserEdited: true };
-    expect(bioReviewSuggestion(profile, { skills: [], experiences: [] }, aiBio)).toBeNull();
-  });
-
-  it("updates an untouched AI bio without review and keeps the flag off", () => {
-    const profile = { ...baseProfile(), bio: "Old AI bio text here.", bioUserEdited: false };
     const patch = buildProfilePatchFromResume(profile, { skills: [], experiences: [] }, {
       aiBio,
-      replaceBioOnUpload: true,
     });
-    expect(patch.bio).toBe(aiBio);
-    expect(patch.bioUserEdited).toBe(false);
-    expect(bioReviewSuggestion(profile, { skills: [], experiences: [] }, aiBio)).toBeNull();
+    expect(patch.bio).toBeUndefined();
   });
 
-  it("does not fill a hand-edited bio from the CV summary text either", () => {
+  it("does not fill an existing bio from the CV summary either", () => {
     const profile = { ...baseProfile(), bio: "Short.", bioUserEdited: true };
     const patch = buildProfilePatchFromResume(profile, {
       skills: [],
@@ -89,5 +85,50 @@ describe("Step 1.1 bio protection", () => {
       bio: "A much longer summary taken from the CV itself, with plenty of detail about experience.",
     });
     expect(patch.bio).toBeUndefined();
+  });
+
+  it("first upload without AI uses the CV summary, trimmed to fit", () => {
+    const patch = buildProfilePatchFromResume(baseProfile(), {
+      skills: [],
+      experiences: [],
+      bio: "Barista with five years in busy Amsterdam cafes. I train new team members and love morning rush service.",
+    });
+    expect(patch.bio).toContain("Barista with five years");
+    expect(patch.bio).toMatch(/\.$/);
+  });
+});
+
+describe("isCvReupload (Update 10 replace-only rule)", () => {
+  it("treats a stored CV as a re-upload and no CV as first upload", () => {
+    expect(isCvReupload("https://example.com/resumes/u1/resume-1.pdf")).toBe(true);
+    expect(isCvReupload("data:application/pdf;base64,AAAA")).toBe(true);
+    expect(isCvReupload("")).toBe(false);
+    expect(isCvReupload("   ")).toBe(false);
+    expect(isCvReupload(null)).toBe(false);
+    expect(isCvReupload(undefined)).toBe(false);
+  });
+});
+
+describe("trimCvSummary", () => {
+  it("keeps a short summary and ends it with a full stop", () => {
+    expect(trimCvSummary("Barista with five years of cafe experience")).toBe(
+      "Barista with five years of cafe experience."
+    );
+  });
+
+  it("trims at a sentence boundary to at most 100 words", () => {
+    const sentence = "I have worked in busy cafes and restaurants across Amsterdam for years. ";
+    const long = sentence.repeat(12).trim(); // 156 words
+    const out = trimCvSummary(long);
+    expect(out.split(/\s+/).filter(Boolean).length).toBeLessThanOrEqual(100);
+    expect(out).toMatch(/\.$/);
+    expect(out.endsWith("years.")).toBe(true);
+  });
+
+  it("never cuts mid-sentence when sentences fit the budget", () => {
+    const first = "First sentence about my work. ";
+    const second = "Second sentence that is far too long to include because " + "word ".repeat(120);
+    const out = trimCvSummary(first + second);
+    expect(out).toBe("First sentence about my work.");
   });
 });

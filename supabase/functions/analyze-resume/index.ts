@@ -17,7 +17,7 @@ Rules:
 
 Output ONLY valid JSON with:
 
-1. "bio": A brand-new About summary of 2–3 sentences (about 35–80 words). Write in FIRST PERSON using "I", "my", and "me" — as if the candidate wrote their own profile. Never write in third person (no "he/she/they", no "[Name] is…"). Warm, plain, recruiter-friendly English. Base it only on facts in the CV: the candidate's role, experience, and strengths. Never invent facts, employers, years, or qualifications that are not in the CV. IMPORTANT: if the CV contains its own summary/objective section, treat it only as a source of facts — do NOT copy or closely rephrase its wording. Employers will read the CV itself, so this bio must say it freshly in different words. Must be original prose.
+1. "bio": A brand-new About summary of 2–3 complete sentences, 40–70 words and never more than 100 words (the About field holds at most 100 words, so write a shorter fresh version that fits). Complete sentences only — never end mid-sentence. Write in FIRST PERSON using "I", "my", and "me" — as if the candidate wrote their own profile. Never write in third person (no "he/she/they", no "[Name] is…"). Warm, plain, recruiter-friendly English. Base it only on facts in the CV: the candidate's role, experience, and strengths. Never invent facts, employers, years, or qualifications that are not in the CV. IMPORTANT: if the CV contains its own summary/objective section, treat it only as a source of facts — do NOT copy or closely rephrase its wording. Employers will read the CV itself, so this bio must say it freshly in different words. Must be original prose.
 
 2. "skills": Six to eight INFERRED professional competencies (Title Case). Derive these from the WHOLE CV — including duties and roles even when not listed under a Skills heading. Examples: Customer Service, Team Leadership, Operations Management, Communication, Problem Solving. Never use years, dates, numbers, company names, cities, job titles, months, or CV section labels.
 
@@ -26,11 +26,11 @@ Good skills: "Customer Service", "Team Leadership", "Operations Management"
 
 3. "current_role": The candidate's current or most recent job title as a short title only (for example "Barista" or "Retail Sales Associate"), taken from the CV. Use "" if the CV does not make it clear. Never invent a title, and never include an employer name, dates, or contact details.
 
-4. "experiences": The candidate's work history as an array (newest first, at most 8 entries), taken only from the CV's work-history section. Each entry: "title" (job title), "company" (employer name), "start_date" ("YYYY-MM"), "end_date" ("YYYY-MM", or null when still in the role), "is_current" (true when still in the role), "category" (exactly one of: Hospitality, Construction, IT / Technology, Software Engineering, Data & Analytics, Design & Creative, Product Management, Marketing, Sales, Customer Service, Healthcare, Logistics & Supply Chain, Finance & Accounting, Education & Training, Engineering, Manufacturing, Retail, Administration & Office, Human Resources, Legal, Real Estate, Media & Communications, Transportation & Driving, Agriculture, Security, Cleaning & Facilities, Beauty & Wellness, Sports & Fitness, Arts & Entertainment, Government & Public Sector, Non-profit & NGO, Other), "description" (one short sentence about the role in your own fresh words, or ""), "location" (city if stated, or ""). Never invent roles, employers, or dates. Skip any role whose start date is not in the CV. Use [] when the CV has no clear work history.
+4. "experiences": The candidate's work history as an array (newest first, at most 8 entries), taken only from the CV's work-history section. Each entry: "title" (job title), "company" (employer name), "start_date" ("YYYY-MM", or "YYYY" when only the year is known), "end_date" ("YYYY-MM" or "YYYY", or null when still in the role), "is_current" (true when still in the role), "category" (exactly one of: Hospitality, Construction, IT / Technology, Software Engineering, Data & Analytics, Design & Creative, Product Management, Marketing, Sales, Customer Service, Healthcare, Logistics & Supply Chain, Finance & Accounting, Education & Training, Engineering, Manufacturing, Retail, Administration & Office, Human Resources, Legal, Real Estate, Media & Communications, Transportation & Driving, Agriculture, Security, Cleaning & Facilities, Beauty & Wellness, Sports & Fitness, Arts & Entertainment, Government & Public Sector, Non-profit & NGO, Other; use "" when none fits). Never invent roles, employers, or dates. Skip any role whose start date is not in the CV. Use [] when the CV has no clear work history.
 
 5. "experience_level": Exactly one of "Entry level", "Mid level", "Senior", "Executive", judged from the CV's years and seniority of experience. Use "" when the CV does not make it clear. Never invent seniority the CV does not support.
 
-{"bio":"...","skills":["Customer Service","Team Leadership"],"current_role":"Barista","experience_level":"Mid level","experiences":[{"title":"Barista","company":"Cafe Central","start_date":"2023-04","end_date":null,"is_current":true,"category":"Hospitality","description":"Serve guests and prepare coffee drinks during busy morning shifts.","location":"Amsterdam"}]}`;
+{"bio":"...","skills":["Customer Service","Team Leadership"],"current_role":"Barista","experience_level":"Mid level","experiences":[{"title":"Barista","company":"Cafe Central","start_date":"2023-04","end_date":null,"is_current":true,"category":"Hospitality"}]}`;
 
 const MONTH_NAMES =
   /^(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)$/i;
@@ -125,8 +125,11 @@ function checkBio(raw: unknown, cvText: string): BioCheck {
     return { bio: "", reason: "the bio was not written in first person (I/my/me)" };
   }
   const words = bio.split(/\s+/).filter(Boolean);
-  if (words.length < 20 || words.length > 130) {
-    return { bio: "", reason: `the bio had ${words.length} words; write 2-3 sentences of about 35-80 words` };
+  if (words.length < 20 || words.length > 100) {
+    return { bio: "", reason: `the bio had ${words.length} words; write 2-3 complete sentences of 40-70 words, never more than 100` };
+  }
+  if (!/[.!?]["')\]]*$/.test(bio)) {
+    return { bio: "", reason: "the bio did not end with a complete sentence; finish the last sentence with a full stop" };
   }
   if (bioLooksCopiedFromCv(bio, cvText)) {
     return { bio: "", reason: "the bio reused wording from the CV; rewrite it in completely fresh words" };
@@ -638,9 +641,17 @@ type BioSaveAction = "save" | "protected" | "no_profile";
  * creates the row with the bio included.
  */
 function resolveBioSaveAction(
-  profile: { id?: string; bio_user_edited?: boolean | null } | null | undefined
+  profile:
+    | { id?: string; bio?: string | null; bio_user_edited?: boolean | null }
+    | null
+    | undefined
 ): BioSaveAction {
   if (!profile || !profile.id) return "no_profile";
+  // Update 10 (Muhammad's decision): an existing bio — AI-written or
+  // hand-edited — is never overwritten on re-upload. The generated
+  // bio is only saved when the profile bio is empty. bio_user_edited
+  // stays tracked but no longer drives this decision.
+  if (typeof profile.bio === "string" && profile.bio.trim()) return "protected";
   if (profile.bio_user_edited) return "protected";
   return "save";
 }
@@ -681,10 +692,11 @@ async function saveGeneratedBio(
   // experience_level have no profiles column and are never written)
   // and runs only through updateProfileWithColumnFallback.
   try {
-    let profile: { id?: string; bio_user_edited?: boolean | null } | null = null;
+    let profile: { id?: string; bio?: string | null; bio_user_edited?: boolean | null } | null =
+      null;
     const byUserId = await userClient
       .from("profiles")
-      .select("id, bio_user_edited")
+      .select("id, bio, bio_user_edited")
       .eq("user_id", userId)
       .maybeSingle();
     if (byUserId.data) {
@@ -692,7 +704,7 @@ async function saveGeneratedBio(
     } else if (!byUserId.error) {
       const byId = await userClient
         .from("profiles")
-        .select("id, bio_user_edited")
+        .select("id, bio, bio_user_edited")
         .eq("id", userId)
         .maybeSingle();
       if (byId.data) profile = byId.data;
@@ -713,7 +725,7 @@ async function saveGeneratedBio(
 
     const action = resolveBioSaveAction(profile);
     if (action === "no_profile") return skip("no_profile");
-    if (action === "protected") return skip("bio_user_edited", true);
+    if (action === "protected") return skip("bio_present", true);
 
     const profileId = profile!.id as string;
     const payload = buildProfileUpdatePayload({ bio });
@@ -749,17 +761,21 @@ async function saveGeneratedBio(
 }
 
 /**
- * Step 1.1 experiences fix: after a successful AI call the deployed
- * function inserted CV experiences into a table
- * that does not exist, and returned a bare 500 — losing a good bio to
- * an unrelated write. The real table is `experiences` (user_id, title,
- * company, start_date TEXT "YYYY-MM", end_date, is_current, video_url,
- * category, timestamps; description/location/sort_order exist on the
- * live table but not in the repo migrations, so the insert drops any
- * column PostgREST reports missing (PGRST204) and retries). The write
- * is non-fatal, never deletes rows, and dedupes on
- * (user_id, title, company, start_date) so re-uploads cannot duplicate
- * entries and manual rows are never touched. Mirrors the helpers in
+ * Step 1.1 experiences fix (Update 10): after a successful AI call
+ * the deployed function inserted CV experiences with columns the
+ * live table does not have (description/location/sort_order), got
+ * PGRST204, and returned HTTP 500 — discarding a good AI bio. The
+ * VERIFIED live `experiences` columns (2026-12-18) are exactly:
+ * id, user_id, title, company, start_date (text, NOT NULL), end_date,
+ * is_current, video_url, category (text, NOT NULL, default
+ * 'Engineering'), created_at, updated_at. There is NO description,
+ * NO sort_order and NO location column, so the insert payload uses
+ * ONLY user_id, title, company, start_date, end_date, is_current
+ * and (when valid) category. The PGRST204 column-drop retry stays
+ * as belt-and-braces. The write is non-fatal, never deletes or
+ * updates rows, and dedupes on (user_id, title, company, start_date)
+ * so re-uploads cannot duplicate entries and manual rows are never
+ * touched. Mirrors the helpers in
  * src/lib/analyzeResumeContract.ts — keep in sync.
  */
 const EXPERIENCE_CATEGORIES: string[] = [
@@ -803,9 +819,9 @@ type CvExperience = {
   startDate: string;
   endDate: string | null;
   isCurrent: boolean;
-  category: string;
-  description: string;
-  location: string;
+  /** Valid app category, or null = omit from the insert so the
+   * table default ('Engineering') applies. Never sent as null. */
+  category: string | null;
 };
 
 const EXPERIENCE_MONTHS: Record<string, number> = {
@@ -816,17 +832,24 @@ const EXPERIENCE_MONTHS: Record<string, number> = {
 };
 
 /**
- * Normalise an AI-provided date to the "YYYY-MM" text format the
- * client writes (resumeParse parseMonthYear). Returns "" when the
- * value cannot be read as a plausible month.
+ * Normalise an AI-provided date to the live text format: "YYYY-MM"
+ * when the month is known, plain "YYYY" when only the year is known
+ * (start_date is NOT NULL text, so a bare year is a usable value).
+ * Returns "" when no plausible year can be read — callers skip
+ * entries whose start date normalises to "".
  */
 function normalizeExperienceDate(raw: unknown): string {
-  if (typeof raw !== "string") return "";
-  const t = raw.trim();
+  const validYear = (year: number) => year >= 1950 && year <= 2100;
   const valid = (year: number, month: number) =>
-    year >= 1950 && year <= 2100 && month >= 1 && month <= 12
+    validYear(year) && month >= 1 && month <= 12
       ? `${year}-${String(month).padStart(2, "0")}`
       : "";
+
+  if (typeof raw === "number" && Number.isInteger(raw)) {
+    return validYear(raw) ? `${raw}` : "";
+  }
+  if (typeof raw !== "string") return "";
+  const t = raw.trim();
 
   const iso = t.match(/^(\d{4})-(\d{1,2})(?:-\d{1,2})?$/);
   if (iso) return valid(Number(iso[1]), Number(iso[2]));
@@ -839,7 +862,7 @@ function normalizeExperienceDate(raw: unknown): string {
     return "";
   }
   const yearOnly = t.match(/^(\d{4})$/);
-  if (yearOnly) return valid(Number(yearOnly[1]), 1);
+  if (yearOnly) return validYear(Number(yearOnly[1])) ? yearOnly[1] : "";
   return "";
 }
 
@@ -853,10 +876,14 @@ function cleanExperienceText(raw: unknown, maxLength: number): string {
 
 /**
  * Clean the AI's experiences array into insertable entries. An entry
- * needs a usable title and start date (start_date is NOT NULL); a
+ * needs a usable title and a start date with a readable year
+ * (start_date is NOT NULL); entries without one are skipped. A
  * missing company falls back to "Unknown employer" like the client
- * parser. Categories are validated against the app's category list,
- * defaulting to "Other". Capped at 12, deduped within the list.
+ * parser. Categories are validated against the app's category list
+ * (src/lib/categories.ts); an unmatched category becomes null, which
+ * the insert builder omits so the table default applies (category
+ * is NOT NULL and must never be sent as null). Capped at 12,
+ * deduped within the list.
  */
 function sanitizeCvExperiences(raw: unknown): CvExperience[] {
   if (!Array.isArray(raw)) return [];
@@ -879,7 +906,7 @@ function sanitizeCvExperiences(raw: unknown): CvExperience[] {
     const categoryRaw = typeof rec.category === "string" ? rec.category.trim() : "";
     const category =
       EXPERIENCE_CATEGORIES.find((c) => c.toLowerCase() === categoryRaw.toLowerCase()) ??
-      "Other";
+      null;
 
     const key = `${title.toLowerCase()}|${company.toLowerCase()}|${startDate}`;
     if (seen.has(key)) continue;
@@ -892,8 +919,6 @@ function sanitizeCvExperiences(raw: unknown): CvExperience[] {
       endDate,
       isCurrent,
       category,
-      description: cleanExperienceText(rec.description, 300),
-      location: cleanExperienceText(rec.location, 80),
     });
     if (out.length >= 12) break;
   }
@@ -911,6 +936,9 @@ function experienceDedupeKey(
   return `${norm(userId)}|${norm(title)}|${norm(company)}|${norm(startDate)}`;
 }
 
+/** Insert row for the verified live `experiences` schema: ONLY
+ * these fields may ever be sent (no description/sort_order/location/
+ * video_url — those columns do not exist or are not ours to set). */
 type ExperienceInsertRow = {
   user_id: string;
   title: string;
@@ -918,23 +946,21 @@ type ExperienceInsertRow = {
   start_date: string;
   end_date: string | null;
   is_current: boolean;
-  category: string;
-  description?: string;
-  location?: string;
-  sort_order: number;
+  /** Present only when the AI category matched the app list;
+   * omitted otherwise so the NOT NULL column default applies. */
+  category?: string;
 };
 
 /**
- * Build `experiences` insert rows, skipping anything whose dedupe key
- * already exists (existing rows or earlier in this batch). Existing
- * rows are never modified or deleted. sort_order continues after the
- * user's current row count.
+ * Build `experiences` insert rows from the verified live columns
+ * only, skipping anything whose dedupe key already exists (existing
+ * rows or earlier in this batch). Existing rows are never modified
+ * or deleted. is_current rows always get end_date null.
  */
 function buildExperienceInsertRows(
   userId: string,
   experiences: CvExperience[],
-  existingKeys: Set<string>,
-  sortBase: number
+  existingKeys: Set<string>
 ): ExperienceInsertRow[] {
   const rows: ExperienceInsertRow[] = [];
   const seen = new Set(existingKeys);
@@ -949,11 +975,8 @@ function buildExperienceInsertRows(
       start_date: exp.startDate,
       end_date: exp.isCurrent ? null : exp.endDate,
       is_current: exp.isCurrent,
-      category: exp.category,
-      sort_order: sortBase + rows.length,
     };
-    if (exp.description) row.description = exp.description;
-    if (exp.location) row.location = exp.location;
+    if (exp.category) row.category = exp.category;
     rows.push(row);
   }
   return rows;
@@ -964,6 +987,9 @@ type ExperiencesSaveOutcome = {
   inserted: number;
   droppedColumns: string[];
   reason: "saved" | "no_new" | "insert_error" | "empty_rows";
+  /** Last PostgREST/client error detail, for logging. */
+  errorCode?: string;
+  errorMessage?: string;
 };
 
 /**
@@ -989,17 +1015,31 @@ async function insertExperiencesWithColumnFallback(
     let error: PostgrestLikeError | null;
     try {
       ({ error } = await runInsert(current.map((r) => ({ ...r }))));
-    } catch {
+    } catch (err) {
       // A thrown client/network error is an insert_error outcome, never
       // an exception escaping into the response path.
-      return { saved: false, inserted: 0, droppedColumns, reason: "insert_error" };
+      return {
+        saved: false,
+        inserted: 0,
+        droppedColumns,
+        reason: "insert_error",
+        errorCode: "thrown",
+        errorMessage: err instanceof Error ? err.message.slice(0, 300) : "unknown",
+      };
     }
     if (!error) {
       return { saved: true, inserted: rows.length, droppedColumns, reason: "saved" };
     }
     const missing = extractMissingColumn(error);
     if (!missing || !(missing in current[0])) {
-      return { saved: false, inserted: 0, droppedColumns, reason: "insert_error" };
+      return {
+        saved: false,
+        inserted: 0,
+        droppedColumns,
+        reason: "insert_error",
+        errorCode: error.code ?? "unknown",
+        errorMessage: error.message?.slice(0, 300),
+      };
     }
     current = current.map((r) => {
       const copy = { ...r };
@@ -1012,6 +1052,77 @@ async function insertExperiencesWithColumnFallback(
 
   return { saved: false, inserted: 0, droppedColumns, reason: "empty_rows" };
 }
+
+/** Shape of the HTTP 200 body returned after a successful AI call. */
+type AnalyzeSuccessBody = {
+  bio: string;
+  /** Where the bio came from. The function only ever produces "ai"
+   * (or "none" when no bio exists); "cv_summary" is set client-side
+   * when the CV-summary fallback is applied. */
+  bioSource: "ai" | "cv_summary" | "none";
+  skills: string[];
+  currentRole: string;
+  experienceLevel: string;
+  profileSaved: boolean;
+  bioProtected: boolean;
+  droppedColumns: string[];
+  experiencesSaved: boolean;
+  experiencesInserted: number;
+};
+
+type PostAiSaveDeps = {
+  saveProfile: () => Promise<{
+    saved: boolean;
+    bioProtected: boolean;
+    droppedColumns: string[];
+  }>;
+  saveExperiences: () => Promise<{ saved: boolean; inserted: number }>;
+  onProfileSaveError?: (err: unknown) => void;
+  onExperiencesSaveError?: (err: unknown) => void;
+};
+
+/**
+ * Structural non-fatal guarantee (Update 10): the HTTP 200 body is
+ * constructed FIRST from the AI result, then the profile and
+ * experiences saves are attempted, each in its own try/catch. Any
+ * save failure — returned error or thrown exception — only flips
+ * its `*Saved` flag; the bio always reaches the client with
+ * status 200. There is no path from here to a 500.
+ */
+async function runPostAiSaves(
+  ai: { bio: string; skills: string[]; currentRole: string; experienceLevel: string },
+  deps: PostAiSaveDeps
+): Promise<{ status: 200; body: AnalyzeSuccessBody }> {
+  const body: AnalyzeSuccessBody = {
+    bio: ai.bio,
+    bioSource: ai.bio.trim() ? "ai" : "none",
+    skills: ai.skills,
+    currentRole: ai.currentRole,
+    experienceLevel: ai.experienceLevel,
+    profileSaved: false,
+    bioProtected: false,
+    droppedColumns: [],
+    experiencesSaved: false,
+    experiencesInserted: 0,
+  };
+  try {
+    const save = await deps.saveProfile();
+    body.profileSaved = save.saved;
+    body.bioProtected = save.bioProtected;
+    body.droppedColumns = save.droppedColumns;
+  } catch (err) {
+    deps.onProfileSaveError?.(err);
+  }
+  try {
+    const experiencesSave = await deps.saveExperiences();
+    body.experiencesSaved = experiencesSave.saved;
+    body.experiencesInserted = experiencesSave.inserted;
+  } catch (err) {
+    deps.onExperiencesSaveError?.(err);
+  }
+  return { status: 200, body };
+}
+
 
 type ExperiencesSaveResult = {
   saved: boolean;
@@ -1051,7 +1162,9 @@ async function saveCvExperiences(
       .select("title, company, start_date")
       .eq("user_id", userId);
     if (selectError) {
-      console.error("[analyze-resume] experiences save lookup failed", {
+      console.error("[analyze-resume] experiences save", {
+        ok: false,
+        stage: "lookup",
         code: selectError.code ?? "unknown",
         message: selectError.message?.slice(0, 300),
       });
@@ -1064,12 +1177,7 @@ async function saveCvExperiences(
         experienceDedupeKey(userId, r.title ?? "", r.company ?? "", r.start_date ?? "")
       )
     );
-    const rows = buildExperienceInsertRows(
-      userId,
-      experiences,
-      existingKeys,
-      existingRows.length
-    );
+    const rows = buildExperienceInsertRows(userId, experiences, existingKeys);
 
     const outcome = await insertExperiencesWithColumnFallback(
       rows,
@@ -1088,13 +1196,24 @@ async function saveCvExperiences(
     );
 
     console.log("[analyze-resume] experiences save", {
+      ok: outcome.saved,
+      stage: "insert",
       saved: outcome.saved,
       inserted: outcome.inserted,
       droppedColumns: outcome.droppedColumns,
       reason: outcome.reason,
+      ...(outcome.saved
+        ? {}
+        : { code: outcome.errorCode ?? "unknown", message: outcome.errorMessage }),
     });
     return outcome;
   } catch (err) {
+    console.error("[analyze-resume] experiences save", {
+      ok: false,
+      stage: "exception",
+      code: "thrown",
+      message: err instanceof Error ? err.message.slice(0, 300) : "unknown",
+    });
     console.error("[analyze-resume] experiences save failed (non-fatal)", {
       error: err instanceof Error ? err.message.slice(0, 300) : "unknown",
     });
@@ -1345,7 +1464,7 @@ Deno.serve(async (req) => {
         if (ctx.feedback) {
           messages.push({
             role: "user",
-            content: `Your previous response could not be used because ${ctx.feedback}. Respond again with ONLY the JSON object: a fresh first-person bio of 2-3 sentences (about 35-80 words) based on the CV facts, in completely new wording that does not copy the CV, plus 6-8 skills, the current_role title (or "" if unclear), the experience_level (or "" if unclear), and the experiences array from the CV work history.`,
+            content: `Your previous response could not be used because ${ctx.feedback}. Respond again with ONLY the JSON object: a fresh first-person bio of 2-3 complete sentences (40-70 words, never more than 100) based on the CV facts, in completely new wording that does not copy the CV, plus 6-8 skills, the current_role title (or "" if unclear), the experience_level (or "" if unclear), and the experiences array from the CV work history.`,
           });
         }
 
@@ -1475,76 +1594,41 @@ Deno.serve(async (req) => {
     );
 
     if (chainResult.ok) {
-      // The AI succeeded: from here on NOTHING may turn this into an
-      // error response. Persist the bio server-side (whitelisted
-      // columns, bio protection honoured, PGRST204-resilient), then
-      // the CV experiences into the real `experiences` table (deduped,
-      // never deleting). Both saves are non-fatal and logged; the AI
-      // result is returned with HTTP 200 whatever their outcome, and
-      // the client persists through its own save path as well. (The
-      // previous deployed code inserted into a non-existent
-      // non-existent experiences table here and returned a bare 500,
-      // losing the bio — see saveCvExperiences.)
+      // The AI succeeded. runPostAiSaves builds the HTTP 200 body
+      // from the AI result FIRST, then attempts the profile save
+      // (whitelisted columns, bio protection, PGRST204-resilient)
+      // and the experiences save (verified live columns only,
+      // deduped, never deleting), each in its own try/catch. Any
+      // save failure only flips its *Saved flag — there is no path
+      // from here to a 500, so a good bio can never be discarded
+      // by an unrelated write again (the v15 failure).
       const aiResult = chainResult.value;
-      let save: BioSaveResult = {
-        saved: false,
-        bioProtected: false,
-        droppedColumns: [],
-        reason: "not_attempted",
-      };
-      let experiencesSave: ExperiencesSaveResult = {
-        saved: false,
-        inserted: 0,
-        droppedColumns: [],
-        reason: "not_attempted",
-      };
-      try {
-        save = await saveGeneratedBio(userClient, identity.userId, aiResult.bio);
-        console.log("[analyze-resume] profile save", {
-          saved: save.saved,
-          bioProtected: save.bioProtected,
-          droppedColumns: save.droppedColumns,
-          reason: save.reason,
-        });
-      } catch (err) {
-        console.error("[analyze-resume] profile save failed (non-fatal)", {
-          error: err instanceof Error ? err.message.slice(0, 300) : "unknown",
-        });
-        save = { ...save, reason: "exception" };
-      }
-      try {
-        experiencesSave = await saveCvExperiences(
-          userClient,
-          identity.userId,
-          aiResult.experiences
-        );
-      } catch (err) {
-        console.error("[analyze-resume] experiences save failed (non-fatal)", {
-          error: err instanceof Error ? err.message.slice(0, 300) : "unknown",
-        });
-        experiencesSave = { ...experiencesSave, reason: "exception" };
-      }
-      // HTTP 200 unconditionally from here: the AI succeeded, so the
-      // bio always reaches the client whatever the saves did. The
-      // experiences save above runs after the profile save in its own
-      // try/catch, so a profile-save failure can never skip it (in
-      // v14 a bare 500 aborted the request before experiences ran).
-      return new Response(
-        JSON.stringify({
-          bio: aiResult.bio,
-          skills: aiResult.skills,
-          currentRole: aiResult.currentRole,
-          experienceLevel: aiResult.experienceLevel,
-          profileSaved: save.saved,
-          bioProtected: save.bioProtected,
-          droppedColumns: save.droppedColumns,
-          experiencesSaved: experiencesSave.saved,
-          experiencesInserted: experiencesSave.inserted,
-        }),
-        {
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        }
-      );
+      const postAi = await runPostAiSaves(aiResult, {
+        saveProfile: async () => {
+          const save = await saveGeneratedBio(userClient, identity.userId, aiResult.bio);
+          console.log("[analyze-resume] profile save", {
+            saved: save.saved,
+            bioProtected: save.bioProtected,
+            droppedColumns: save.droppedColumns,
+            reason: save.reason,
+          });
+          return save;
+        },
+        saveExperiences: () =>
+          saveCvExperiences(userClient, identity.userId, aiResult.experiences),
+        onProfileSaveError: (err) =>
+          console.error("[analyze-resume] profile save failed (non-fatal)", {
+            error: err instanceof Error ? err.message.slice(0, 300) : "unknown",
+          }),
+        onExperiencesSaveError: (err) =>
+          console.error("[analyze-resume] experiences save failed (non-fatal)", {
+            error: err instanceof Error ? err.message.slice(0, 300) : "unknown",
+          }),
+      });
+      return new Response(JSON.stringify(postAi.body), {
+        status: postAi.status,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
     }
 
     console.error("[analyze-resume] all attempts failed", {

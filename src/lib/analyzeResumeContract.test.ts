@@ -11,6 +11,7 @@ import {
   isModelUnavailableError,
   mergeProfileLookupResults,
   normalizeExperienceDate,
+  runPostAiSaves,
   parseResumeStoragePath,
   resolveAnalyzeUserId,
   resolveBioSaveAction,
@@ -482,20 +483,33 @@ describe("Step 1.1 analyze-resume contract", () => {
           end_date: null,
           is_current: true,
           category: "Hospitality",
-          sort_order: 0,
         },
       ],
       async () => {
         throw new Error("fetch failed");
       }
     );
-    expect(outcome).toEqual({ saved: false, inserted: 0, droppedColumns: [], reason: "insert_error" });
+    expect(outcome).toEqual({
+      saved: false,
+      inserted: 0,
+      droppedColumns: [],
+      reason: "insert_error",
+      errorCode: "thrown",
+      errorMessage: "fetch failed",
+    });
   });
 
-  it("protects a hand-edited bio from the server-side save", () => {
-    expect(resolveBioSaveAction({ id: "p1", bio_user_edited: true })).toBe("protected");
-    expect(resolveBioSaveAction({ id: "p1", bio_user_edited: false })).toBe("save");
-    expect(resolveBioSaveAction({ id: "p1", bio_user_edited: null })).toBe("save");
+  it("never overwrites an existing bio on re-upload (Update 10)", () => {
+    // Any present bio — AI-written or hand-edited — is protected.
+    expect(resolveBioSaveAction({ id: "p1", bio: "Existing bio.", bio_user_edited: false })).toBe(
+      "protected"
+    );
+    expect(resolveBioSaveAction({ id: "p1", bio: "My words.", bio_user_edited: true })).toBe(
+      "protected"
+    );
+    expect(resolveBioSaveAction({ id: "p1", bio: "  ", bio_user_edited: false })).toBe("save");
+    expect(resolveBioSaveAction({ id: "p1", bio: "", bio_user_edited: false })).toBe("save");
+    expect(resolveBioSaveAction({ id: "p1", bio: null, bio_user_edited: null })).toBe("save");
     expect(resolveBioSaveAction(null)).toBe("no_profile");
     expect(resolveBioSaveAction({ bio_user_edited: false })).toBe("no_profile");
   });
@@ -524,7 +538,9 @@ describe("Step 1.1 analyze-resume contract", () => {
     expect(normalizeExperienceDate("4/2023")).toBe("2023-04");
     expect(normalizeExperienceDate("April 2023")).toBe("2023-04");
     expect(normalizeExperienceDate("Sep 2021")).toBe("2021-09");
-    expect(normalizeExperienceDate("2023")).toBe("2023-01");
+    expect(normalizeExperienceDate("2023")).toBe("2023");
+    expect(normalizeExperienceDate(2023)).toBe("2023");
+    expect(normalizeExperienceDate("1800")).toBe("");
     expect(normalizeExperienceDate("2023-13")).toBe("");
     expect(normalizeExperienceDate("present")).toBe("");
     expect(normalizeExperienceDate(null)).toBe("");
@@ -562,14 +578,13 @@ describe("Step 1.1 analyze-resume contract", () => {
       endDate: null,
       isCurrent: true,
       category: "Hospitality",
-      description: "Serve guests and prepare coffee drinks.",
-      location: "Amsterdam",
     });
     expect(cleaned[1].company).toBe("Unknown employer");
     expect(cleaned[1].isCurrent).toBe(true);
     expect(cleaned[1].endDate).toBeNull();
-    expect(cleaned[1].category).toBe("Other");
-    expect(cleaned[1].description).toBe("");
+    // Unmatched category -> null, so the insert omits it and the
+    // NOT NULL column default applies (never sent as null).
+    expect(cleaned[1].category).toBeNull();
     expect(sanitizeCvExperiences(undefined)).toEqual([]);
     expect(sanitizeCvExperiences("nope")).toEqual([]);
   });
@@ -589,34 +604,30 @@ describe("Step 1.1 analyze-resume contract", () => {
           endDate: null,
           isCurrent: true,
           category: "Hospitality",
-          description: "Duplicate of an existing row.",
-          location: "Amsterdam",
         },
         {
           title: "Waiter",
           company: "Bistro Nine",
-          startDate: "2020-06",
+          startDate: "2020",
           endDate: "2023-03",
           isCurrent: false,
-          category: "Hospitality",
-          description: "",
-          location: "",
+          category: null,
         },
       ],
-      existing,
-      3
+      existing
     );
     expect(rows).toHaveLength(1);
+    // Verified live columns ONLY: no description/sort_order/location,
+    // and category omitted (not null) so the table default applies.
     expect(rows[0]).toEqual({
       user_id: "user-1",
       title: "Waiter",
       company: "Bistro Nine",
-      start_date: "2020-06",
+      start_date: "2020",
       end_date: "2023-03",
       is_current: false,
-      category: "Hospitality",
-      sort_order: 3,
     });
+    expect(rows[0]).not.toHaveProperty("category");
   });
 
   it("drops a missing experiences column (PGRST204) and retries the insert", async () => {
@@ -631,8 +642,6 @@ describe("Step 1.1 analyze-resume contract", () => {
           end_date: null,
           is_current: true,
           category: "Hospitality",
-          description: "Serve guests.",
-          sort_order: 0,
         },
       ],
       async (batch) => {
@@ -642,7 +651,7 @@ describe("Step 1.1 analyze-resume contract", () => {
             error: {
               code: "PGRST204",
               message:
-                "Could not find the 'description' column of 'experiences' in the schema cache",
+                "Could not find the 'category' column of 'experiences' in the schema cache",
             },
           };
         }
@@ -652,11 +661,11 @@ describe("Step 1.1 analyze-resume contract", () => {
     expect(outcome).toEqual({
       saved: true,
       inserted: 1,
-      droppedColumns: ["description"],
+      droppedColumns: ["category"],
       reason: "saved",
     });
     expect(batches).toHaveLength(2);
-    expect(batches[1][0]).not.toHaveProperty("description");
+    expect(batches[1][0]).not.toHaveProperty("category");
     expect(batches[1][0].title).toBe("Barista");
   });
 
@@ -672,7 +681,6 @@ describe("Step 1.1 analyze-resume contract", () => {
           end_date: null,
           is_current: true,
           category: "Hospitality",
-          sort_order: 0,
         },
       ],
       async () => {
@@ -686,9 +694,104 @@ describe("Step 1.1 analyze-resume contract", () => {
       inserted: 0,
       droppedColumns: [],
       reason: "insert_error",
+      errorCode: "42501",
+      errorMessage: "permission denied",
     });
 
     const none = await insertExperiencesWithColumnFallback([], async () => ({ error: null }));
     expect(none).toEqual({ saved: true, inserted: 0, droppedColumns: [], reason: "no_new" });
+  });
+
+  it("runPostAiSaves returns HTTP 200 with the bio when the experiences insert hits PGRST204 then succeeds", async () => {
+    const rows = buildExperienceInsertRows(
+      "user-1",
+      [
+        {
+          title: "Barista",
+          company: "Cafe Central",
+          startDate: "2023-04",
+          endDate: null,
+          isCurrent: true,
+          category: "Hospitality",
+        },
+      ],
+      new Set()
+    );
+    let calls = 0;
+    const result = await runPostAiSaves(
+      {
+        bio: "I am a barista with three years of cafe experience in Amsterdam.",
+        skills: ["Customer Service"],
+        currentRole: "Barista",
+        experienceLevel: "Mid level",
+      },
+      {
+        saveProfile: async () => ({ saved: true, bioProtected: false, droppedColumns: [] }),
+        saveExperiences: async () => {
+          const outcome = await insertExperiencesWithColumnFallback(rows, async () => {
+            calls++;
+            if (calls === 1) {
+              return {
+                error: {
+                  code: "PGRST204",
+                  message:
+                    "Could not find the 'category' column of 'experiences' in the schema cache",
+                },
+              };
+            }
+            return { error: null };
+          });
+          return { saved: outcome.saved, inserted: outcome.inserted };
+        },
+      }
+    );
+    expect(result.status).toBe(200);
+    expect(result.body.bio).toContain("barista");
+    expect(result.body.bioSource).toBe("ai");
+    expect(result.body.experiencesSaved).toBe(true);
+    expect(result.body.experiencesInserted).toBe(1);
+  });
+
+  it("runPostAiSaves returns HTTP 200 with the bio when the experiences insert throws", async () => {
+    const result = await runPostAiSaves(
+      {
+        bio: "I am a barista with three years of cafe experience in Amsterdam.",
+        skills: ["Customer Service"],
+        currentRole: "Barista",
+        experienceLevel: "Mid level",
+      },
+      {
+        saveProfile: async () => ({ saved: true, bioProtected: false, droppedColumns: [] }),
+        saveExperiences: async () => {
+          throw new Error("fetch failed");
+        },
+      }
+    );
+    expect(result.status).toBe(200);
+    expect(result.body.bio).toContain("barista");
+    expect(result.body.experiencesSaved).toBe(false);
+    expect(result.body.experiencesInserted).toBe(0);
+    expect(result.body.profileSaved).toBe(true);
+  });
+
+  it("runPostAiSaves returns HTTP 200 with the bio when the profile save throws", async () => {
+    const result = await runPostAiSaves(
+      {
+        bio: "I am a barista with three years of cafe experience in Amsterdam.",
+        skills: [],
+        currentRole: "",
+        experienceLevel: "",
+      },
+      {
+        saveProfile: async () => {
+          throw new Error("db down");
+        },
+        saveExperiences: async () => ({ saved: true, inserted: 2 }),
+      }
+    );
+    expect(result.status).toBe(200);
+    expect(result.body.bio).toContain("barista");
+    expect(result.body.profileSaved).toBe(false);
+    expect(result.body.experiencesSaved).toBe(true);
   });
 });

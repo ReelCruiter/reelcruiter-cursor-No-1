@@ -20,6 +20,9 @@ export interface UploadResumeOutcome {
   filled: ApplyResumeResult;
   phoneBlurred: boolean;
   error?: string;
+  /** True when an existing CV was replaced file-only (Update 10):
+   * no analysis ran and no profile details changed. */
+  replacedOnly?: boolean;
 }
 
 export async function uploadResumeFile(
@@ -41,9 +44,11 @@ export async function uploadResumeFile(
     ? toast.loading(hidePhone ? "Reading your CV and blurring phone number…" : "Reading your CV…")
     : undefined;
 
-  try {
-    const filled = await applyResumeFromFile(file);
+  const hadBioBefore = Boolean(useProfileStore.getState().profile.bio.trim());
+  const { isCvReupload } = await import("@/lib/applyResumeToProfile");
+  const reupload = isCvReupload(useProfileStore.getState().profile.resumeUrl);
 
+  const processFile = async (): Promise<{ uploadFile: File; phoneBlurred: boolean }> => {
     let uploadFile = file;
     let phoneBlurred = false;
     if (hidePhone) {
@@ -63,6 +68,33 @@ export async function uploadResumeFile(
         }
       }
     }
+    return { uploadFile, phoneBlurred };
+  };
+
+  try {
+    // Update 10 (Muhammad's decision): re-uploading a CV only
+    // replaces the file. No AI analysis, no bio/skills/experiences
+    // changes, no dialog — profile details stay exactly as they are.
+    if (reupload) {
+      const { uploadFile, phoneBlurred } = await processFile();
+      const url = await fileToDataUrl(uploadFile);
+      updateProfile({ resumeUrl: url, resumeName: uploadFile.name });
+      const save = await saveProfileToDb();
+      if (save.error) {
+        await useProfileStore.getState().loadProfileFromDb();
+        if (showToasts && toastId) toast.error(save.error, { id: toastId });
+        return { filled: emptyResult, phoneBlurred, error: save.error, replacedOnly: true };
+      }
+      if (showToasts && toastId) {
+        toast.success(phoneBlurred ? "CV replaced (phone blurred)." : "CV replaced.", {
+          id: toastId,
+        });
+      }
+      return { filled: emptyResult, phoneBlurred, replacedOnly: true };
+    }
+
+    const filled = await applyResumeFromFile(file);
+    const { uploadFile, phoneBlurred } = await processFile();
 
     const url = await fileToDataUrl(uploadFile);
     updateProfile({ resumeUrl: url, resumeName: uploadFile.name });
@@ -93,7 +125,7 @@ export async function uploadResumeFile(
     if (filled.needsStoredCvAnalysis) {
       const { analyzeStoredResumeWithAi } = await import("@/lib/resumeAnalyze");
       const { resumePathFromUrl } = await import("@/lib/analyzeResumeContract");
-      const { buildProfilePatchFromResume, bioReviewSuggestion } = await import(
+      const { buildProfilePatchFromResume } = await import(
         "@/lib/applyResumeToProfile"
       );
       const storedPath = resumePathFromUrl(
@@ -102,18 +134,13 @@ export async function uploadResumeFile(
       const ai = await analyzeStoredResumeWithAi(storedPath);
       filled.aiSource = ai.source;
       filled.aiError = ai.errorCode;
+      filled.bioSource = ai.bioSource;
 
       const emptyParsed = { skills: [], experiences: [] };
       const { profile } = useProfileStore.getState();
       const patch = buildProfilePatchFromResume(profile, emptyParsed, {
         aiBio: ai.bio || undefined,
-        replaceBioOnUpload: Boolean(ai.bio?.trim()),
       });
-      const suggestion = bioReviewSuggestion(profile, emptyParsed, ai.bio || undefined);
-      if (suggestion) {
-        filled.bioNeedsReview = true;
-        filled.suggestedBio = suggestion;
-      }
       if (ai.skills.length > 0) {
         patch.skills = ai.skills.map((name) => ({
           id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -121,7 +148,10 @@ export async function uploadResumeFile(
         }));
         filled.skills = patch.skills.length;
       }
-      if (patch.bio) filled.bio = true;
+      if (patch.bio) {
+        filled.bio = true;
+        filled.bioSource = ai.source === "ai" ? "ai" : "cv_summary";
+      }
       if (Object.keys(patch).length > 0) {
         useProfileStore.getState().updateProfile(patch);
         const secondSave = await useProfileStore.getState().saveProfileToDb();
@@ -131,14 +161,8 @@ export async function uploadResumeFile(
       }
     }
 
-    // Step 1.1: a hand-edited About was kept; ask Accept / Edit / Discard.
-    if (filled.bioNeedsReview && filled.suggestedBio) {
-      useProfileStore.getState().setPendingBioReview({ suggestedBio: filled.suggestedBio });
-    }
-
     if (showToasts && toastId) {
-      const { resumeAiErrorMessage } = await import("@/lib/resumeAnalyze");
-      const aiWarning = resumeAiErrorMessage(filled.aiError, filled.bio);
+      const { resumeBioMessage } = await import("@/lib/resumeAnalyze");
 
       const parts: string[] = [];
       if (filled.bio) parts.push("About");
@@ -149,29 +173,32 @@ export async function uploadResumeFile(
       if (filled.location) parts.push("location");
       if (phoneBlurred) parts.push("phone blurred");
 
-      if (filled.bioNeedsReview) {
-        toast.info(
-          parts.length
-            ? `CV saved (${parts.join(", ")}). Your About was kept — review the new suggestion.`
-            : "Your About was kept — review the new suggestion from your CV.",
-          { id: toastId, duration: 10000 }
-        );
-      } else if (aiWarning) {
-        toast.warning(
-          parts.length
-            ? `CV saved (${parts.join(", ")}). ${aiWarning}`
-            : aiWarning,
-          { id: toastId, duration: 10000 }
-        );
-      } else {
-        toast.success(
-          parts.length
-            ? `Profile updated from your CV (${parts.join(", ")})`
-            : hidePhone
+      {
+        // Update 10: a filled bio is a success, never an
+        // "unavailable" error. resumeBioMessage picks the honest
+        // wording from bioSource; error tone is kept only for real
+        // failures (auth / missing CV).
+        const bioSource =
+          filled.bioSource ??
+          (filled.bio ? (filled.aiSource === "ai" ? "ai" : "cv_summary") : "none");
+        const outcome = resumeBioMessage({
+          bioSource,
+          bioFilled: filled.bio,
+          hadBioBefore,
+          errorCode: filled.aiError,
+          parts,
+        });
+        const message =
+          !filled.bio && !hadBioBefore && !filled.aiError && parts.length === 0
+            ? hidePhone
               ? "Resume uploaded (no phone number detected to blur)"
-              : "Resume uploaded to your profile",
-          { id: toastId }
-        );
+              : outcome.message
+            : outcome.message;
+        if (outcome.tone === "warning") {
+          toast.warning(message, { id: toastId, duration: 10000 });
+        } else {
+          toast.success(message, { id: toastId });
+        }
       }
     }
 

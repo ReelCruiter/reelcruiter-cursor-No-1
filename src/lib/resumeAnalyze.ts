@@ -51,10 +51,15 @@ export function mapServerErrorCode(
   }
 }
 
+export type BioSource = "ai" | "cv_summary" | "none";
+
 export interface ResumeAiProfile {
   bio: string;
   skills: string[];
   source: "ai" | "fallback";
+  /** Where the bio came from (Update 10). "cv_summary" is decided by
+   * the caller when the CV-summary fallback is actually applied. */
+  bioSource: BioSource;
   errorCode?: ResumeAiErrorCode;
 }
 
@@ -89,7 +94,7 @@ function classifyAiError(message: string): ResumeAiErrorCode {
 }
 
 type InvokeOutcome =
-  | { ok: true; bio: string; skills: string[] }
+  | { ok: true; bio: string; skills: string[]; bioSource: BioSource }
   | { ok: false; errorCode: ResumeAiErrorCode };
 
 const RETRYABLE: ReadonlySet<ResumeAiErrorCode> = new Set([
@@ -173,6 +178,7 @@ async function invokeAnalyzeResume(
 
     const payload = data as {
       bio?: string;
+      bioSource?: unknown;
       skills?: unknown;
       error?: string;
       code?: string;
@@ -194,7 +200,16 @@ async function invokeAnalyzeResume(
     const bio = typeof payload.bio === "string" ? payload.bio.trim().replace(/\s+/g, " ") : "";
     if (!isAcceptableAiBio(bio, cvText)) return { ok: false, errorCode: "rejected" };
 
-    return { ok: true, bio: bio.slice(0, 1200), skills: normalizeAiSkills(payload.skills, cvText) };
+    const bioSource: BioSource =
+      payload.bioSource === "ai" || payload.bioSource === "cv_summary"
+        ? payload.bioSource
+        : "ai";
+    return {
+      ok: true,
+      bio: bio.slice(0, 1200),
+      skills: normalizeAiSkills(payload.skills, cvText),
+      bioSource,
+    };
   } catch (err) {
     console.warn("[analyze-resume] network failure", err);
     return { ok: false, errorCode: "network" };
@@ -220,6 +235,7 @@ export async function analyzeResumeWithAi(
       bio: "",
       skills,
       source: "fallback",
+      bioSource: "none",
       errorCode,
     };
   };
@@ -243,7 +259,7 @@ export async function analyzeResumeWithAi(
     skills = sanitizeProfileSkills([...skills, ...inferred], 8, cvText);
   }
 
-  return { bio: outcome.bio, skills, source: "ai" };
+  return { bio: outcome.bio, skills, source: "ai", bioSource: outcome.bioSource };
 }
 
 /**
@@ -259,32 +275,63 @@ export async function analyzeStoredResumeWithAi(
   return analyzeResumeWithAi("", { skills: [], experiences: [] }, { resumePath });
 }
 
-export function resumeAiErrorMessage(
-  code?: ResumeAiErrorCode,
-  bioFilled = true
-): string | null {
-  if (!code) return null;
+/**
+ * Update 10 (Muhammad): describe the CV-upload bio outcome honestly,
+ * without error framing when a bio WAS filled in. A filled bio —
+ * AI-written or the CV-summary fallback — is a success, not an
+ * "unavailable" error. Error language is reserved for actual
+ * failures (auth, missing CV). Returns the full toast text.
+ */
+export function resumeBioMessage(args: {
+  bioSource: BioSource;
+  bioFilled: boolean;
+  hadBioBefore?: boolean;
+  errorCode?: ResumeAiErrorCode;
+  parts: string[];
+}): { tone: "success" | "warning"; message: string } {
+  const { bioFilled, hadBioBefore, errorCode, parts } = args;
+  const bioSource: BioSource =
+    bioFilled && args.bioSource === "none" ? "cv_summary" : args.bioSource;
+  const saved = parts.length ? `CV saved (${parts.join(", ")}). ` : "CV saved. ";
 
-  // bioFilled here means the summary written in the user's own CV was used
-  // as a last resort after the AI failed.
-  if (bioFilled) {
-    return "AI summary was unavailable. We used the summary from your CV — tap Edit Profile to make it your own.";
+  if (bioFilled && bioSource === "ai") {
+    return {
+      tone: "success",
+      message: `${saved}We wrote your About from your CV — tap Edit Profile to make it your own.`,
+    };
+  }
+  if (bioFilled && bioSource === "cv_summary") {
+    return {
+      tone: "success",
+      message: `${saved}We used your CV summary for your About — tap Edit Profile to make it your own.`,
+    };
   }
 
-  switch (code) {
-    case "auth":
-      return "Please sign in again to use the AI summary. You can write your About in Edit Profile.";
-    case "no_cv":
-      return "We could not find your saved CV. Upload your CV again, or write your About in Edit Profile.";
-    case "unconfigured":
-      return "AI is not configured. You can write your About in Edit Profile.";
-    case "quota":
-    case "rejected":
-    case "network":
-    case "provider":
-    case "unknown":
-      return "The AI summary was unavailable. You can write your About in Edit Profile.";
-    default:
-      return null;
+  // No bio was produced. Auth / missing-CV are real failures and
+  // keep their specific guidance; everything else is a neutral
+  // pointer to Edit Profile, not an error.
+  if (errorCode === "auth") {
+    return {
+      tone: "warning",
+      message: `${saved}Please sign in again to use the AI summary. Add your About in Edit Profile.`,
+    };
   }
+  if (errorCode === "no_cv") {
+    return {
+      tone: "warning",
+      message: `${saved}We could not find your saved CV. Upload your CV again, or add your About in Edit Profile.`,
+    };
+  }
+  if (hadBioBefore) {
+    // Re-upload with an existing About: it is kept untouched
+    // (Muhammad's decision) — say so plainly.
+    return {
+      tone: "success",
+      message: `${saved}Your About was kept.`,
+    };
+  }
+  return {
+    tone: "success",
+    message: `${saved}Add your About in Edit Profile.`,
+  };
 }

@@ -65,7 +65,10 @@ export function isAcceptableAiBio(bio: string, cvText = ""): boolean {
   if (trimmed.length < 60 || trimmed.length > 900) return false;
 
   const words = trimmed.split(/\s+/).filter(Boolean);
-  if (words.length < 20 || words.length > 130) return false;
+  // The About field holds at most 100 words (Update 10): the AI bio
+  // targets 40-70 words and must end with a complete sentence.
+  if (words.length < 20 || words.length > 100) return false;
+  if (!/[.!?]["')\]]*$/.test(trimmed)) return false;
 
   if (cvText && bioLooksCopiedFromCv(trimmed, cvText)) return false;
 

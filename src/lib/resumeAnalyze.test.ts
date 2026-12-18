@@ -21,7 +21,7 @@ import {
   repairFragmentedLine,
 } from "@/lib/resumeParse";
 import { inferSkillsFromResume } from "@/lib/resumeSkillInference";
-import { buildProfilePatchFromResume, shouldApplyAiBio } from "@/lib/applyResumeToProfile";
+import { buildProfilePatchFromResume } from "@/lib/applyResumeToProfile";
 import type { ProfileData } from "@/lib/profileStore";
 
 const baseProfile = (): ProfileData => ({
@@ -118,12 +118,15 @@ describe("buildProfilePatchFromResume AI bio", () => {
     expect(patch.bio).toContain("I'm an experienced");
   });
 
-  it("replaces garbled existing bio", () => {
+  it("replaces a garbled existing bio on first upload", () => {
     const profile = {
       ...baseProfile(),
       bio: "M d M o n i r monirrazib13430@gmail.com WORK HISTORY SKILLS",
     };
-    expect(shouldApplyAiBio(profile.bio, "I'm a polished professional with hands-on experience.")).toBe(true);
+    const patch = buildProfilePatchFromResume(profile, { skills: [], experiences: [] }, {
+      aiBio: "I'm a polished professional with hands-on experience.",
+    });
+    expect(patch.bio).toBe("I'm a polished professional with hands-on experience.");
   });
 });
 
@@ -139,7 +142,7 @@ vi.mock("@/lib/profileStore", () => ({
 }));
 
 import {
-  resumeAiErrorMessage,
+  resumeBioMessage,
   analyzeResumeWithAi,
   analyzeStoredResumeWithAi,
   mapServerErrorCode,
@@ -231,7 +234,7 @@ describe("Step 1.1 reliable AI bio generation", () => {
   it("edge-function prompt forbids copying the CV summary wording", () => {
     const fn = readFileSync("supabase/functions/analyze-resume/index.ts", "utf8");
     expect(fn).toContain("do NOT copy or closely rephrase its wording");
-    expect(fn).toContain("2–3 sentences");
+    expect(fn).toContain("2–3 complete sentences");
     expect(fn).toContain("Never invent facts");
   });
 
@@ -323,9 +326,19 @@ describe("Step 1.1 reliable AI bio generation", () => {
 
     expect(result.source).toBe("fallback");
     expect(result.errorCode).toBe("provider");
-    expect(resumeAiErrorMessage(result.errorCode, false)).toBe(
-      "The AI summary was unavailable. You can write your About in Edit Profile."
-    );
+    expect(result.bioSource).toBe("none");
+    // No bio produced: neutral guidance, no error framing.
+    expect(
+      resumeBioMessage({
+        bioSource: result.bioSource,
+        bioFilled: false,
+        errorCode: result.errorCode,
+        parts: ["8 skills"],
+      })
+    ).toEqual({
+      tone: "success",
+      message: "CV saved (8 skills). Add your About in Edit Profile.",
+    });
   });
 
   it("edge function logs provider failures and falls back to a known-good model", () => {
@@ -445,7 +458,7 @@ describe("Step 1.1 reliable AI bio generation", () => {
     // current_role is only returned to the client.
     expect(fn).toContain('PROFILE_AI_UPDATE_COLUMNS = ["bio"]');
     expect(fn).toContain("buildProfileUpdatePayload({ bio })");
-    expect(fn).toContain("currentRole: aiResult.currentRole");
+    expect(fn).toContain("currentRole: ai.currentRole");
     expect(fn).not.toMatch(/\.update\(\{[^}]*current_role/);
     expect(fn).not.toMatch(/current_role:\s*chainResult/);
     // A missing column (PGRST204) drops that column and retries, and a
@@ -457,7 +470,7 @@ describe("Step 1.1 reliable AI bio generation", () => {
     expect(fn).not.toContain("Could not save profile");
     // Bio protection applies on the save path: a hand-edited bio is
     // returned for client review instead of being overwritten.
-    expect(fn).toContain('select("id, bio_user_edited")');
+    expect(fn).toContain('select("id, bio, bio_user_edited")');
     expect(fn).toContain("resolveBioSaveAction(profile)");
     expect(fn).toContain("bioProtected: save.bioProtected");
   });
@@ -467,7 +480,7 @@ describe("Step 1.1 reliable AI bio generation", () => {
     // experience_level is sanitised and returned to the client only;
     // profiles has no such column (live schema verified 2026-12-18).
     expect(fn).toContain("sanitizeExperienceLevel(parsed.experience_level)");
-    expect(fn).toContain("experienceLevel: aiResult.experienceLevel");
+    expect(fn).toContain("experienceLevel: ai.experienceLevel");
     expect(fn).not.toMatch(/\.update\(\{[^}]*experience_level/);
     expect(fn).not.toMatch(/experience_level:\s*aiResult/);
     expect(fn).not.toMatch(/\.upsert\(/);
@@ -479,9 +492,9 @@ describe("Step 1.1 reliable AI bio generation", () => {
     // non-fatal (profile first, then experiences in its own try/catch)
     // and the response is HTTP 200 with the full result payload. No
     // raw save error may be returned as a 500.
-    expect(fn).toContain("profileSaved: save.saved");
-    expect(fn).toContain("experiencesSaved: experiencesSave.saved");
-    expect(fn).toContain("experiencesInserted: experiencesSave.inserted");
+    expect(fn).toContain("body.profileSaved = save.saved");
+    expect(fn).toContain("body.experiencesSaved = experiencesSave.saved");
+    expect(fn).toContain("body.experiencesInserted = experiencesSave.inserted");
     expect(fn).not.toContain("Could not save profile");
     // Scope to the success block only (the outer catch's 500 is for
     // pre-AI failures and must stay unreachable after AI success).
@@ -491,9 +504,19 @@ describe("Step 1.1 reliable AI bio generation", () => {
     );
     expect(okBlock).not.toContain("status: 500");
     expect(okBlock).not.toContain("status: 502");
-    expect(okBlock.indexOf("await saveGeneratedBio")).toBeLessThan(
-      okBlock.indexOf("await saveCvExperiences")
+    // Update 10: the 200 body is built first by runPostAiSaves, then
+    // saves are attempted — structurally no 500 after AI success.
+    expect(okBlock).toContain("runPostAiSaves(aiResult");
+    expect(okBlock).toContain("saveGeneratedBio(userClient, identity.userId, aiResult.bio)");
+    expect(okBlock).toContain("saveCvExperiences(userClient, identity.userId, aiResult.experiences)");
+    expect(okBlock.indexOf("saveGeneratedBio")).toBeLessThan(
+      okBlock.indexOf("saveCvExperiences")
     );
+    expect(fn).toContain("bioSource");
+    // Bio length contract: 40-70 words, hard cap 100, complete sentences.
+    expect(fn).toContain("40–70 words and never more than 100 words");
+    expect(fn).toContain("words.length > 100");
+    expect(fn).not.toContain("words.length > 130");
     // The fallback converts thrown client errors instead of letting
     // them escape as a bare 500.
     expect(fn).toContain('reason: "update_error"');
@@ -515,62 +538,124 @@ describe("Step 1.1 reliable AI bio generation", () => {
     expect(fn).toContain('select("title, company, start_date")');
     expect(fn).toContain("experienceDedupeKey(");
     expect(fn).not.toMatch(/from\("experiences"\)\s*\.delete/);
-    // Schema drift (missing description/location/sort_order) drops
-    // the column and retries instead of failing the whole save.
+    // Verified live schema only (Update 10): the payload must never
+    // carry description/sort_order/location — those columns do not
+    // exist. The PGRST204 drop-and-retry stays as belt-and-braces.
+    expect(fn).not.toContain("sort_order:");
+    expect(fn).not.toContain("row.description");
+    expect(fn).not.toContain("row.location");
+    expect(fn).toContain("category?: string");
     expect(fn).toContain("insertExperiencesWithColumnFallback");
     expect(fn).toContain("experiences save dropped missing column");
     // The experiences save can never lose the bio: failures are logged
     // and the AI result still returns HTTP 200 with experiencesSaved.
     expect(fn).toContain("experiences save failed (non-fatal)");
-    expect(fn).toContain("experiencesSaved: experiencesSave.saved");
-    expect(fn).toContain("experiencesInserted: experiencesSave.inserted");
+    expect(fn).toContain("body.experiencesSaved = experiencesSave.saved");
+    expect(fn).toContain("body.experiencesInserted = experiencesSave.inserted");
     // No silent bare 500s: the outer catch logs its cause.
     expect(fn).toContain("unexpected error");
   });
 });
 
-describe("Step 1.1 AI failure messaging", () => {
-  it("never claims a template About was written when the bio was not filled", () => {
-    for (const code of ["quota", "unconfigured", "rejected", "network", "unknown"] as const) {
-      const msg = resumeAiErrorMessage(code, false);
-      expect(msg).toBeTruthy();
-      expect(msg).not.toContain("We wrote");
-      expect(msg).toMatch(/About|summary/);
+describe("Update 10 honest bio messaging", () => {
+  it("AI bio filled is a success, never an unavailable error", () => {
+    expect(
+      resumeBioMessage({ bioSource: "ai", bioFilled: true, parts: ["About", "8 skills"] })
+    ).toEqual({
+      tone: "success",
+      message:
+        "CV saved (About, 8 skills). We wrote your About from your CV — tap Edit Profile to make it your own.",
+    });
+  });
+
+  it("CV-summary fallback filled is neutral, not an error", () => {
+    const out = resumeBioMessage({
+      bioSource: "cv_summary",
+      bioFilled: true,
+      errorCode: "provider",
+      parts: ["About", "8 skills"],
+    });
+    expect(out).toEqual({
+      tone: "success",
+      message:
+        "CV saved (About, 8 skills). We used your CV summary for your About — tap Edit Profile to make it your own.",
+    });
+    expect(out.message).not.toMatch(/unavailable/i);
+  });
+
+  it("no bio produced points to Edit Profile without error framing", () => {
+    for (const code of ["quota", "unconfigured", "rejected", "network", "provider", "unknown"] as const) {
+      const out = resumeBioMessage({
+        bioSource: "none",
+        bioFilled: false,
+        errorCode: code,
+        parts: ["8 skills"],
+      });
+      expect(out).toEqual({
+        tone: "success",
+        message: "CV saved (8 skills). Add your About in Edit Profile.",
+      });
     }
   });
 
-  it("says the CV's own summary was used when the bio was filled from the CV", () => {
-    expect(resumeAiErrorMessage("quota", true)).toContain("summary from your CV");
+  it("re-upload with an existing About says it was kept", () => {
+    expect(
+      resumeBioMessage({
+        bioSource: "none",
+        bioFilled: false,
+        hadBioBefore: true,
+        parts: ["8 skills"],
+      })
+    ).toEqual({
+      tone: "success",
+      message: "CV saved (8 skills). Your About was kept.",
+    });
   });
 
-  it("uses upload-time guidance with no regenerate entry point in UI or messages", () => {
-    const codes = [
-      "quota",
-      "unconfigured",
-      "rejected",
-      "network",
-      "auth",
-      "provider",
-      "no_cv",
-      "unknown",
-    ] as const;
+  it("auth and missing-CV keep specific warning guidance", () => {
+    expect(
+      resumeBioMessage({ bioSource: "none", bioFilled: false, errorCode: "auth", parts: ["8 skills"] })
+    ).toEqual({
+      tone: "warning",
+      message:
+        "CV saved (8 skills). Please sign in again to use the AI summary. Add your About in Edit Profile.",
+    });
+    expect(
+      resumeBioMessage({ bioSource: "none", bioFilled: false, errorCode: "no_cv", parts: ["8 skills"] })
+        .tone
+    ).toBe("warning");
+  });
 
-    for (const code of codes) {
-      expect(resumeAiErrorMessage(code, true)).toBe(
-        "AI summary was unavailable. We used the summary from your CV — tap Edit Profile to make it your own."
-      );
-      expect(resumeAiErrorMessage(code, false)).not.toMatch(/regenerate/i);
-    }
-    expect(resumeAiErrorMessage("provider", false)).toBe(
-      "The AI summary was unavailable. You can write your About in Edit Profile."
-    );
+  it("re-upload replaces only the CV file and never analyses (Update 10)", () => {
+    const src = readFileSync("src/lib/uploadResumeFile.ts", "utf8");
+    // The re-upload branch is decided from the stored resume_url and
+    // returns before applyResumeFromFile (which runs the AI analysis).
+    expect(src).toContain("isCvReupload(useProfileStore.getState().profile.resumeUrl)");
+    const branchAt = src.indexOf("if (reupload)");
+    const analyzeAt = src.indexOf("await applyResumeFromFile(file)");
+    expect(branchAt).toBeGreaterThan(-1);
+    expect(analyzeAt).toBeGreaterThan(branchAt);
+    const branch = src.slice(branchAt, analyzeAt);
+    expect(branch).toContain("CV replaced.");
+    expect(branch).toContain("replacedOnly: true");
+    expect(branch).not.toContain("applyResumeFromFile");
+    expect(branch).not.toContain("analyzeResumeWithAi");
+    expect(branch).not.toContain("analyzeStoredResumeWithAi");
+    expect(branch).not.toContain("buildProfilePatchFromResume");
+    // First upload still runs the full flow after the branch.
+    expect(src).toContain("await applyResumeFromFile(file)");
+  });
 
+  it("no regenerate entry point remains in UI or messages", () => {
     const uiSources = [
       readFileSync("src/pages/Onboarding.tsx", "utf8"),
       readFileSync("src/components/EditProfileSheet.tsx", "utf8"),
       readFileSync("src/lib/resumeAnalyze.ts", "utf8"),
+      readFileSync("src/lib/uploadResumeFile.ts", "utf8"),
     ].join("\n");
     expect(uiSources).not.toMatch(/Regenerate with AI|regenerateBioWithAi|onRegenerateBio/);
     expect(uiSources).not.toContain("@/lib/regenerateBio");
+    expect(uiSources).not.toContain("BioReviewDialog");
+    expect(uiSources).not.toContain("resumeAiErrorMessage");
   });
 });
