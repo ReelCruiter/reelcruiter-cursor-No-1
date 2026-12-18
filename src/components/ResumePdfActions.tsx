@@ -8,7 +8,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import ResumePdfViewer from "@/components/ResumePdfViewer";
-import { downloadResumePdf, fetchResumePdfBytes } from "@/lib/resumePreview";
+import { downloadResumePdf } from "@/lib/resumePreview";
 import { usePreviewViewportLock } from "@/lib/usePreviewViewportLock";
 import { toast } from "sonner";
 
@@ -43,12 +43,9 @@ const ResumePdfActions = ({
       }
       await downloadResumePdf(url, fileName);
     } catch {
-      try {
-        await fetchResumePdfBytes(url);
-        window.open(url, "_blank", "noopener,noreferrer");
-      } catch {
-        toast.error("Could not download this CV right now.");
-      }
+      // Step 1.2: no fallback to opening the stored URL directly — CVs are
+      // served only via short-lived signed URLs after the access check.
+      toast.error("Could not download this CV right now.");
     }
   };
 

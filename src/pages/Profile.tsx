@@ -289,7 +289,7 @@ const Profile = () => {
                 {PROFILE_INTRO_VIDEO_GUIDANCE.description}
               </p>
               {profile.introVideoUrl ? (
-                <video src={profile.introVideoUrl} controls className="w-full rounded-xl aspect-video bg-black" />
+                <SecureVideo src={profile.introVideoUrl} streamDirectly controls className="w-full rounded-xl aspect-video bg-black" />
               ) : (
                 <>
                   <button

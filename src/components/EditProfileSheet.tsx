@@ -25,6 +25,7 @@ import { toast } from "sonner";
 import { useUserMode } from "@/lib/userMode";
 import { Building2 } from "lucide-react";
 import VideoRecorderDialog from "@/components/VideoRecorderDialog";
+import SecureVideo from "@/components/SecureVideo";
 import JobSeekerResumeSection from "@/components/JobSeekerResumeSection";
 import { MAX_VIDEO_BYTES, MAX_VIDEO_MB } from "@/lib/videoCompress";
 import { PROFILE_INTRO_VIDEO_GUIDANCE } from "@/lib/uploadVideoGuidance";
@@ -421,7 +422,7 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
               {PROFILE_INTRO_VIDEO_GUIDANCE.description}
             </p>
             {profile.introVideoUrl && (
-              <video src={profile.introVideoUrl} controls className="w-full rounded-lg bg-muted aspect-video" />
+              <SecureVideo src={profile.introVideoUrl} streamDirectly controls className="w-full rounded-lg bg-muted aspect-video" />
             )}
             <div className="grid grid-cols-2 gap-2">
               <Button type="button" onClick={handleIntroRecord} className="w-full">

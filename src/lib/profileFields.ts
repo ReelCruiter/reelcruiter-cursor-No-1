@@ -1,12 +1,80 @@
 import { supabase } from "@/integrations/supabase/client";
 
-/** Fields for viewing someone else's profile. */
+/**
+ * Fields for viewing someone else's profile.
+ *
+ * Step 1.2: `resume_url` is deliberately NOT here. A candidate's CV (which
+ * contains their contact details) must never travel with the public profile
+ * payload. It is fetched separately, only after the access check in
+ * `fetchCandidateContactAccess` passes. Never add contact fields
+ * (phone/email/date-of-birth/resume) to this list.
+ */
 export const PUBLIC_PROFILE_SELECT =
-  "full_name, avatar_url, bio, location, role, active_mode, company_name, company_description, company_logo_url, company_linkedin, company_twitter, company_instagram, company_facebook, company_tiktok, company_youtube, company_whatsapp, intro_video_url, resume_url, last_active_at";
+  "full_name, avatar_url, bio, location, role, active_mode, company_name, company_description, company_logo_url, company_linkedin, company_twitter, company_instagram, company_facebook, company_tiktok, company_youtube, company_whatsapp, intro_video_url, last_active_at";
 
 /** Fields when loading/saving your own profile. */
 export const OWN_PROFILE_SELECT =
-  `${PUBLIC_PROFILE_SELECT}, company_website, company_industry, company_size, bio_user_edited`;
+  `${PUBLIC_PROFILE_SELECT}, resume_url, company_website, company_industry, company_size, bio_user_edited`;
+
+/**
+ * Application statuses that keep an employer's CV access open (Step 1.2).
+ * Withdrawing deletes the application row, and "rejected" ends access, so
+ * anything not in this list means locked.
+ */
+export const ACTIVE_APPLICATION_STATUSES = ["new", "viewed", "shortlisted", "pending"] as const;
+
+export function hasActiveApplication(statuses: readonly (string | null | undefined)[]): boolean {
+  return statuses.some((s) =>
+    (ACTIVE_APPLICATION_STATUSES as readonly string[]).includes((s ?? "").toLowerCase())
+  );
+}
+
+/**
+ * Step 1.2 access check: may the signed-in viewer see this candidate's CV /
+ * contact details? True only for the candidate themself, or an employer the
+ * candidate has an active application with. Signed-out viewers: always false.
+ *
+ * Uses the `can_view_candidate_contact` RPC (Step 1.2 migration). If the RPC
+ * is not deployed yet, falls back to the equivalent client-side query —
+ * job_applications RLS already lets post owners see applications to their
+ * own posts, and the storage policy remains the real gate either way.
+ */
+export async function fetchCandidateContactAccess(candidateId: string): Promise<boolean> {
+  const { data: userData } = await supabase.auth.getUser();
+  const viewerId = userData?.user?.id;
+  if (!viewerId) return false;
+  if (viewerId === candidateId) return true;
+
+  const { data, error } = await supabase.rpc("can_view_candidate_contact", {
+    candidate_id: candidateId,
+  });
+  if (!error) return data === true;
+
+  // RPC missing (migration not applied yet): equivalent RLS-safe query.
+  const { data: apps, error: appsError } = await supabase
+    .from("job_applications")
+    .select("status, posts!inner(user_id)")
+    .eq("applicant_id", candidateId)
+    .eq("posts.user_id", viewerId);
+  if (appsError || !apps) return false;
+  return hasActiveApplication(apps.map((a) => a.status));
+}
+
+/**
+ * Fetch a candidate's stored CV reference (storage path or legacy public
+ * URL). Call ONLY after `fetchCandidateContactAccess` returned true — the
+ * storage policy still refuses the actual file bytes to anyone else, but
+ * the path itself should not be handed out before the check.
+ */
+export async function fetchCandidateResumeRef(candidateId: string): Promise<string> {
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("resume_url")
+    .eq("user_id", candidateId)
+    .maybeSingle();
+  if (error || !data?.resume_url) return "";
+  return data.resume_url;
+}
 
 function isMissingColumn(error: { message?: string; code?: string } | null, column: string): boolean {
   if (!error) return false;

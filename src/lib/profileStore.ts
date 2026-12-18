@@ -173,8 +173,10 @@ async function ensureIntroVideoUploaded(
       .from(INTRO_VIDEO_BUCKET)
       .upload(path, blob, { contentType: blob.type, upsert: true });
     if (error) return { url: "", error: error.message };
-    const { data } = supabase.storage.from(INTRO_VIDEO_BUCKET).getPublicUrl(path);
-    return { url: data.publicUrl, error: null };
+    // Step 1.2: store the storage path, not a public URL. Playback signs
+    // it on demand (useSecureVideoUrl); old public URLs keep working
+    // because the signer parses them back to paths.
+    return { url: path, error: null };
   } catch (e: any) {
     return { url: "", error: e?.message || "Failed to upload intro video" };
   }
@@ -197,8 +199,10 @@ async function ensureResumeUploaded(
       .from(RESUME_BUCKET)
       .upload(path, blob, { contentType: "application/pdf", upsert: true });
     if (error) return { url: "", error: error.message };
-    const { data } = supabase.storage.from(RESUME_BUCKET).getPublicUrl(path);
-    return { url: data.publicUrl, error: null };
+    // Step 1.2: store the storage path, not a public URL. The resumes
+    // bucket is private; CVs are opened via 5-minute signed URLs after
+    // the access check. Old public URLs keep working (parsed to paths).
+    return { url: path, error: null };
   } catch (e: any) {
     return { url: "", error: e?.message || "Failed to upload resume" };
   }

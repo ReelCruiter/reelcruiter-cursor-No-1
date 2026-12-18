@@ -14,7 +14,8 @@ import { isEmployerPost } from "@/lib/posts";
 import { formatRelativeTime } from "@/lib/time";
 import { toast } from "sonner";
 import PostActionsMenu from "@/components/PostActionsMenu";
-import { videoPosterAttr } from "@/lib/videoPoster";
+import { isRealThumbnail } from "@/lib/videoPoster";
+import { useSignedPosterUrl } from "@/lib/videoUrl";
 import { sharePost } from "@/lib/sharePost";
 
 // Global single-video coordinator: ensures only ONE feed video plays at a time.
@@ -46,6 +47,10 @@ const tryPlayVideo = (v: HTMLVideoElement | null, muted: boolean) => {
 };
 
 const VideoPostCard = ({ post }: { post: VideoPost }) => {
+  // Step 1.2: posters are private-bucket files — sign them like the video.
+  const signedPoster = useSignedPosterUrl(
+    isRealThumbnail(post.thumbnail) ? post.thumbnail : undefined
+  );
   const [inView, setInView] = useState(false);
   const [shouldMountVideo, setShouldMountVideo] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
@@ -253,7 +258,7 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
             loop
             autoPlay={inView}
             preload={inView ? "auto" : "metadata"}
-            poster={videoPosterAttr(post.thumbnail)}
+            poster={signedPoster}
             onLoadedData={handleVideoReady}
             onCanPlay={handleVideoReady}
           />

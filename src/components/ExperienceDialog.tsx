@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { uploadExperienceVideo } from "@/lib/experiences";
 import { MAX_VIDEO_BYTES, MAX_VIDEO_MB } from "@/lib/videoCompress";
 import MonthYearPicker from "@/components/MonthYearPicker";
+import SecureVideo from "@/components/SecureVideo";
 
 interface Props {
   trigger: React.ReactNode;
@@ -200,7 +201,7 @@ const ExperienceDialog = ({ trigger, initial }: Props) => {
             <Label>Video</Label>
             {form.videoUrl ? (
               <div className="space-y-2">
-                <video src={form.videoUrl} controls className="w-full rounded-lg aspect-video bg-muted" />
+                <SecureVideo src={form.videoUrl} streamDirectly controls className="w-full rounded-lg aspect-video bg-muted" />
                 <div className="flex gap-2">
                   <label className="cursor-pointer flex-1">
                     <input type="file" accept="video/*" className="hidden" onChange={(e) => onVideo(e.target.files?.[0] || null)} />

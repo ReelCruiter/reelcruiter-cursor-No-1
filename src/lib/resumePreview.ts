@@ -19,6 +19,53 @@ function parseSupabaseStorageUrl(url: string): { bucket: string; path: string } 
   return null;
 }
 
+/** Step 1.2: CV links are short-lived signed URLs (5 minutes). */
+export const RESUME_SIGNED_TTL_SECONDS = 300;
+
+const RESUME_BUCKET = "resumes";
+
+/**
+ * Resolve a stored CV reference to a storage path. Accepts a bare path
+ * (new uploads), a legacy public URL, or a signed URL. Returns null for
+ * anything that is not a file in the resumes bucket (data:/blob:/external).
+ */
+export function resumeStoragePath(urlOrPath: string): string | null {
+  if (!urlOrPath) return null;
+  if (urlOrPath.startsWith("data:") || urlOrPath.startsWith("blob:")) return null;
+  if (!urlOrPath.includes("://")) return urlOrPath.replace(/^\/+/, "");
+  const parsed = parseSupabaseStorageUrl(urlOrPath);
+  if (!parsed || parsed.bucket !== RESUME_BUCKET) return null;
+  return parsed.path;
+}
+
+type ResumeSigner = (path: string, ttlSeconds: number) => Promise<string | null>;
+
+const defaultResumeSigner: ResumeSigner = async (path, ttlSeconds) => {
+  const { data, error } = await supabase.storage
+    .from(RESUME_BUCKET)
+    .createSignedUrl(path, ttlSeconds);
+  if (error || !data?.signedUrl) return null;
+  return data.signedUrl;
+};
+
+/**
+ * Step 1.2: mint a 5-minute signed CV URL — but only when the caller has
+ * already confirmed access (candidate themself, or employer with an active
+ * application). When `allowed` is false this refuses without touching
+ * storage, so a locked profile can never produce a working CV link.
+ * The storage policy enforces the same rule server-side.
+ */
+export async function getSignedResumeUrlIfAllowed(
+  urlOrPath: string,
+  allowed: boolean,
+  signer: ResumeSigner = defaultResumeSigner
+): Promise<string | null> {
+  if (!allowed) return null;
+  const path = resumeStoragePath(urlOrPath);
+  if (!path) return null;
+  return signer(path, RESUME_SIGNED_TTL_SECONDS);
+}
+
 /** Desktop browsers: crisp native PDF plugin in an iframe. */
 export function prefersNativePdfIframe(): boolean {
   if (typeof navigator === "undefined") return true;
@@ -39,11 +86,16 @@ export async function fetchResumePdfBytes(url: string): Promise<Uint8Array> {
     return new Uint8Array(await res.arrayBuffer());
   }
 
-  const storage = parseSupabaseStorageUrl(url);
-  if (storage) {
-    const { data, error } = await supabase.storage.from(storage.bucket).download(storage.path);
-    if (error || !data) throw new Error(error?.message || "Could not load PDF");
-    return new Uint8Array(await data.arrayBuffer());
+  const storagePath = resumeStoragePath(url);
+  if (storagePath) {
+    // Step 1.2: go through a short-lived signed URL. The resumes bucket is
+    // private; storage policy only signs for the owner or an employer with
+    // an active application from this candidate.
+    const signed = await getSignedResumeUrlIfAllowed(url, true);
+    if (!signed) throw new Error("Could not load PDF");
+    const res = await fetch(signed);
+    if (!res.ok) throw new Error("Could not load PDF");
+    return new Uint8Array(await res.arrayBuffer());
   }
 
   const res = await fetch(url);
@@ -65,6 +117,13 @@ export async function loadResumePdfPreviewSrc(url: string): Promise<string> {
   }
 
   if (bare.startsWith("http://") || bare.startsWith("https://")) {
+    // Step 1.2: never hand the bare stored URL to the iframe. Stored CVs
+    // live in the private resumes bucket, so preview via a 5-minute signed
+    // URL (storage policy refuses anyone without access). External URLs
+    // (not our bucket) pass through unchanged.
+    const signed = await getSignedResumeUrlIfAllowed(bare, true);
+    if (signed) return `${signed}#view=FitH&toolbar=1`;
+    if (resumeStoragePath(bare)) throw new Error("Could not load PDF");
     return `${bare}#view=FitH&toolbar=1`;
   }
 
