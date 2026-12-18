@@ -335,6 +335,27 @@ describe("Step 1.1 reliable AI bio generation", () => {
     expect(fn).toContain('code: "resume_unreadable"');
   });
 
+  it("edge function tries a Groq model chain and falls through on model_not_found", () => {
+    const fn = readFileSync("supabase/functions/analyze-resume/index.ts", "utf8");
+    // Chain order: widely-available model first, 70b second; env override
+    // (GROQ_MODEL) goes first when set.
+    expect(fn).toContain(
+      'const GROQ_MODEL_CHAIN = ["llama-3.1-8b-instant", "llama-3.3-70b-versatile"]'
+    );
+    expect(fn).toContain('buildModelChain("Groq", Deno.env.get("GROQ_MODEL")');
+    expect(fn).toContain("runModelChain<{ bio: string; skills: string[] }>(");
+    // Groq reports a missing model as HTTP 404 model_not_found — the old
+    // 400-only check never fell back. Both must count now.
+    expect(fn).toContain("isModelUnavailableError(res.status, errBody)");
+    expect(fn).toContain("status !== 404 && status !== 400");
+    expect(fn).toContain("model_not_found");
+    expect(fn).toContain('kind: "model_unavailable"');
+    // Every attempt is logged with provider, model, status and code, and
+    // the 502 response carries the attempts count.
+    expect(fn).toContain("provider: ai.providerLabel");
+    expect(fn).toContain("attempts: chainResult.attempts");
+  });
+
   it("edge function resolves the CV from the real storage layout", () => {
     const fn = readFileSync("supabase/functions/analyze-resume/index.ts", "utf8");
     // Real layout: profiles.resume_url holds a public URL into the

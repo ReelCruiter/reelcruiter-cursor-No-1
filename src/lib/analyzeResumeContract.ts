@@ -209,6 +209,148 @@ export function mergeProfileLookupResults(
   return { found: false, lookup: "not_found", resumeUrl: "", errorCode: null };
 }
 
+/**
+ * Step 1.1 Groq model fix: Groq rejected the hardcoded
+ * "llama-3.3-70b-versatile" with HTTP 404 model_not_found ("The model
+ * `llama-3.3-70b-versatile` does not exist or you do not have access to
+ * it"), and the old fallback only triggered on HTTP 400, so every AI
+ * call failed. The edge function now tries a chain of models: the
+ * widely-available "llama-3.1-8b-instant" first, then
+ * "llama-3.3-70b-versatile". A model-unavailable response (404
+ * model_not_found, or a 400 invalid-model error) moves to the next
+ * model; transient failures (5xx, network, timeout) retry the same
+ * model once; quota/auth failures stop immediately. An env override
+ * (GROQ_MODEL / OPENAI_MODEL / AI_MODEL) is placed first in the chain.
+ * Mirrored in the edge function — keep in sync.
+ */
+export const GROQ_MODEL_CHAIN = ["llama-3.1-8b-instant", "llama-3.3-70b-versatile"];
+export const OPENAI_MODEL_CHAIN = ["gpt-4o-mini"];
+
+export function buildModelChain(
+  providerLabel: string,
+  envModel?: string | null
+): string[] {
+  const defaults = providerLabel === "Groq" ? GROQ_MODEL_CHAIN : OPENAI_MODEL_CHAIN;
+  const override = typeof envModel === "string" ? envModel.trim() : "";
+  const chain = override ? [override, ...defaults] : [...defaults];
+  return [...new Set(chain)];
+}
+
+/**
+ * True when the provider rejected the requested model itself (unknown,
+ * decommissioned, or not accessible to this API key), as opposed to a
+ * quota, auth, or transient failure. Groq reports this as HTTP 404 with
+ * code "model_not_found"; OpenAI-style APIs use HTTP 400. A bare 404
+ * without a model reference (e.g. a wrong URL) does not count.
+ */
+export function isModelUnavailableError(status: number, bodyText: string): boolean {
+  if (status !== 404 && status !== 400) return false;
+  const lower = bodyText.toLowerCase();
+  if (!lower.includes("model")) return false;
+  return (
+    lower.includes("model_not_found") ||
+    lower.includes("does not exist") ||
+    lower.includes("not found") ||
+    lower.includes("decommission") ||
+    lower.includes("invalid") ||
+    lower.includes("no access") ||
+    lower.includes("not available")
+  );
+}
+
+export type ModelAttemptOutcome<T> =
+  | { kind: "success"; value: T }
+  | { kind: "model_unavailable"; error: string; providerStatus?: number }
+  | { kind: "transient"; error: string; providerStatus?: number }
+  | { kind: "content_rejected"; error: string; code: string }
+  | { kind: "fatal"; error: string; code: string; providerStatus?: number };
+
+export type ModelChainResult<T> =
+  | { ok: true; value: T; model: string; attempts: number }
+  | {
+      ok: false;
+      code: string;
+      error: string;
+      attempts: number;
+      providerStatus?: number;
+      model: string;
+    };
+
+/**
+ * Run one AI generation across a model chain. Each model gets up to two
+ * attempts: a transient failure retries the same model, a rejected
+ * response (bad JSON, bio failed checks) retries the same model with
+ * feedback about what was wrong, and a model-unavailable response moves
+ * straight to the next model. Fatal failures (quota, auth) stop the
+ * whole chain. `attempts` counts every provider call made.
+ */
+export async function runModelChain<T>(
+  chain: string[],
+  attemptModel: (
+    model: string,
+    ctx: { attempt: number; feedback: string | null }
+  ) => Promise<ModelAttemptOutcome<T>>
+): Promise<ModelChainResult<T>> {
+  let attempts = 0;
+  let feedback: string | null = null;
+  let lastError = "AI analysis failed";
+  let lastCode = "provider_error";
+  let lastProviderStatus: number | undefined;
+  let lastModel = chain[0] ?? "";
+
+  for (const model of chain) {
+    let modelAttempts = 0;
+    while (modelAttempts < 2) {
+      attempts++;
+      modelAttempts++;
+      lastModel = model;
+      const outcome = await attemptModel(model, { attempt: attempts, feedback });
+
+      if (outcome.kind === "success") {
+        return { ok: true, value: outcome.value, model, attempts };
+      }
+      if (outcome.kind === "fatal") {
+        return {
+          ok: false,
+          code: outcome.code,
+          error: outcome.error,
+          attempts,
+          providerStatus: outcome.providerStatus,
+          model,
+        };
+      }
+      if (outcome.kind === "model_unavailable") {
+        lastError = outcome.error;
+        lastCode = "provider_error";
+        lastProviderStatus = outcome.providerStatus;
+        feedback = null;
+        break; // next model — retrying a missing model cannot help
+      }
+      if (outcome.kind === "transient") {
+        lastError = outcome.error;
+        lastCode = "provider_error";
+        lastProviderStatus = outcome.providerStatus;
+        feedback = null;
+        continue; // retry same model once, then fall through to next
+      }
+      // content_rejected: retry with feedback, then try the next model
+      lastError = outcome.error;
+      lastCode = outcome.code;
+      lastProviderStatus = undefined;
+      feedback = outcome.error;
+    }
+  }
+
+  return {
+    ok: false,
+    code: lastCode,
+    error: lastError,
+    attempts,
+    providerStatus: lastProviderStatus,
+    model: lastModel,
+  };
+}
+
 export type AnalyzeUserResolution =
   | { ok: true; userId: string }
   | { ok: false; status: 401 | 403; code: "unauthorized" | "user_mismatch" };

@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
   buildAnalyzeResumeBody,
+  buildModelChain,
   hasSufficientCvText,
+  isModelUnavailableError,
   mergeProfileLookupResults,
   parseResumeStoragePath,
   resolveAnalyzeUserId,
   resolveCvTextSource,
   resolveResumePathForUser,
   resumePathFromUrl,
+  runModelChain,
+  type ModelAttemptOutcome,
 } from "@/lib/analyzeResumeContract";
 
 describe("Step 1.1 analyze-resume contract", () => {
@@ -173,6 +177,133 @@ describe("Step 1.1 analyze-resume contract", () => {
     expect(
       mergeProfileLookupResults({ data: { resume_url: null }, error: null }, null)
     ).toEqual({ found: true, lookup: "found_by_user_id", resumeUrl: "", errorCode: null });
+  });
+
+  it("builds the Groq model chain with the available model first", () => {
+    expect(buildModelChain("Groq")).toEqual([
+      "llama-3.1-8b-instant",
+      "llama-3.3-70b-versatile",
+    ]);
+    expect(buildModelChain("OpenAI")).toEqual(["gpt-4o-mini"]);
+  });
+
+  it("puts an env model override first in the chain without duplicates", () => {
+    expect(buildModelChain("Groq", "llama-3.3-70b-versatile")).toEqual([
+      "llama-3.3-70b-versatile",
+      "llama-3.1-8b-instant",
+    ]);
+    expect(buildModelChain("Groq", "custom-model-x")).toEqual([
+      "custom-model-x",
+      "llama-3.1-8b-instant",
+      "llama-3.3-70b-versatile",
+    ]);
+    expect(buildModelChain("Groq", "  ")).toEqual([
+      "llama-3.1-8b-instant",
+      "llama-3.3-70b-versatile",
+    ]);
+    expect(buildModelChain("Groq", null)).toEqual([
+      "llama-3.1-8b-instant",
+      "llama-3.3-70b-versatile",
+    ]);
+  });
+
+  it("recognises Groq's 404 model_not_found as a model-unavailable error", () => {
+    const groq404 =
+      '{"error":{"message":"The model `llama-3.3-70b-versatile` does not exist or you do not have access to it.","type":"invalid_request_error","code":"model_not_found"}}';
+    expect(isModelUnavailableError(404, groq404)).toBe(true);
+    expect(isModelUnavailableError(400, "Invalid model: gpt-9 does not exist")).toBe(true);
+    // A bare 404 with no model reference is not a model error.
+    expect(isModelUnavailableError(404, "Not Found")).toBe(false);
+    // Other failures are not model errors.
+    expect(isModelUnavailableError(500, "model exploded")).toBe(false);
+    expect(isModelUnavailableError(401, "invalid api key for model")).toBe(false);
+    expect(isModelUnavailableError(429, "rate limit")).toBe(false);
+  });
+
+  it("falls through to the next model on model_not_found and succeeds", async () => {
+    const tried: string[] = [];
+    const result = await runModelChain<string>(
+      buildModelChain("Groq", "llama-3.3-70b-versatile"),
+      async (model): Promise<ModelAttemptOutcome<string>> => {
+        tried.push(model);
+        if (model === "llama-3.3-70b-versatile") {
+          return {
+            kind: "model_unavailable",
+            error: "model_not_found",
+            providerStatus: 404,
+          };
+        }
+        return { kind: "success", value: "bio text" };
+      }
+    );
+    expect(result).toEqual({
+      ok: true,
+      value: "bio text",
+      model: "llama-3.1-8b-instant",
+      attempts: 2,
+    });
+    expect(tried).toEqual(["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]);
+  });
+
+  it("returns provider_error with the attempts count when every model fails", async () => {
+    const result = await runModelChain<string>(buildModelChain("Groq"), async () => ({
+      kind: "model_unavailable",
+      error: "model_not_found",
+      providerStatus: 404,
+    }));
+    expect(result).toEqual({
+      ok: false,
+      code: "provider_error",
+      error: "model_not_found",
+      attempts: 2,
+      providerStatus: 404,
+      model: "llama-3.3-70b-versatile",
+    });
+  });
+
+  it("retries the same model once on a transient failure", async () => {
+    let calls = 0;
+    const result = await runModelChain<string>(buildModelChain("Groq"), async () => {
+      calls++;
+      if (calls === 1) return { kind: "transient", error: "HTTP 503", providerStatus: 503 };
+      return { kind: "success", value: "bio text" };
+    });
+    expect(result).toEqual({
+      ok: true,
+      value: "bio text",
+      model: "llama-3.1-8b-instant",
+      attempts: 2,
+    });
+  });
+
+  it("stops immediately on a fatal quota failure", async () => {
+    let calls = 0;
+    const result = await runModelChain<string>(buildModelChain("Groq"), async () => {
+      calls++;
+      return { kind: "fatal", error: "quota exceeded", code: "provider_quota", providerStatus: 429 };
+    });
+    expect(calls).toBe(1);
+    expect(result).toEqual({
+      ok: false,
+      code: "provider_quota",
+      error: "quota exceeded",
+      attempts: 1,
+      providerStatus: 429,
+      model: "llama-3.1-8b-instant",
+    });
+  });
+
+  it("retries a rejected response with feedback about what was wrong", async () => {
+    const feedbacks: Array<string | null> = [];
+    const result = await runModelChain<string>(buildModelChain("Groq"), async (_model, ctx) => {
+      feedbacks.push(ctx.feedback);
+      if (ctx.feedback === null) {
+        return { kind: "content_rejected", error: "the bio had 5 words", code: "bio_rejected" };
+      }
+      return { kind: "success", value: "bio text" };
+    });
+    expect(feedbacks).toEqual([null, "the bio had 5 words"]);
+    expect(result.ok).toBe(true);
   });
 
   it("rejects calls with no identity at all", () => {

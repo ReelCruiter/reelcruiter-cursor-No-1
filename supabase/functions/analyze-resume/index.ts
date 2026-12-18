@@ -148,9 +148,131 @@ function extractJsonObject(content: string): unknown | null {
 type AiConfig = {
   apiKey: string;
   baseUrl: string;
-  model: string;
+  models: string[];
   providerLabel: string;
 };
+
+/**
+ * Step 1.1 Groq model fix: Groq rejected "llama-3.3-70b-versatile" with
+ * HTTP 404 model_not_found, and the old fallback only triggered on
+ * HTTP 400, so every AI call failed. Models are now tried as a chain —
+ * "llama-3.1-8b-instant" first (widely available on Groq), then
+ * "llama-3.3-70b-versatile". A model-unavailable response moves to the
+ * next model; transient failures retry the same model once; quota/auth
+ * failures stop immediately. An env override (GROQ_MODEL /
+ * OPENAI_MODEL / AI_MODEL) goes first in the chain. Mirrors
+ * buildModelChain / isModelUnavailableError / runModelChain in
+ * src/lib/analyzeResumeContract.ts — keep in sync.
+ */
+const GROQ_MODEL_CHAIN = ["llama-3.1-8b-instant", "llama-3.3-70b-versatile"];
+const OPENAI_MODEL_CHAIN = ["gpt-4o-mini"];
+
+function buildModelChain(providerLabel: string, envModel?: string | null): string[] {
+  const defaults = providerLabel === "Groq" ? GROQ_MODEL_CHAIN : OPENAI_MODEL_CHAIN;
+  const override = typeof envModel === "string" ? envModel.trim() : "";
+  const chain = override ? [override, ...defaults] : [...defaults];
+  return [...new Set(chain)];
+}
+
+function isModelUnavailableError(status: number, bodyText: string): boolean {
+  if (status !== 404 && status !== 400) return false;
+  const lower = bodyText.toLowerCase();
+  if (!lower.includes("model")) return false;
+  return (
+    lower.includes("model_not_found") ||
+    lower.includes("does not exist") ||
+    lower.includes("not found") ||
+    lower.includes("decommission") ||
+    lower.includes("invalid") ||
+    lower.includes("no access") ||
+    lower.includes("not available")
+  );
+}
+
+type ModelAttemptOutcome<T> =
+  | { kind: "success"; value: T }
+  | { kind: "model_unavailable"; error: string; providerStatus?: number }
+  | { kind: "transient"; error: string; providerStatus?: number }
+  | { kind: "content_rejected"; error: string; code: string }
+  | { kind: "fatal"; error: string; code: string; providerStatus?: number };
+
+type ModelChainResult<T> =
+  | { ok: true; value: T; model: string; attempts: number }
+  | {
+      ok: false;
+      code: string;
+      error: string;
+      attempts: number;
+      providerStatus?: number;
+      model: string;
+    };
+
+async function runModelChain<T>(
+  chain: string[],
+  attemptModel: (
+    model: string,
+    ctx: { attempt: number; feedback: string | null }
+  ) => Promise<ModelAttemptOutcome<T>>
+): Promise<ModelChainResult<T>> {
+  let attempts = 0;
+  let feedback: string | null = null;
+  let lastError = "AI analysis failed";
+  let lastCode = "provider_error";
+  let lastProviderStatus: number | undefined;
+  let lastModel = chain[0] ?? "";
+
+  for (const model of chain) {
+    let modelAttempts = 0;
+    while (modelAttempts < 2) {
+      attempts++;
+      modelAttempts++;
+      lastModel = model;
+      const outcome = await attemptModel(model, { attempt: attempts, feedback });
+
+      if (outcome.kind === "success") {
+        return { ok: true, value: outcome.value, model, attempts };
+      }
+      if (outcome.kind === "fatal") {
+        return {
+          ok: false,
+          code: outcome.code,
+          error: outcome.error,
+          attempts,
+          providerStatus: outcome.providerStatus,
+          model,
+        };
+      }
+      if (outcome.kind === "model_unavailable") {
+        lastError = outcome.error;
+        lastCode = "provider_error";
+        lastProviderStatus = outcome.providerStatus;
+        feedback = null;
+        break; // next model — retrying a missing model cannot help
+      }
+      if (outcome.kind === "transient") {
+        lastError = outcome.error;
+        lastCode = "provider_error";
+        lastProviderStatus = outcome.providerStatus;
+        feedback = null;
+        continue; // retry same model once, then fall through to next
+      }
+      // content_rejected: retry with feedback, then try the next model
+      lastError = outcome.error;
+      lastCode = outcome.code;
+      lastProviderStatus = undefined;
+      feedback = outcome.error;
+    }
+  }
+
+  return {
+    ok: false,
+    code: lastCode,
+    error: lastError,
+    attempts,
+    providerStatus: lastProviderStatus,
+    model: lastModel,
+  };
+}
 
 function getAiConfig(): AiConfig | null {
   const provider = (Deno.env.get("AI_PROVIDER") ?? "").trim().toLowerCase();
@@ -161,7 +283,7 @@ function getAiConfig(): AiConfig | null {
     return {
       apiKey,
       baseUrl: "https://api.groq.com/openai/v1",
-      model: Deno.env.get("GROQ_MODEL") ?? Deno.env.get("AI_MODEL") ?? "llama-3.3-70b-versatile",
+      models: buildModelChain("Groq", Deno.env.get("GROQ_MODEL") ?? Deno.env.get("AI_MODEL")),
       providerLabel: "Groq",
     };
   }
@@ -172,7 +294,7 @@ function getAiConfig(): AiConfig | null {
     return {
       apiKey,
       baseUrl: "https://api.openai.com/v1",
-      model: Deno.env.get("OPENAI_MODEL") ?? Deno.env.get("AI_MODEL") ?? "gpt-4o-mini",
+      models: buildModelChain("OpenAI", Deno.env.get("OPENAI_MODEL") ?? Deno.env.get("AI_MODEL")),
       providerLabel: "OpenAI",
     };
   }
@@ -182,7 +304,7 @@ function getAiConfig(): AiConfig | null {
     return {
       apiKey: groqKey,
       baseUrl: "https://api.groq.com/openai/v1",
-      model: Deno.env.get("GROQ_MODEL") ?? Deno.env.get("AI_MODEL") ?? "llama-3.3-70b-versatile",
+      models: buildModelChain("Groq", Deno.env.get("GROQ_MODEL") ?? Deno.env.get("AI_MODEL")),
       providerLabel: "Groq",
     };
   }
@@ -192,7 +314,7 @@ function getAiConfig(): AiConfig | null {
     return {
       apiKey: openAiKey,
       baseUrl: "https://api.openai.com/v1",
-      model: Deno.env.get("OPENAI_MODEL") ?? Deno.env.get("AI_MODEL") ?? "gpt-4o-mini",
+      models: buildModelChain("OpenAI", Deno.env.get("OPENAI_MODEL") ?? Deno.env.get("AI_MODEL")),
       providerLabel: "OpenAI",
     };
   }
@@ -571,136 +693,154 @@ Deno.serve(async (req) => {
       .filter(Boolean)
       .join("\n");
 
-    // Up to two attempts. Transient provider failures (429/5xx, network,
-    // timeout), unparseable output, and a rejected bio are retried once —
-    // the retry tells the model exactly what was wrong. Quota errors are
-    // not retried (retrying cannot fix billing).
-    let lastError = "AI analysis failed";
-    let lastCode = "provider_error";
-    let lastProviderStatus: number | undefined;
-    // If the configured model is rejected as unknown/decommissioned, the
-    // retry switches to a known-good fallback model for that provider.
-    let activeModel = ai.model;
-    const fallbackModel =
-      ai.providerLabel === "Groq" ? "llama-3.1-8b-instant" : "gpt-4o-mini";
-
-    for (let attempt = 1; attempt <= 2; attempt++) {
-      const messages: Array<{ role: string; content: string }> = [
-        { role: "system", content: SYSTEM_PROMPT },
-        { role: "user", content: userContent },
-      ];
-      if (attempt === 2) {
-        messages.push({
-          role: "user",
-          content: `Your previous response could not be used because ${lastError}. Respond again with ONLY the JSON object: a fresh first-person bio of 2-3 sentences (about 35-80 words) based on the CV facts, in completely new wording that does not copy the CV, plus 6-8 skills.`,
-        });
-      }
-
-      let res: Response;
-      try {
-        res = await fetch(`${ai.baseUrl}/chat/completions`, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${ai.apiKey}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            model: activeModel,
-            messages,
-            response_format: { type: "json_object" },
-            temperature: 0.2,
-            max_tokens: 700,
-          }),
-          signal: AbortSignal.timeout(25000),
-        });
-      } catch (err) {
-        lastError = err instanceof Error ? err.message : "network error reaching the AI provider";
-        lastCode = "provider_error";
-        lastProviderStatus = undefined;
-        console.error("[analyze-resume] provider fetch failed", {
-          attempt,
-          model: activeModel,
-          error: lastError.slice(0, 300),
-        });
-        continue;
-      }
-
-      if (!res.ok) {
-        const errBody = await res.text();
-        const lower = errBody.toLowerCase();
-        const isQuota =
-          res.status === 429 ||
-          res.status === 402 ||
-          lower.includes("quota") ||
-          lower.includes("rate_limit") ||
-          lower.includes("insufficient") ||
-          lower.includes("billing") ||
-          lower.includes("credits");
-        const isProviderAuth = res.status === 401 || res.status === 403;
-        const isModelError =
-          res.status === 400 &&
-          (lower.includes("model") &&
-            (lower.includes("not found") ||
-              lower.includes("decommission") ||
-              lower.includes("does not exist") ||
-              lower.includes("invalid")));
-        lastError = errBody || `${ai.providerLabel} HTTP ${res.status}`;
-        lastCode = isQuota ? "provider_quota" : isProviderAuth ? "provider_auth" : "provider_error";
-        lastProviderStatus = res.status;
-        // Log the real provider failure (status + truncated body, never
-        // the API key) so Supabase logs show the actual cause.
-        console.error("[analyze-resume] provider rejected request", {
-          attempt,
-          model: activeModel,
-          status: res.status,
-          code: lastCode,
-          body: errBody.slice(0, 500),
-        });
-        if (isQuota || isProviderAuth) break;
-        if (isModelError && activeModel !== fallbackModel) {
-          activeModel = fallbackModel;
+    // Model chain: each model gets up to two attempts. A
+    // model-unavailable response (Groq 404 model_not_found, 400 invalid
+    // model) moves to the next model; transient failures (5xx, network,
+    // timeout) retry the same model once; a rejected response retries
+    // with feedback about what was wrong. Quota/auth failures stop
+    // immediately (retrying cannot fix billing or a bad key).
+    const chainResult = await runModelChain<{ bio: string; skills: string[] }>(
+      ai.models,
+      async (model, ctx) => {
+        const messages: Array<{ role: string; content: string }> = [
+          { role: "system", content: SYSTEM_PROMPT },
+          { role: "user", content: userContent },
+        ];
+        if (ctx.feedback) {
+          messages.push({
+            role: "user",
+            content: `Your previous response could not be used because ${ctx.feedback}. Respond again with ONLY the JSON object: a fresh first-person bio of 2-3 sentences (about 35-80 words) based on the CV facts, in completely new wording that does not copy the CV, plus 6-8 skills.`,
+          });
         }
-        continue;
-      }
 
-      const completion = await res.json().catch(() => null);
-      const content = completion?.choices?.[0]?.message?.content;
-      if (typeof content !== "string" || !content.trim()) {
-        lastError = "the AI returned an empty response";
-        lastCode = "provider_error";
-        continue;
-      }
+        let res: Response;
+        try {
+          res = await fetch(`${ai.baseUrl}/chat/completions`, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${ai.apiKey}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              model,
+              messages,
+              response_format: { type: "json_object" },
+              temperature: 0.2,
+              max_tokens: 700,
+            }),
+            signal: AbortSignal.timeout(25000),
+          });
+        } catch (err) {
+          const error =
+            err instanceof Error ? err.message : "network error reaching the AI provider";
+          console.error("[analyze-resume] provider fetch failed", {
+            attempt: ctx.attempt,
+            provider: ai.providerLabel,
+            model,
+            error: error.slice(0, 300),
+          });
+          return { kind: "transient", error };
+        }
 
-      const parsed = extractJsonObject(content) as { bio?: unknown; skills?: unknown } | null;
-      if (!parsed) {
-        lastError = "the AI response was not valid JSON";
-        lastCode = "provider_error";
-        continue;
-      }
+        if (!res.ok) {
+          const errBody = await res.text();
+          const lower = errBody.toLowerCase();
+          const isQuota =
+            res.status === 429 ||
+            res.status === 402 ||
+            lower.includes("quota") ||
+            lower.includes("rate_limit") ||
+            lower.includes("insufficient") ||
+            lower.includes("billing") ||
+            lower.includes("credits");
+          const isProviderAuth = res.status === 401 || res.status === 403;
+          const modelUnavailable = isModelUnavailableError(res.status, errBody);
+          const code = isQuota
+            ? "provider_quota"
+            : isProviderAuth
+              ? "provider_auth"
+              : modelUnavailable
+                ? "model_not_found"
+                : "provider_error";
+          const error = errBody || `${ai.providerLabel} HTTP ${res.status}`;
+          // Log the real provider failure (provider, model, status,
+          // code + truncated body, never the API key) so Supabase logs
+          // show the actual cause of every attempt.
+          console.error("[analyze-resume] provider rejected request", {
+            attempt: ctx.attempt,
+            provider: ai.providerLabel,
+            model,
+            status: res.status,
+            code,
+            body: errBody.slice(0, 500),
+          });
+          if (isQuota) return { kind: "fatal", error, code, providerStatus: res.status };
+          if (isProviderAuth) return { kind: "fatal", error, code, providerStatus: res.status };
+          if (modelUnavailable) {
+            return { kind: "model_unavailable", error, providerStatus: res.status };
+          }
+          if (res.status >= 500) return { kind: "transient", error, providerStatus: res.status };
+          return { kind: "fatal", error, code, providerStatus: res.status };
+        }
 
-      const { bio, reason } = checkBio(parsed.bio, text);
-      if (!bio) {
-        lastError = reason;
-        lastCode = "bio_rejected";
-        continue;
-      }
+        console.log("[analyze-resume] provider attempt succeeded", {
+          attempt: ctx.attempt,
+          provider: ai.providerLabel,
+          model,
+          status: res.status,
+        });
 
-      // A good bio is returned even when few skills survive filtering; the
-      // client fills skills from its own CV inference in that case.
-      const skills = sanitizeSkills(parsed.skills);
-      return new Response(JSON.stringify({ bio, skills }), {
+        const completion = await res.json().catch(() => null);
+        const content = completion?.choices?.[0]?.message?.content;
+        if (typeof content !== "string" || !content.trim()) {
+          return {
+            kind: "content_rejected",
+            error: "the AI returned an empty response",
+            code: "provider_error",
+          };
+        }
+
+        const parsed = extractJsonObject(content) as { bio?: unknown; skills?: unknown } | null;
+        if (!parsed) {
+          return {
+            kind: "content_rejected",
+            error: "the AI response was not valid JSON",
+            code: "provider_error",
+          };
+        }
+
+        const { bio, reason } = checkBio(parsed.bio, text);
+        if (!bio) {
+          return { kind: "content_rejected", error: reason, code: "bio_rejected" };
+        }
+
+        // A good bio is returned even when few skills survive filtering; the
+        // client fills skills from its own CV inference in that case.
+        return { kind: "success", value: { bio, skills: sanitizeSkills(parsed.skills) } };
+      }
+    );
+
+    if (chainResult.ok) {
+      return new Response(JSON.stringify(chainResult.value), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
     console.error("[analyze-resume] all attempts failed", {
-      code: lastCode,
-      providerStatus: lastProviderStatus,
-      model: activeModel,
-      error: lastError.slice(0, 500),
+      code: chainResult.code,
+      providerStatus: chainResult.providerStatus,
+      provider: ai.providerLabel,
+      model: chainResult.model,
+      attempts: chainResult.attempts,
+      error: chainResult.error.slice(0, 500),
     });
     return new Response(
-      JSON.stringify({ error: lastError, code: lastCode, providerStatus: lastProviderStatus }),
+      JSON.stringify({
+        error: chainResult.error,
+        code: chainResult.code,
+        providerStatus: chainResult.providerStatus,
+        attempts: chainResult.attempts,
+      }),
       {
         status: 502,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
