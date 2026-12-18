@@ -13,10 +13,80 @@ export function videoPosterAttr(thumbnail: string | null | undefined): string | 
   return isRealThumbnail(thumbnail) ? thumbnail!.trim() : undefined;
 }
 
-/** Capture a JPEG still from a local video file (used when publishing). */
+/**
+ * Seek points (seconds) to try when capturing a poster, earliest first.
+ * Step 2.3: the old capture took ~0.25s, which is a black fade-in frame on
+ * many phone recordings — the reason existing cards looked black. We now
+ * try progressively later points and keep the first non-black frame.
+ */
+export function pickThumbnailSeekTimes(duration: number): number[] {
+  if (!Number.isFinite(duration) || duration <= 0) return [0];
+  const candidates = [0.5, 1, 2, duration * 0.25, duration * 0.5];
+  const times = candidates
+    .map((t) => Math.min(t, Math.max(0, duration - 0.05)))
+    .filter((t, i, arr) => arr.findIndex((x) => Math.abs(x - t) < 0.05) === i)
+    .sort((a, b) => a - b);
+  return times.length ? times : [0];
+}
+
+/**
+ * True when a sampled RGBA frame is (nearly) all black — a fade-in or blank
+ * frame that would make a useless poster. Pure: unit-tested.
+ */
+export function isFrameMostlyBlack(
+  data: Uint8ClampedArray | number[],
+  sampleEvery = 16
+): boolean {
+  if (!data.length) return true;
+  let sum = 0;
+  let count = 0;
+  const step = Math.max(4, sampleEvery * 4);
+  for (let i = 0; i + 2 < data.length; i += step) {
+    // Rec. 601 luma
+    sum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+    count++;
+  }
+  if (!count) return true;
+  return sum / count < 12;
+}
+
+function frameIsBlack(video: HTMLVideoElement): boolean {
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 36;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return false;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    return isFrameMostlyBlack(ctx.getImageData(0, 0, canvas.width, canvas.height).data);
+  } catch {
+    return false;
+  }
+}
+
+function captureFrame(video: HTMLVideoElement): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    const w = video.videoWidth;
+    const h = video.videoHeight;
+    if (!w || !h) return resolve(null);
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return resolve(null);
+    ctx.drawImage(video, 0, 0, w, h);
+    canvas.toBlob((blob) => resolve(blob), "image/jpeg", 0.82);
+  });
+}
+
+/**
+ * Capture a JPEG still from a local video file (used when publishing).
+ * Tries several seek points and keeps the first non-black frame; falls back
+ * to the last frame tried so a genuinely dark video still gets a poster.
+ */
 export function captureVideoThumbnailFrame(
   file: File,
-  seekSeconds = 0.25,
+  seekSeconds = 0.5,
 ): Promise<Blob | null> {
   return new Promise((resolve) => {
     const video = document.createElement("video");
@@ -26,43 +96,46 @@ export function captureVideoThumbnailFrame(
 
     const objectUrl = URL.createObjectURL(file);
     let settled = false;
+    let times: number[] = [seekSeconds];
+    let index = 0;
 
     const finish = (blob: Blob | null) => {
       if (settled) return;
       settled = true;
+      window.clearTimeout(timeout);
       URL.revokeObjectURL(objectUrl);
       resolve(blob);
     };
+    const timeout = window.setTimeout(() => finish(null), 8000);
 
-    video.onloadedmetadata = () => {
-      const t = Math.min(
-        seekSeconds,
-        Math.max(0, (video.duration || seekSeconds) * 0.05),
-      );
+    const seekNext = () => {
+      if (index >= times.length) {
+        // Every candidate was black — use the final frame as the poster.
+        void captureFrame(video).then(finish);
+        return;
+      }
       try {
-        video.currentTime = t;
+        video.currentTime = times[index++];
       } catch {
         finish(null);
       }
     };
 
+    video.onloadedmetadata = () => {
+      times = pickThumbnailSeekTimes(video.duration || seekSeconds);
+      seekNext();
+    };
+
     video.onseeked = () => {
-      const w = video.videoWidth;
-      const h = video.videoHeight;
-      if (!w || !h) {
+      if (!video.videoWidth || !video.videoHeight) {
         finish(null);
         return;
       }
-      const canvas = document.createElement("canvas");
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) {
-        finish(null);
+      if (index < times.length && frameIsBlack(video)) {
+        seekNext();
         return;
       }
-      ctx.drawImage(video, 0, 0, w, h);
-      canvas.toBlob((blob) => finish(blob), "image/jpeg", 0.82);
+      void captureFrame(video).then(finish);
     };
 
     video.onerror = () => finish(null);

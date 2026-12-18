@@ -1,5 +1,6 @@
-import { forwardRef } from "react";
-import { useSecureVideoUrl } from "@/lib/videoUrl";
+import { forwardRef, useEffect, useRef, useState } from "react";
+import { RotateCcw, VideoOff } from "lucide-react";
+import { seekToFirstFrame, useSecureVideoUrl } from "@/lib/videoUrl";
 
 type Props = Omit<React.VideoHTMLAttributes<HTMLVideoElement>, "src"> & {
   src: string;
@@ -14,12 +15,42 @@ type Props = Omit<React.VideoHTMLAttributes<HTMLVideoElement>, "src"> & {
  * fetched as a blob, so the native player has no shareable/downloadable file
  * URL. Adds `controlsList`, `disablePictureInPicture`, and a context-menu
  * blocker as additional deterrents.
+ *
+ * Step 2.1/2.3 hardening:
+ * - A signing or playback failure shows an honest message with a Retry
+ *   button instead of a silent black box / endless spinner. One automatic
+ *   re-sign is attempted first (covers expired signed URLs). Nothing plays
+ *   when signing fails, so Step 1.2's fail-closed behaviour is unchanged.
+ * - `playsInline` is on by default (mobile WebViews refuse/black-screen
+ *   inline playback without it — the own-profile player lacked it).
+ * - A paused video with no poster seeks to its first real frame once
+ *   metadata loads, so cards show a frame instead of black.
  */
 const SecureVideo = forwardRef<HTMLVideoElement, Props>(function SecureVideo(
-  { src, fallback, streamDirectly = false, controlsList, onContextMenu, onLoadedData, ...rest },
+  {
+    src,
+    fallback,
+    streamDirectly = false,
+    controlsList,
+    onContextMenu,
+    onLoadedData,
+    onLoadedMetadata,
+    onError,
+    poster,
+    className,
+    ...rest
+  },
   ref
 ) {
-  const { url, loading } = useSecureVideoUrl(src, { streamDirectly });
+  const { url, loading, error, retry } = useSecureVideoUrl(src, { streamDirectly });
+  const [playbackFailed, setPlaybackFailed] = useState(false);
+  const autoRetriedRef = useRef(false);
+
+  useEffect(() => {
+    setPlaybackFailed(false);
+    autoRetriedRef.current = false;
+  }, [src]);
+
   const guard = [
     "nodownload",
     "noremoteplayback",
@@ -29,7 +60,13 @@ const SecureVideo = forwardRef<HTMLVideoElement, Props>(function SecureVideo(
     .filter(Boolean)
     .join(" ");
 
-  if (loading || !url) {
+  const handleRetry = () => {
+    setPlaybackFailed(false);
+    autoRetriedRef.current = false;
+    retry();
+  };
+
+  if (loading) {
     return (
       fallback ?? (
         <div className="w-full h-full bg-black flex items-center justify-center">
@@ -39,18 +76,55 @@ const SecureVideo = forwardRef<HTMLVideoElement, Props>(function SecureVideo(
     );
   }
 
+  if (!url || error || playbackFailed) {
+    // Fail closed, but never silently: no playable source is exposed here.
+    return (
+      <div
+        className={`bg-black flex flex-col items-center justify-center gap-2 text-center px-4 py-6 ${className ?? "w-full h-full"}`}
+        role="status"
+      >
+        <VideoOff className="w-6 h-6 text-card/70" aria-hidden />
+        <p className="text-xs text-card/80">This video can’t be played right now.</p>
+        <button
+          type="button"
+          onClick={handleRetry}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-card bg-card/15 hover:bg-card/25 rounded-full px-3 py-1.5 transition-colors"
+        >
+          <RotateCcw className="w-3.5 h-3.5" /> Try again
+        </button>
+      </div>
+    );
+  }
+
   return (
     <video
       ref={ref}
       src={url}
+      poster={poster}
+      playsInline
       controlsList={guard}
       disablePictureInPicture
+      className={className}
       onContextMenu={(e) => {
         e.preventDefault();
         onContextMenu?.(e);
       }}
+      onLoadedMetadata={(e) => {
+        if (!poster && !rest.autoPlay) seekToFirstFrame(e.currentTarget);
+        onLoadedMetadata?.(e);
+      }}
       onLoadedData={(e) => {
         onLoadedData?.(e);
+      }}
+      onError={(e) => {
+        onError?.(e);
+        if (!autoRetriedRef.current) {
+          // One automatic re-sign (e.g. the signed URL expired mid-session).
+          autoRetriedRef.current = true;
+          retry();
+        } else {
+          setPlaybackFailed(true);
+        }
       }}
       {...rest}
     />

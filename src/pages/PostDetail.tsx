@@ -360,6 +360,7 @@ const PostDetail = () => {
               <SecureVideo
                 src={post.videoUrl}
                 poster={signedPoster}
+                streamDirectly
                 controls
                 playsInline
                 preload="metadata"

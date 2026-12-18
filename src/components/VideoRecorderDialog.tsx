@@ -11,11 +11,18 @@ import {
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Slider } from "@/components/ui/slider";
+import {
+  CAMERA_UNSUPPORTED_MESSAGE,
+  classifyCameraError,
+  isRecorderSupported,
+} from "@/lib/videoCapture";
 
 interface VideoRecorderDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onRecorded: (file: File) => void;
+  /** Step 2.2: offered on the camera-error screen so recording never dead-ends. */
+  onUploadInstead?: () => void;
   /** Maximum duration in seconds (defaults to 90) */
   maxSeconds?: number;
 }
@@ -29,6 +36,7 @@ const VideoRecorderDialog = ({
   open,
   onOpenChange,
   onRecorded,
+  onUploadInstead,
   maxSeconds = 90,
 }: VideoRecorderDialogProps) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -55,11 +63,7 @@ const VideoRecorderDialog = ({
   const scrollRafRef = useRef<number | null>(null);
   const scrollLastTsRef = useRef<number | null>(null);
 
-  const supported =
-    typeof navigator !== "undefined" &&
-    !!navigator.mediaDevices &&
-    typeof navigator.mediaDevices.getUserMedia === "function" &&
-    typeof (window as any).MediaRecorder === "function";
+  const supported = isRecorderSupported();
 
   // Cleanup helper
   const cleanup = () => {
@@ -101,9 +105,7 @@ const VideoRecorderDialog = ({
     }
     if (!supported) {
       setStatus("error");
-      setErrorMsg(
-        "Camera recording is not available on this device or browser. Please use Upload Video instead."
-      );
+      setErrorMsg(CAMERA_UNSUPPORTED_MESSAGE);
       return;
     }
 
@@ -130,20 +132,7 @@ const VideoRecorderDialog = ({
       } catch (err: any) {
         if (cancelled) return;
         setStatus("error");
-        const name = err?.name || "";
-        if (name === "NotAllowedError" || name === "SecurityError") {
-          setErrorMsg(
-            "Camera permission was denied. Allow camera access in your browser settings, or use Upload Video instead."
-          );
-        } else if (name === "NotFoundError" || name === "OverconstrainedError") {
-          setErrorMsg(
-            "No camera was found on this device. Please use Upload Video instead."
-          );
-        } else {
-          setErrorMsg(
-            "Camera is not available on this device. Please use Upload Video instead."
-          );
-        }
+        setErrorMsg(classifyCameraError(err?.name).message);
       }
     };
     start();
@@ -293,9 +282,9 @@ const VideoRecorderDialog = ({
         await videoRef.current.play().catch(() => {});
       }
       setStatus("ready");
-    } catch {
+    } catch (err: any) {
       setStatus("error");
-      setErrorMsg("Could not reopen the camera. Close and try again, or use Upload Video.");
+      setErrorMsg(classifyCameraError(err?.name).message);
     }
   };
 
@@ -445,9 +434,22 @@ const VideoRecorderDialog = ({
 
         <DialogFooter className="flex-col sm:flex-row gap-2">
           {status === "error" && (
-            <Button variant="outline" onClick={() => onOpenChange(false)} className="w-full">
-              Close
-            </Button>
+            <>
+              {onUploadInstead && (
+                <Button
+                  onClick={() => {
+                    onOpenChange(false);
+                    onUploadInstead();
+                  }}
+                  className="sm:flex-1 w-full"
+                >
+                  Upload Video instead
+                </Button>
+              )}
+              <Button variant="outline" onClick={() => onOpenChange(false)} className="sm:w-auto w-full">
+                Close
+              </Button>
+            </>
           )}
           {status === "ready" && (
             <>
