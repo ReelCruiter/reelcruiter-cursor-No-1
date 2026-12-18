@@ -263,7 +263,13 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
             onCanPlay={handleVideoReady}
           />
         ) : post.videoUrl ? (
-          <div className="w-full h-full bg-muted animate-pulse" aria-hidden />
+          signedPoster ? (
+            // Step 2.3: show the real poster frame while the video mounts,
+            // instead of a blank pulse block.
+            <img src={signedPoster} alt="" className="w-full h-full object-cover" />
+          ) : (
+            <div className="w-full h-full bg-muted animate-pulse" aria-hidden />
+          )
         ) : (
           <div className="w-full h-full bg-muted flex items-center justify-center">
             <Play className="w-10 h-10 text-muted-foreground" />

@@ -37,6 +37,12 @@ import VideoRecorderDialog from "@/components/VideoRecorderDialog";
 import { usePostDraft } from "@/lib/postDrafts";
 import { MAX_VIDEO_BYTES, MAX_VIDEO_MB } from "@/lib/videoCompress";
 import { getUploadVideoGuidance, type UploadVideoKind } from "@/lib/uploadVideoGuidance";
+import {
+  CAMERA_DID_NOT_OPEN_MESSAGE,
+  CAMERA_UNSUPPORTED_MESSAGE,
+  isRecorderSupported,
+  pickRecordRoute,
+} from "@/lib/videoCapture";
 
 // ----------------------------- Shared video picker -----------------------------
 
@@ -68,18 +74,32 @@ const VideoPicker = ({ file, onChange, existingVideoUrl, kind }: VideoPickerProp
     onChange(f);
   };
 
+  // Step 2.2: never let Record fail silently. Prefer the in-browser
+  // recorder (it explains permission/no-camera errors and offers Upload);
+  // the native capture input is only a fallback, and if the OS picker is
+  // cancelled or never opens we say so instead of doing nothing.
   const handleRecordClick = () => {
     try {
-      if (isMobile) {
-        const input = mobileCaptureRef.current;
-        if (!input) {
-          toast.error("Camera input is not ready. Please try again.");
-          return;
-        }
-        input.click();
-      } else {
+      const route = pickRecordRoute({
+        recorderSupported: isRecorderSupported(),
+        isMobile,
+      });
+      if (route === "recorder") {
         setRecorderOpen(true);
+        return;
       }
+      if (route === "unsupported") {
+        toast.error(CAMERA_UNSUPPORTED_MESSAGE);
+        return;
+      }
+      const input = mobileCaptureRef.current;
+      if (!input) {
+        toast.error(CAMERA_DID_NOT_OPEN_MESSAGE);
+        return;
+      }
+      const onCancel = () => toast.error(CAMERA_DID_NOT_OPEN_MESSAGE);
+      input.addEventListener("cancel", onCancel, { once: true });
+      input.click();
     } catch (err) {
       console.error("[VideoPicker] record click failed", err);
       toast.error("Could not open the camera. Try Upload Video instead.");
@@ -217,6 +237,7 @@ const VideoPicker = ({ file, onChange, existingVideoUrl, kind }: VideoPickerProp
         open={recorderOpen}
         onOpenChange={setRecorderOpen}
         onRecorded={(f) => pick(f)}
+        onUploadInstead={handleUploadClick}
       />
     </section>
   );

@@ -289,7 +289,7 @@ const Profile = () => {
                 {PROFILE_INTRO_VIDEO_GUIDANCE.description}
               </p>
               {profile.introVideoUrl ? (
-                <SecureVideo src={profile.introVideoUrl} streamDirectly controls className="w-full rounded-xl aspect-video bg-black" />
+                <SecureVideo src={profile.introVideoUrl} streamDirectly controls playsInline preload="metadata" className="w-full rounded-xl aspect-video bg-black" />
               ) : (
                 <>
                   <button
@@ -599,6 +599,7 @@ const ExperienceCard = ({ experience, onDelete }: { experience: Experience; onDe
         <div className="relative aspect-video bg-black">
           <SecureVideo
             src={experience.videoUrl}
+            streamDirectly
             controls
             playsInline
             preload="metadata"

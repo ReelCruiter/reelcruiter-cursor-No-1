@@ -29,6 +29,12 @@ import SecureVideo from "@/components/SecureVideo";
 import JobSeekerResumeSection from "@/components/JobSeekerResumeSection";
 import { MAX_VIDEO_BYTES, MAX_VIDEO_MB } from "@/lib/videoCompress";
 import { PROFILE_INTRO_VIDEO_GUIDANCE } from "@/lib/uploadVideoGuidance";
+import {
+  CAMERA_DID_NOT_OPEN_MESSAGE,
+  CAMERA_UNSUPPORTED_MESSAGE,
+  isRecorderSupported,
+  pickRecordRoute,
+} from "@/lib/videoCapture";
 
 interface Props {
   open: boolean;
@@ -106,19 +112,34 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
     }
   };
 
+  // Step 2.2: same honest routing as the upload page — the recorder first
+  // (it explains camera errors), native capture only as a fallback with a
+  // message if it never opens, never a silent no-op.
   const handleIntroRecord = () => {
-    console.info("[EditProfileSheet] record intro click", { isMobile });
     try {
-      if (isMobile) {
-        const input = introRecordRef.current;
-        if (!input) {
-          toast.error("Camera input not ready. Try Upload instead.");
-          return;
-        }
-        input.click();
-      } else {
+      const route = pickRecordRoute({
+        recorderSupported: isRecorderSupported(),
+        isMobile,
+      });
+      if (route === "recorder") {
         setIntroRecorderOpen(true);
+        return;
       }
+      if (route === "unsupported") {
+        toast.error(CAMERA_UNSUPPORTED_MESSAGE);
+        return;
+      }
+      const input = introRecordRef.current;
+      if (!input) {
+        toast.error(CAMERA_DID_NOT_OPEN_MESSAGE);
+        return;
+      }
+      input.addEventListener(
+        "cancel",
+        () => toast.error(CAMERA_DID_NOT_OPEN_MESSAGE),
+        { once: true }
+      );
+      input.click();
     } catch (err) {
       console.error("[EditProfileSheet] record click failed", err);
       toast.error("Could not open the camera. Use Upload instead.");
@@ -422,7 +443,7 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
               {PROFILE_INTRO_VIDEO_GUIDANCE.description}
             </p>
             {profile.introVideoUrl && (
-              <SecureVideo src={profile.introVideoUrl} streamDirectly controls className="w-full rounded-lg bg-muted aspect-video" />
+              <SecureVideo src={profile.introVideoUrl} streamDirectly controls playsInline preload="metadata" className="w-full rounded-lg bg-muted aspect-video" />
             )}
             <div className="grid grid-cols-2 gap-2">
               <Button type="button" onClick={handleIntroRecord} className="w-full">
@@ -521,6 +542,7 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
         onOpenChange={setIntroRecorderOpen}
         maxSeconds={60}
         onRecorded={(f) => onIntroVideo(f)}
+        onUploadInstead={handleIntroUpload}
       />
 
       {/* Social media channels sub-sheet */}

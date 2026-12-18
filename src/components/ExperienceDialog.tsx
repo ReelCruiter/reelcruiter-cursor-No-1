@@ -14,6 +14,13 @@ import { uploadExperienceVideo } from "@/lib/experiences";
 import { MAX_VIDEO_BYTES, MAX_VIDEO_MB } from "@/lib/videoCompress";
 import MonthYearPicker from "@/components/MonthYearPicker";
 import SecureVideo from "@/components/SecureVideo";
+import VideoRecorderDialog from "@/components/VideoRecorderDialog";
+import {
+  CAMERA_DID_NOT_OPEN_MESSAGE,
+  CAMERA_UNSUPPORTED_MESSAGE,
+  isRecorderSupported,
+  pickRecordRoute,
+} from "@/lib/videoCapture";
 
 interface Props {
   trigger: React.ReactNode;
@@ -40,8 +47,46 @@ const ExperienceDialog = ({ trigger, initial }: Props) => {
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [localPreview, setLocalPreview] = useState<string>("");
   const [saving, setSaving] = useState(false);
+  const [recorderOpen, setRecorderOpen] = useState(false);
   const recordRef = useRef<HTMLInputElement>(null);
   const galleryRef = useRef<HTMLInputElement>(null);
+
+  const isMobile =
+    typeof window !== "undefined" &&
+    (window.matchMedia?.("(pointer: coarse)")?.matches ||
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || ""));
+
+  // Step 2.2: Record must never fail silently — recorder first (it explains
+  // camera errors), native capture only as a fallback with a message.
+  const handleRecord = () => {
+    try {
+      const route = pickRecordRoute({
+        recorderSupported: isRecorderSupported(),
+        isMobile,
+      });
+      if (route === "recorder") {
+        setRecorderOpen(true);
+        return;
+      }
+      if (route === "unsupported") {
+        toast.error(CAMERA_UNSUPPORTED_MESSAGE);
+        return;
+      }
+      const input = recordRef.current;
+      if (!input) {
+        toast.error(CAMERA_DID_NOT_OPEN_MESSAGE);
+        return;
+      }
+      input.addEventListener(
+        "cancel",
+        () => toast.error(CAMERA_DID_NOT_OPEN_MESSAGE),
+        { once: true }
+      );
+      input.click();
+    } catch {
+      toast.error("Could not open the camera. Use Upload from Gallery instead.");
+    }
+  };
 
   const onVideo = (f: File | null) => {
     if (!f) return;
@@ -201,7 +246,7 @@ const ExperienceDialog = ({ trigger, initial }: Props) => {
             <Label>Video</Label>
             {form.videoUrl ? (
               <div className="space-y-2">
-                <SecureVideo src={form.videoUrl} streamDirectly controls className="w-full rounded-lg aspect-video bg-muted" />
+                <SecureVideo src={form.videoUrl} streamDirectly controls playsInline preload="metadata" className="w-full rounded-lg aspect-video bg-muted" />
                 <div className="flex gap-2">
                   <label className="cursor-pointer flex-1">
                     <input type="file" accept="video/*" className="hidden" onChange={(e) => onVideo(e.target.files?.[0] || null)} />
@@ -224,7 +269,7 @@ const ExperienceDialog = ({ trigger, initial }: Props) => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <button
                     type="button"
-                    onClick={() => recordRef.current?.click()}
+                    onClick={handleRecord}
                     className="flex items-start gap-3 p-4 bg-primary text-primary-foreground rounded-2xl text-left hover:opacity-95 transition-opacity"
                   >
                     <div className="w-10 h-10 rounded-xl bg-primary-foreground/20 flex items-center justify-center flex-shrink-0">
@@ -275,6 +320,12 @@ const ExperienceDialog = ({ trigger, initial }: Props) => {
           </Button>
         </DialogFooter>
       </DialogContent>
+      <VideoRecorderDialog
+        open={recorderOpen}
+        onOpenChange={setRecorderOpen}
+        onRecorded={(f) => onVideo(f)}
+        onUploadInstead={() => galleryRef.current?.click()}
+      />
     </Dialog>
   );
 };

@@ -5,11 +5,22 @@ const BUCKET = "post-videos";
 const SIGNED_TTL_SECONDS = 60 * 60; // 1 hour
 
 /**
+ * Inline sources (a just-recorded/uploaded video held as a data: URL in the
+ * profile editor, or a blob: object URL preview) are already playable as-is.
+ * They must never be treated as storage paths: signing a data: URL always
+ * fails, which used to leave the own-profile player black ("Unable to play
+ * media") while the same saved video played fine on the public profile.
+ */
+export const isInlineVideoUrl = (urlOrPath: string | null | undefined): boolean =>
+  !!urlOrPath && (urlOrPath.startsWith("data:") || urlOrPath.startsWith("blob:"));
+
+/**
  * Given either a public URL previously generated for the post-videos bucket,
  * a signed URL, or a bare storage path, return the storage path inside the bucket.
  */
 export const extractStoragePath = (urlOrPath: string): string | null => {
   if (!urlOrPath) return null;
+  if (isInlineVideoUrl(urlOrPath)) return null;
   // Already a storage path (no scheme)
   if (!urlOrPath.includes("://")) return urlOrPath.replace(/^\/+/, "");
 
@@ -76,12 +87,38 @@ export function useSignedPosterUrl(
 }
 
 /**
+ * Where to seek a paused video so it paints a real frame instead of a black
+ * box (Step 2.3). Half a second in is past most fade-ins; very short clips
+ * seek to their middle.
+ */
+export function frameSeekTime(duration: number): number {
+  if (!Number.isFinite(duration) || duration <= 0) return 0;
+  return duration > 1 ? 0.5 : duration / 2;
+}
+
+/** Seek a paused, unstarted video to its first real frame (no-op otherwise). */
+export function seekToFirstFrame(video: HTMLVideoElement | null | undefined): void {
+  if (!video || !video.paused || video.currentTime !== 0) return;
+  const t = frameSeekTime(video.duration);
+  if (t <= 0) return;
+  try {
+    video.currentTime = t;
+  } catch {
+    /* metadata not ready yet — the poster/preload still applies */
+  }
+}
+
+/**
  * React hook that resolves a video src into a `blob:` URL streamed from a
  * short-lived signed URL. Using a blob source means the native player has no
  * downloadable file URL to expose in its share/download menu.
  *
  * Falls back to a plain signed URL (then to the original) if blob fetching
  * fails (e.g. CORS, range requests not supported).
+ *
+ * Step 2.1: reports `error` when a bucket file cannot be signed (instead of
+ * an endless spinner/black box) and exposes `retry` to re-sign — used by
+ * SecureVideo to recover from an expired signed URL or a playback error.
  */
 export function useSecureVideoUrl(
   originalUrl: string | undefined | null,
@@ -89,10 +126,14 @@ export function useSecureVideoUrl(
 ): {
   url: string;
   loading: boolean;
+  error: boolean;
+  retry: () => void;
 } {
   const streamDirectly = options?.streamDirectly ?? false;
   const [url, setUrl] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(!!originalUrl);
+  const [error, setError] = useState<boolean>(false);
+  const [nonce, setNonce] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -101,19 +142,23 @@ export function useSecureVideoUrl(
     if (!originalUrl) {
       setUrl("");
       setLoading(false);
+      setError(false);
       return;
     }
 
     setLoading(true);
+    setError(false);
 
     (async () => {
       const signed = await getSignedVideoUrl(originalUrl);
       if (cancelled) return;
 
       if (!signed) {
-        // Fail closed (Step 1.2): bucket file we could not sign — play nothing.
+        // Fail closed (Step 1.2): bucket file we could not sign — play
+        // nothing, but say so (Step 2.1) instead of spinning forever.
         setUrl("");
         setLoading(false);
+        setError(true);
         return;
       }
 
@@ -143,7 +188,7 @@ export function useSecureVideoUrl(
       cancelled = true;
       if (createdBlob) URL.revokeObjectURL(createdBlob);
     };
-  }, [originalUrl, streamDirectly]);
+  }, [originalUrl, streamDirectly, nonce]);
 
-  return { url, loading };
+  return { url, loading, error, retry: () => setNonce((n) => n + 1) };
 }
