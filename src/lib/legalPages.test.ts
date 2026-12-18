@@ -2,24 +2,47 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 /**
- * Step 1.4: the legal pages must carry the draft text with every
- * fill-before-launch placeholder still visible, and must only promise
- * controls that actually exist (Download my data, 18+ gate, 28-day
- * deletion, account deletion).
+ * Step 1.4/1.4b: the legal pages describe Muhammad's real situation
+ * (private individual during the free pilot, no KvK registration yet,
+ * no published home address), carry no fill-in placeholders, and only
+ * promise controls that actually exist (Download my data, 18+ gate,
+ * 28-day deletion, account deletion).
  */
 describe("legal pages (Step 1.4)", () => {
   const privacy = readFileSync("src/pages/legal/Privacy.tsx", "utf8");
   const terms = readFileSync("src/pages/legal/Terms.tsx", "utf8");
 
-  it("keeps every legal placeholder visible for Muhammad to fill", () => {
-    for (const marker of ["[LEGAL NAME]", "[NUMBER]", "[ADDRESS]", "[privacy@reelcruiter.com]", "[DATE]"]) {
-      expect(privacy).toContain(marker);
+  it("has no fill-in placeholders left on either page", () => {
+    for (const marker of [
+      "[LEGAL NAME]",
+      "[NUMBER]",
+      "[ADDRESS]",
+      "[DATE]",
+      "[CITY]",
+      "[EMAIL PROVIDER]",
+      "[EU/EEA region",
+      "[privacy@reelcruiter.com]",
+      "[support@reelcruiter.com]",
+      "[30]",
+      "[90]",
+      "[12]",
+      "KvK",
+    ]) {
+      expect(privacy).not.toContain(marker);
+      expect(terms).not.toContain(marker);
     }
-    expect(privacy).toContain("[EU/EEA region");
-    expect(privacy).toContain("[EMAIL PROVIDER]");
-    for (const marker of ["[LEGAL NAME]", "[NUMBER]", "[ADDRESS]", "[CITY]", "[support@reelcruiter.com]"]) {
-      expect(terms).toContain(marker);
+  });
+
+  it("names the real operator and contact route", () => {
+    for (const page of [privacy, terms]) {
+      expect(page).toContain("Muhammad Abbas");
+      expect(page).toContain("private");
+      expect(page).toContain("individual");
+      expect(page).toContain("18 December 2026");
+      expect(page).toContain("/contact");
     }
+    expect(privacy).toContain("EU (Ireland)");
+    expect(terms).toContain("free during the founding pilot");
   });
 
   it("privacy page matches the real Step 1.2/1.4 behaviour", () => {
