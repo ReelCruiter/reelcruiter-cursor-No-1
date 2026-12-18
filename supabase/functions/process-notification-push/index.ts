@@ -12,7 +12,14 @@ type NotificationRow = {
   id: string;
   recipient_id: string;
   actor_id: string;
-  type: "follow" | "message" | "like" | "comment" | "application";
+  type:
+    | "follow"
+    | "message"
+    | "like"
+    | "comment"
+    | "application"
+    | "application_shortlisted"
+    | "application_rejected";
   post_id: string | null;
   message: string | null;
 };
@@ -56,6 +63,29 @@ function pushCopy(
       return {
         title: "New comment",
         body: preview ? `${actorName}: ${preview}` : `${actorName} commented on your post`,
+        url: "/notifications",
+      };
+    // Step 3.2: application decisions (preview holds the job title).
+    case "application_shortlisted":
+      return {
+        title: "You were shortlisted",
+        body: preview
+          ? `You were shortlisted for ${preview}`
+          : `${actorName} shortlisted you`,
+        url: "/applications",
+      };
+    case "application_rejected":
+      return {
+        title: "Application update",
+        body: preview
+          ? `${actorName} decided not to move forward for ${preview} this time`
+          : `${actorName} decided not to move forward this time`,
+        url: "/applications",
+      };
+    default:
+      return {
+        title: "Reelcruiter",
+        body: preview ? `${actorName}: ${preview}` : "You have a new notification",
         url: "/notifications",
       };
   }
@@ -145,6 +175,11 @@ Deno.serve(async (req) => {
     if (row.type === "message") url = "/messages";
     else if (row.type === "application") {
       url = row.post_id ? `/my-jobs/${row.post_id}/applications` : "/my-jobs";
+    } else if (
+      row.type === "application_shortlisted" ||
+      row.type === "application_rejected"
+    ) {
+      url = "/applications";
     } else if ((row.type === "like" || row.type === "comment") && row.post_id) {
       url = `/post/${row.post_id}`;
     } else if (row.type === "follow") {

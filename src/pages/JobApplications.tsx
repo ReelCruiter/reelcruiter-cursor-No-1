@@ -188,16 +188,16 @@ const JobApplications = () => {
       const labels: Record<ApplicationStatus, string> = {
         new: "Marked as new",
         viewed: "Marked as reviewed",
-        shortlisted: "Added to shortlist",
-        rejected: "Applicant rejected",
+        // Step 3.2: shortlist/reject decisions notify the candidate.
+        shortlisted: "Added to shortlist — candidate notified",
+        rejected: "Applicant rejected — candidate notified",
       };
       toast.success(labels[status]);
     }
   };
 
-  const markViewed = async (a: ReceivedApplication) => {
-    if (a.status === "new") await setStatus(a.id, "viewed");
-  };
+  // Step 3.2: viewing an applicant (profile, message) never changes their
+  // status. "Reviewed" is set only by the explicit Mark reviewed button.
 
   const handleTogglePause = async () => {
     if (!post) return;
@@ -526,7 +526,7 @@ const JobApplications = () => {
                     }`}
                   >
                     <div className="flex items-start gap-3">
-                      <Link to={`/user/${a.applicantId}`} onClick={() => markViewed(a)} className="flex-shrink-0">
+                      <Link to={`/user/${a.applicantId}`} className="flex-shrink-0">
                         <UserAvatar src={a.applicantAvatar} name={a.applicantName} className="w-12 h-12" />
                       </Link>
                       <div className="min-w-0 flex-1">
@@ -534,7 +534,6 @@ const JobApplications = () => {
                           <div className="min-w-0">
                             <Link
                               to={`/user/${a.applicantId}`}
-                              onClick={() => markViewed(a)}
                               className="font-semibold text-sm text-card-foreground hover:text-primary block break-words"
                             >
                               {a.applicantName}
@@ -556,12 +555,12 @@ const JobApplications = () => {
 
                         <div className="flex flex-wrap items-center gap-1.5 mt-3">
                           <Button asChild size="sm" variant="secondary" className="h-8">
-                            <Link to={`/user/${a.applicantId}`} onClick={() => markViewed(a)}>
+                            <Link to={`/user/${a.applicantId}`}>
                               <Eye className="w-3.5 h-3.5" /> View profile
                             </Link>
                           </Button>
                           <Button asChild size="sm" variant="outline" className="h-8">
-                            <Link to={`/messages?to=${a.applicantId}`} onClick={() => markViewed(a)}>
+                            <Link to={`/messages?to=${a.applicantId}`}>
                               <MessageSquare className="w-3.5 h-3.5" /> Message
                             </Link>
                           </Button>
@@ -587,7 +586,7 @@ const JobApplications = () => {
                               <X className="w-3.5 h-3.5" /> Reject
                             </Button>
                           )}
-                          {a.status !== "new" && a.status !== "viewed" && (
+                          {a.status !== "viewed" && (
                             <Button
                               type="button"
                               size="sm"

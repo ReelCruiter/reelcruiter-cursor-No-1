@@ -4,6 +4,7 @@ import Logo from "@/components/Logo";
 import ProfileNavItem from "@/components/ProfileNavItem";
 import { useUnreadMessageCount } from "@/lib/messaging";
 import { useUnreadNotificationCount } from "@/lib/notificationsCount";
+import { formatBadgeCount } from "@/lib/notificationCopy";
 import { useUserMode } from "@/lib/userMode";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
@@ -54,7 +55,7 @@ const AppSidebar = () => {
               <span className="flex-1">{link.label}</span>
               {badge > 0 && (
                 <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-destructive text-destructive-foreground text-xs font-bold flex items-center justify-center">
-                  {badge > 99 ? "99+" : badge}
+                  {formatBadgeCount(badge)}
                 </span>
               )}
             </Link>

@@ -3,10 +3,18 @@ import { awaitCurrentUserId } from "@/lib/authCache";
 import UserAvatar from "@/components/UserAvatar";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { Bell, UserPlus, Heart, MessageCircle, MessageSquare, Loader2, Briefcase } from "lucide-react";
+import { Bell, UserPlus, Heart, MessageCircle, MessageSquare, Loader2, Briefcase, Star, X } from "lucide-react";
 import { Link } from "react-router-dom";
+import { Button } from "@/components/ui/button";
+import {
+  countUnreadNotifications,
+  isDecisionNotification,
+  notificationHeadline,
+  notificationPath,
+  type AppNotificationType,
+} from "@/lib/notificationCopy";
 
-type NotificationType = "follow" | "message" | "like" | "comment" | "application";
+type NotificationType = AppNotificationType;
 
 interface NotificationRow {
   id: string;
@@ -16,6 +24,8 @@ interface NotificationRow {
   post_id: string | null;
   message: string | null;
   read: boolean;
+  /** Step 3.2: seen = Alerts was opened since this arrived (badge cleared). */
+  seen?: boolean;
   created_at: string;
   role_context: "hiring" | "job_seeker";
 }
@@ -23,6 +33,7 @@ interface NotificationRow {
 interface ActorProfile {
   user_id: string;
   full_name: string | null;
+  company_name: string | null;
   avatar_url: string | null;
 }
 
@@ -38,24 +49,9 @@ const iconFor = (type: NotificationType) => {
     case "like": return Heart;
     case "comment": return MessageCircle;
     case "application": return Briefcase;
+    case "application_shortlisted": return Star;
+    case "application_rejected": return X;
   }
-};
-
-const labelFor = (type: NotificationType, name: string) => {
-  switch (type) {
-    case "follow": return `${name} started following you`;
-    case "message": return `${name} sent you a message`;
-    case "like": return `${name} liked your post`;
-    case "comment": return `${name} commented on your post`;
-    case "application": return `${name} applied to your job`;
-  }
-};
-
-const linkFor = (n: NotificationRow) => {
-  if (n.type === "message") return `/messages?to=${n.actor_id}`;
-  if (n.type === "application") return n.post_id ? `/my-jobs/${n.post_id}/applications` : "/my-jobs";
-  if (n.post_id && (n.type === "like" || n.type === "comment")) return `/post/${n.post_id}`;
-  return `/user/${n.actor_id}`;
 };
 
 const timeAgo = (iso: string) => {
@@ -75,6 +71,25 @@ const Notifications = () => {
   const [jobs, setJobs] = useState<Record<string, JobSummary>>({});
   const [loading, setLoading] = useState(true);
   const [userId, setUserId] = useState<string | null>(null);
+  const [markingAll, setMarkingAll] = useState(false);
+
+  // Step 3.2: opening Alerts marks everything seen — the badge clears,
+  // but items stay highlighted until tapped (read). Best-effort: before
+  // the Step 3.2 migration lands, the update simply fails and the old
+  // badge behaviour continues.
+  const markAllSeen = (uid: string) => {
+    setItems((prev) => prev.map((n) => (n.type === "message" ? n : { ...n, seen: true })));
+    supabase
+      .from("notifications")
+      .update({ seen: true })
+      .eq("recipient_id", uid)
+      .eq("read", false)
+      .eq("seen", false)
+      .neq("type", "message")
+      .then(({ error }) => {
+        if (error) console.error(error);
+      });
+  };
 
   const load = async () => {
     setLoading(true);
@@ -98,15 +113,16 @@ const Notifications = () => {
     }
     const rows = (data ?? []) as NotificationRow[];
     setItems(rows);
+    markAllSeen(uid);
 
     const actorIds = Array.from(new Set(rows.map((r) => r.actor_id)));
     if (actorIds.length > 0) {
       const { data: profiles } = await supabase
         .from("profiles")
-        .select("user_id, full_name, avatar_url")
+        .select("user_id, full_name, company_name, avatar_url")
         .in("user_id", actorIds);
       const map: Record<string, ActorProfile> = {};
-      (profiles ?? []).forEach((p) => { map[p.user_id] = p; });
+      (profiles ?? []).forEach((p) => { map[p.user_id] = p as ActorProfile; });
       setActors(map);
     }
 
@@ -140,45 +156,95 @@ const Notifications = () => {
         async (payload) => {
           const row = payload.new as NotificationRow;
           setItems((prev) => [row, ...prev]);
+          // A notification arriving while Alerts is open is seen at once,
+          // so the badge stays clear.
+          if (row.type !== "message") {
+            supabase
+              .from("notifications")
+              .update({ seen: true })
+              .eq("id", row.id)
+              .then(({ error }) => {
+                if (error) console.error(error);
+              });
+          }
           if (!actors[row.actor_id]) {
             const { data } = await supabase
               .from("profiles")
-              .select("user_id, full_name, avatar_url")
+              .select("user_id, full_name, company_name, avatar_url")
               .eq("user_id", row.actor_id)
               .maybeSingle();
-            if (data) setActors((a) => ({ ...a, [row.actor_id]: data }));
+            if (data) setActors((a) => ({ ...a, [row.actor_id]: data as ActorProfile }));
+          }
+          if (row.post_id && !jobs[row.post_id]) {
+            const { data } = await supabase
+              .from("posts")
+              .select("id, job_title")
+              .eq("id", row.post_id)
+              .maybeSingle();
+            if (data) setJobs((j) => ({ ...j, [data.id]: data as JobSummary }));
           }
         }
       )
       .subscribe();
     return () => { supabase.removeChannel(channel); };
-  }, [userId, actors]);
+  }, [userId, actors, jobs]);
+
+  // Mark read (and seen). Pre-migration the `seen` column does not exist
+  // yet, so fall back to a read-only update rather than failing the tap.
+  const persistRead = async (
+    apply: (patch: { read: boolean; seen?: boolean }) => PromiseLike<{ error: unknown }>,
+  ): Promise<boolean> => {
+    const first = await apply({ read: true, seen: true });
+    if (!first.error) return true;
+    const second = await apply({ read: true });
+    return !second.error;
+  };
 
   const markNotificationRead = (notificationId: string) => {
-    setItems((prev) => prev.map((n) => (n.id === notificationId ? { ...n, read: true } : n)));
-    supabase
-      .from("notifications")
-      .update({ read: true })
-      .eq("id", notificationId)
-      .eq("read", false)
-      .then(({ error }) => {
-        if (error) {
-          console.error(error);
-          setItems((prev) => prev.map((n) => (n.id === notificationId ? { ...n, read: false } : n)));
-        }
-      });
+    setItems((prev) => prev.map((n) => (n.id === notificationId ? { ...n, read: true, seen: true } : n)));
+    void persistRead((patch) =>
+      supabase
+        .from("notifications")
+        .update(patch)
+        .eq("id", notificationId)
+        .eq("read", false),
+    ).then((ok) => {
+      if (!ok) {
+        setItems((prev) => prev.map((n) => (n.id === notificationId ? { ...n, read: false } : n)));
+      }
+    });
+  };
+
+  const markAllRead = () => {
+    if (!userId || markingAll) return;
+    setMarkingAll(true);
+    const previous = items;
+    setItems((prev) =>
+      prev.map((n) => (n.type === "message" ? n : { ...n, read: true, seen: true }))
+    );
+    void persistRead((patch) =>
+      supabase
+        .from("notifications")
+        .update(patch)
+        .eq("recipient_id", userId)
+        .eq("read", false)
+        .neq("type", "message"),
+    ).then((ok) => {
+      setMarkingAll(false);
+      if (!ok) setItems(previous);
+    });
   };
 
   // Notifications tab excludes messages (handled in Messages tab).
-  // All other activity (follows, likes, comments, applications) is shown together,
-  // so the unread badge always matches the list count.
+  // All other activity (follows, likes, comments, applications and
+  // application decisions) is shown together.
   const visible = items.filter((n) => n.type !== "message");
-  const unread = visible.filter((n) => !n.read).length;
+  const unread = countUnreadNotifications(visible);
 
   return (
     <Layout>
       <div className="container py-8 max-w-2xl">
-        <div className="mb-6">
+        <div className="mb-6 flex items-start justify-between gap-3">
           <div>
             <h1 className="text-3xl font-heading font-bold text-foreground flex items-center gap-2">
               <Bell className="w-7 h-7" /> Notifications
@@ -187,6 +253,18 @@ const Notifications = () => {
               {unread > 0 ? `${unread} unread` : "You're all caught up"}
             </p>
           </div>
+          {unread > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={markAllRead}
+              disabled={markingAll}
+              className="flex-shrink-0 mt-1"
+            >
+              {markingAll ? "Marking…" : "Mark all as read"}
+            </Button>
+          )}
         </div>
 
         {loading ? (
@@ -203,15 +281,26 @@ const Notifications = () => {
             {visible.map((n) => {
               const Icon = iconFor(n.type);
               const actor = actors[n.actor_id];
-              const name = actor?.full_name || "Someone";
+              const decision = isDecisionNotification(n.type);
+              // Decision notifications come from an employer: prefer the
+              // company name so "Cafe Central decided…" reads naturally.
+              const name =
+                (decision ? actor?.company_name?.trim() || actor?.full_name : actor?.full_name) ||
+                "Someone";
               const job = n.post_id ? jobs[n.post_id] : undefined;
-              const jobTitle = job?.job_title?.trim() || null;
-              // Avoid showing the same string twice (e.g. "Applied to your job"
-              // already in the headline). Prefer job title on the second line.
-              const headline = labelFor(n.type, name);
+              // Decision notifications store the job title as a snapshot in
+              // `message`, so the headline survives post edits/deletes.
+              const jobTitle =
+                job?.job_title?.trim() || (decision ? n.message?.trim() || null : null);
+              const headline = notificationHeadline(n.type, name, { jobTitle });
               let secondary: string | null = null;
               if (n.type === "application") {
                 secondary = jobTitle ? `Job: ${jobTitle}` : null;
+              } else if (decision) {
+                secondary =
+                  n.type === "application_shortlisted"
+                    ? `Good news from ${name} — tap to see your application.`
+                    : "Tap to see your applications.";
               } else if (n.type === "comment" && n.message) {
                 secondary = `"${n.message}"`;
               } else if (n.message && n.message.trim() && n.message.trim() !== headline) {
@@ -220,7 +309,7 @@ const Notifications = () => {
               return (
                 <li key={n.id}>
                   <Link
-                    to={linkFor(n)}
+                    to={notificationPath(n.type, n.actor_id, n.post_id)}
                     onClick={() => {
                       if (!n.read) markNotificationRead(n.id);
                     }}
@@ -236,10 +325,16 @@ const Notifications = () => {
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="text-sm text-card-foreground">
-                        <span className="font-semibold">{name}</span>{" "}
-                        <span className="text-muted-foreground">
-                          {headline.replace(name, "").trim()}
-                        </span>
+                        {decision ? (
+                          <span className="font-semibold">{headline}</span>
+                        ) : (
+                          <>
+                            <span className="font-semibold">{name}</span>{" "}
+                            <span className="text-muted-foreground">
+                              {headline.replace(name, "").trim()}
+                            </span>
+                          </>
+                        )}
                       </p>
                       {secondary && (
                         <p className="text-xs text-muted-foreground truncate mt-0.5">{secondary}</p>

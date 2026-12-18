@@ -23,6 +23,7 @@ import {
   readAutoplayEnvironment,
   selectActiveVideo,
 } from "@/lib/feedAutoplay";
+import { classifyPlayRejection } from "@/lib/videoPlaybackError";
 import { sharePost } from "@/lib/sharePost";
 
 // Step 2.4: single-video autoplay coordinator.
@@ -35,17 +36,31 @@ interface FeedVideoEntry {
   el: HTMLVideoElement | null;
   ratio: number;
   ready: boolean;
+  /** Step 3.2: browser proved it cannot decode this file — never autoplay. */
+  unplayable: boolean;
+  onUnsupported?: () => void;
 }
 const feedVideos = new Map<string, FeedVideoEntry>();
 const userPausedIds = new Set<string>();
 let userPlayId: string | null = null;
 let unmutedId: string | null = null;
 
-function safePlay(v: HTMLVideoElement) {
+function safePlay(v: HTMLVideoElement, entry?: FeedVideoEntry) {
   v.playsInline = true;
   const p = v.play();
   if (p && typeof p.catch === "function") {
-    p.catch(() => { /* autoplay blocked — user can tap to play */ });
+    p.catch((err) => {
+      // Step 3.2: a NotSupportedError rejection means this browser can
+      // never decode the file — mark it unplayable so the coordinator
+      // stops counting it as playing and the card shows the honest
+      // unsupported state instead of a play button that does nothing.
+      if (entry && classifyPlayRejection(err) === "unsupported") {
+        entry.unplayable = true;
+        entry.onUnsupported?.();
+        recomputeFeedAutoplay();
+      }
+      /* otherwise: autoplay blocked — user can tap to play */
+    });
   }
 }
 function safePause(v: HTMLVideoElement | null) {
@@ -60,7 +75,7 @@ function recomputeFeedAutoplay() {
     return;
   }
   const candidates = [...feedVideos.entries()]
-    .filter(([, e]) => e.el && e.ready)
+    .filter(([, e]) => e.el && e.ready && !e.unplayable)
     .map(([id, e]) => ({ id, ratio: e.ratio }));
   const activeId = selectActiveVideo({
     candidates,
@@ -73,7 +88,7 @@ function recomputeFeedAutoplay() {
     if (id === activeId) {
       // Only one audible video: everything else stays muted (and paused).
       e.el.muted = id !== unmutedId;
-      if (e.el.paused) safePlay(e.el);
+      if (e.el.paused) safePlay(e.el, e);
     } else {
       safePause(e.el);
     }
@@ -94,6 +109,7 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
   );
   const [shouldMountVideo, setShouldMountVideo] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
+  const [videoUnsupported, setVideoUnsupported] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [liked, setLiked] = useState(false);
   const [likeCount, setLikeCount] = useState(0);
@@ -111,6 +127,7 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
 
   useEffect(() => {
     setVideoReady(false);
+    setVideoUnsupported(false);
   }, [post.videoUrl]);
   const isOwnPost = !!currentUserId && post.userId === currentUserId;
   const isJobListing = isEmployerPost(post);
@@ -234,7 +251,7 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
   // viewport so ratios are never inflated by the mount margin.
   useEffect(() => {
     ensureVisibilityListener();
-    const entry: FeedVideoEntry = { el: null, ratio: 0, ready: false };
+    const entry: FeedVideoEntry = { el: null, ratio: 0, ready: false, unplayable: false };
     feedVideos.set(post.id, entry);
     const mountObserver = new IntersectionObserver(
       ([e]) => {
@@ -277,9 +294,11 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
     const entry = feedVideos.get(post.id);
     if (!entry) return;
     entry.el = videoRef.current;
-    entry.ready = videoReady;
+    entry.ready = videoReady && !videoUnsupported;
+    entry.unplayable = videoUnsupported;
+    entry.onUnsupported = () => setVideoUnsupported(true);
     recomputeFeedAutoplay();
-  }, [post.id, post.videoUrl, shouldMountVideo, videoReady]);
+  }, [post.id, post.videoUrl, shouldMountVideo, videoReady, videoUnsupported]);
 
   const handleVideoReady = () => {
     setVideoReady(true);
@@ -290,7 +309,9 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
   const togglePlayPause = (e: React.MouseEvent) => {
     e.stopPropagation();
     const v = videoRef.current;
-    if (!v || !videoReady) {
+    // Step 3.2: an undecodable video can't start — tapping opens the
+    // post (where the same honest message shows) instead of doing nothing.
+    if (!v || !videoReady || videoUnsupported) {
       navigate(`/post/${post.id}`);
       return;
     }
@@ -360,6 +381,7 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
             onCanPlay={handleVideoReady}
             onPlay={() => setIsPlaying(true)}
             onPause={() => setIsPlaying(false)}
+            onUnsupported={() => setVideoUnsupported(true)}
           />
         ) : post.videoUrl ? (
           signedPoster ? (
@@ -374,17 +396,20 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
             <Play className="w-10 h-10 text-muted-foreground" />
           </div>
         )}
-        <div
-          className={`absolute inset-0 bg-foreground/20 flex items-center justify-center transition-opacity pointer-events-none ${
-            isPlaying ? "opacity-0 group-hover:opacity-100" : "opacity-100"
-          }`}
-          aria-hidden
-        >
-          <div className="w-14 h-14 rounded-full bg-card/90 flex items-center justify-center">
-            <Play className="w-6 h-6 text-primary ml-0.5" />
+        {/* Step 3.2: no play affordance on a video this browser can't decode. */}
+        {!videoUnsupported && (
+          <div
+            className={`absolute inset-0 bg-foreground/20 flex items-center justify-center transition-opacity pointer-events-none ${
+              isPlaying ? "opacity-0 group-hover:opacity-100" : "opacity-100"
+            }`}
+            aria-hidden
+          >
+            <div className="w-14 h-14 rounded-full bg-card/90 flex items-center justify-center">
+              <Play className="w-6 h-6 text-primary ml-0.5" />
+            </div>
           </div>
-        </div>
-        {post.videoUrl && videoReady && (
+        )}
+        {post.videoUrl && videoReady && !videoUnsupported && (
           <button
             onClick={toggleMute}
             aria-label={muted ? "Unmute video" : "Mute video"}

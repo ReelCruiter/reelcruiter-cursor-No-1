@@ -3,6 +3,7 @@ import { Lock, RotateCcw, VideoOff } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { seekToFirstFrame, useSecureVideoUrl } from "@/lib/videoUrl";
 import { videoAccessState } from "@/lib/videoAccess";
+import { classifyMediaErrorCode, mediaErrorCodeOf } from "@/lib/videoPlaybackError";
 
 type Props = Omit<React.VideoHTMLAttributes<HTMLVideoElement>, "src"> & {
   src: string;
@@ -10,6 +11,8 @@ type Props = Omit<React.VideoHTMLAttributes<HTMLVideoElement>, "src"> & {
   fallback?: React.ReactNode;
   /** Stream via signed URL (fast start). Default false uses blob for harder downloads. */
   streamDirectly?: boolean;
+  /** Called once when the browser proves it cannot decode this file. */
+  onUnsupported?: () => void;
 };
 
 /**
@@ -27,6 +30,14 @@ type Props = Omit<React.VideoHTMLAttributes<HTMLVideoElement>, "src"> & {
  *   inline playback without it — the own-profile player lacked it).
  * - A paused video with no poster seeks to its first real frame once
  *   metadata loads, so cards show a frame instead of black.
+ *
+ * Step 3.2 decode honesty:
+ * - A decode/src-not-supported media error (e.g. an HEVC phone video in
+ *   a browser without an HEVC decoder) is NOT retried — re-signing can
+ *   never fix a codec. The player shows the poster with "This video
+ *   can't be played in this browser" instead of a frozen dark frame
+ *   with a play button that does nothing. Network errors keep the
+ *   Step 2.1 re-sign + Try again path.
  */
 const SecureVideo = forwardRef<HTMLVideoElement, Props>(function SecureVideo(
   {
@@ -38,6 +49,7 @@ const SecureVideo = forwardRef<HTMLVideoElement, Props>(function SecureVideo(
     onLoadedData,
     onLoadedMetadata,
     onError,
+    onUnsupported,
     poster,
     className,
     ...rest
@@ -47,10 +59,12 @@ const SecureVideo = forwardRef<HTMLVideoElement, Props>(function SecureVideo(
   const { url, loading, error, accessBlocked, retry } = useSecureVideoUrl(src, { streamDirectly });
   const navigate = useNavigate();
   const [playbackFailed, setPlaybackFailed] = useState(false);
+  const [unsupported, setUnsupported] = useState(false);
   const autoRetriedRef = useRef(false);
 
   useEffect(() => {
     setPlaybackFailed(false);
+    setUnsupported(false);
     autoRetriedRef.current = false;
   }, [src]);
 
@@ -79,10 +93,33 @@ const SecureVideo = forwardRef<HTMLVideoElement, Props>(function SecureVideo(
     );
   }
 
-  if (!url || error || playbackFailed) {
+  if (!url || error || playbackFailed || unsupported) {
     // Fail closed, but never silently: no playable source is exposed here.
     // Step 2.4: signed-out viewers get a sign-in prompt, not a fake error.
-    const state = videoAccessState({ accessBlocked, error, playbackFailed });
+    const state = videoAccessState({ accessBlocked, error, playbackFailed, unsupported });
+    if (state === "unsupported") {
+      // Step 3.2: this browser cannot decode the file. No Try again —
+      // retrying cannot fix a codec. Show the poster when we have one.
+      return (
+        <div
+          className={`relative bg-black overflow-hidden ${className ?? "w-full h-full"}`}
+          role="status"
+        >
+          {poster && (
+            <img
+              src={poster}
+              alt=""
+              className="absolute inset-0 w-full h-full object-cover opacity-60"
+              aria-hidden
+            />
+          )}
+          <div className="relative w-full h-full flex flex-col items-center justify-center gap-2 text-center px-4 py-6">
+            <VideoOff className="w-6 h-6 text-card/70" aria-hidden />
+            <p className="text-xs text-card/80">This video can’t be played in this browser.</p>
+          </div>
+        </div>
+      );
+    }
     if (state === "locked") {
       return (
         <div
@@ -144,6 +181,15 @@ const SecureVideo = forwardRef<HTMLVideoElement, Props>(function SecureVideo(
       }}
       onError={(e) => {
         onError?.(e);
+        const kind = classifyMediaErrorCode(mediaErrorCodeOf(e.currentTarget));
+        if (kind === "unsupported") {
+          // Codec failure: re-signing cannot help. Say so honestly and
+          // let the parent drop this video from autoplay/play affordances.
+          setUnsupported(true);
+          onUnsupported?.();
+          return;
+        }
+        if (kind === "ignore") return;
         if (!autoRetriedRef.current) {
           // One automatic re-sign (e.g. the signed URL expired mid-session).
           autoRetriedRef.current = true;

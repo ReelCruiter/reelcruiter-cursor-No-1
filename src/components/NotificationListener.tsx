@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/authCache";
-import { notificationHeadline, notificationPath, type AppNotificationType } from "@/lib/notificationCopy";
+import { isDecisionNotification, notificationHeadline, notificationPath, type AppNotificationType } from "@/lib/notificationCopy";
 import { dispatchNotificationEmail } from "@/lib/notificationEmail";
 import { dispatchNotificationPush } from "@/lib/notificationPush";
 import { syncPushSubscriptionOnLogin } from "@/lib/pushNotifications";
@@ -58,7 +58,11 @@ const NotificationListener = () => {
           const hiring = actor?.active_mode === "hiring";
           const name =
             (hiring ? actor?.company_name : actor?.full_name)?.trim() || "Someone";
-          const headline = notificationHeadline(row.type, name);
+          // Decision notifications store the job title in `message`.
+          const decision = isDecisionNotification(row.type);
+          const headline = notificationHeadline(row.type, name, {
+            jobTitle: decision ? row.message : null,
+          });
           const path = notificationPath(row.type, row.actor_id, row.post_id);
 
           const onMessagesPage = location.pathname.startsWith("/messages");
@@ -66,7 +70,8 @@ const NotificationListener = () => {
 
           if (showToast) {
             toast(headline, {
-              description: row.message || undefined,
+              // For decisions the job title is already in the headline.
+              description: decision ? undefined : row.message || undefined,
               action: {
                 label: "View",
                 onClick: () => navigate(path),

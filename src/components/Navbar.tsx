@@ -3,6 +3,7 @@ import { Rss, Bell, PlusSquare, MessageSquare } from "lucide-react";
 import ProfileNavItem from "@/components/ProfileNavItem";
 import { useUnreadMessageCount } from "@/lib/messaging";
 import { useUnreadNotificationCount } from "@/lib/notificationsCount";
+import { formatBadgeCount } from "@/lib/notificationCopy";
 import { useUserMode } from "@/lib/userMode";
 
 const navLinks = [
@@ -56,7 +57,7 @@ const Navbar = () => {
                 <Icon className={`${link.highlight ? "w-6 h-6" : "w-5 h-5"}`} />
                 {badge > 0 && (
                   <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-destructive text-destructive-foreground text-[10px] font-bold flex items-center justify-center border-2 border-card">
-                    {badge > 99 ? "99+" : badge}
+                    {formatBadgeCount(badge)}
                   </span>
                 )}
               </div>

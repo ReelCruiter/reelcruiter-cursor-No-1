@@ -15,7 +15,9 @@ const statusStyles: Record<string, string> = {
 };
 const statusLabel: Record<string, string> = {
   new: "Submitted",
-  viewed: "Viewed",
+  // Step 3.2: "viewed" is now set only by the employer's explicit
+  // Mark reviewed action, so candidates see "Reviewed".
+  viewed: "Reviewed",
   shortlisted: "Shortlisted",
   rejected: "Not selected",
 };
