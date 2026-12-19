@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   countUnreadNotifications,
@@ -156,5 +157,32 @@ describe("decision copy and deep-links", () => {
     expect(isDecisionNotification("application_rejected")).toBe(true);
     expect(isDecisionNotification("application")).toBe(false);
     expect(isDecisionNotification("like")).toBe(false);
+  });
+});
+
+describe("decision trigger migration (Step 3.2 ambiguity fix)", () => {
+  const migration = readFileSync(
+    "supabase/migrations/20261219080000_step32_trigger_fix.sql",
+    "utf8"
+  );
+
+  it("replaces the trigger function with collision-free variable names", () => {
+    expect(migration).toContain(
+      "CREATE OR REPLACE FUNCTION public.notify_application_decision()"
+    );
+    expect(migration).toContain("v_owner_id UUID;");
+    expect(migration).toContain("v_job_title TEXT;");
+    // The live bug: a bare `job_title` variable shadowed posts.job_title.
+    expect(migration).not.toMatch(/(^|\s)job_title TEXT;/m);
+    expect(migration).not.toContain("INTO owner_id, job_title");
+  });
+
+  it("alias-qualifies the post lookup and keeps the decision logic", () => {
+    expect(migration).toContain(
+      "SELECT p.user_id, p.job_title INTO v_owner_id, v_job_title"
+    );
+    expect(migration).toContain("WHERE p.id = NEW.post_id");
+    expect(migration).toContain("NEW.status NOT IN ('shortlisted', 'rejected')");
+    expect(migration).toContain("LEFT(NULLIF(TRIM(v_job_title), ''), 140)");
   });
 });
