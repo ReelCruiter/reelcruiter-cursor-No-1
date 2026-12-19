@@ -19,6 +19,7 @@ import {
 import { useProfileStore } from "@/lib/profileStore";
 import { reprocessStoredCvBlur, uploadResumeFile } from "@/lib/uploadResumeFile";
 import { blurToggleMessage, shouldReprocessStoredCv } from "@/lib/resumeBlurSetting";
+import { cvHelperCopy } from "@/lib/resumeCopy";
 
 interface JobSeekerResumeSectionProps {
   variant: "profile" | "edit";
@@ -112,9 +113,11 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
     }
   };
 
+  // Step 3.4b: honest copy per state — auto-fill is first-upload only;
+  // replacing a CV swaps the file and leaves the profile untouched.
   const introCopy =
     variant === "edit"
-      ? "Upload a PDF to auto fill Bio and location. Recruiters can preview it on your profile."
+      ? cvHelperCopy(hasResume)
       : "Recruiters can open your full CV from this section.";
 
   const body = (
@@ -219,7 +222,7 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
           <div className="space-y-1">
             <p className="text-sm font-semibold text-foreground">No PDF uploaded yet</p>
             <p className="text-xs text-muted-foreground max-w-sm mx-auto leading-relaxed">
-              Upload a PDF to auto fill Bio and location on your profile.
+              {cvHelperCopy(hasResume)}
             </p>
           </div>
           <Button

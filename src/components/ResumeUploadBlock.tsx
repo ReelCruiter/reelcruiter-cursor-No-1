@@ -9,6 +9,7 @@ import {
   type UploadResumeOutcome,
 } from "@/lib/uploadResumeFile";
 import { useProfileStore } from "@/lib/profileStore";
+import { cvHelperCopy } from "@/lib/resumeCopy";
 
 interface ResumeUploadBlockProps {
   compact?: boolean;
@@ -28,6 +29,7 @@ const ResumeUploadBlock = ({
   // Step 1.3: the blur toggle is a persisted profile preference (default
   // ON), not throwaway component state that reset on reload.
   const blurPhoneOnCv = useProfileStore((s) => s.profile.blurPhoneOnCv);
+  const hasResume = useProfileStore((s) => Boolean(s.profile.resumeUrl));
   const updateProfile = useProfileStore((s) => s.updateProfile);
   const saveProfileToDb = useProfileStore((s) => s.saveProfileToDb);
 
@@ -62,9 +64,7 @@ const ResumeUploadBlock = ({
   return (
     <div className="space-y-3">
       {!compact && (
-        <p className="text-xs text-muted-foreground">
-          Upload a PDF to auto fill your About section and location.
-        </p>
+        <p className="text-xs text-muted-foreground">{cvHelperCopy(hasResume)}</p>
       )}
 
       <div className="flex items-start justify-between gap-3 rounded-lg border border-border bg-muted/30 px-3 py-3">
