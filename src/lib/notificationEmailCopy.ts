@@ -4,7 +4,7 @@
  * Phase 5 (emails): the edge function
  * supabase/functions/process-notification-email/index.ts mirrors this
  * module (Deno functions in this repo are standalone), and the
- * migration 20261219210000_phase5_emails.sql queues the same types.
+ * migration 20261219220000_phase5_outbox_fix.sql queues the same types.
  * Tests read both files so the three cannot drift apart.
  *
  * Rules:
@@ -67,6 +67,25 @@ export function listUnsubscribeHeader(siteUrl: string): string {
 export function resolveFromAddress(configured: string | undefined | null): string {
   const value = configured?.trim();
   return value ? value : "ReelCruiter <notifications@reelcruiter.com>";
+}
+
+export type OutboxRowDecision = "process" | "already_sent" | "previously_failed" | "not_due";
+
+/**
+ * What to do with one live outbox row. The live table has only
+ * notification_id, created_at, sent_at, last_error and not_before:
+ * sent_at set means sent (or closed), last_error set means the row
+ * failed once and is never retried, and not_before gates delayed
+ * message emails. Mirrors processOne in the edge function.
+ */
+export function outboxRowDecision(
+  row: { sent_at: string | null; last_error: string | null; not_before: string | null },
+  now: Date,
+): OutboxRowDecision {
+  if (row.sent_at) return "already_sent";
+  if (row.last_error) return "previously_failed";
+  if (row.not_before && Date.parse(row.not_before) > now.getTime()) return "not_due";
+  return "process";
 }
 
 export type MessageEmailDecision = "send" | "not_due" | "already_read";

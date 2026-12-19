@@ -9,8 +9,15 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 // - {"notification_id": "..."} processes one queued email (instant
 //   dispatch from the queue trigger).
 // - {"process_due": true} drains every due outbox row. pg_cron calls
-//   this every minute (see migration 20261219210000_phase5_emails.sql);
-//   it is what sends delayed message emails and retries missed sends.
+//   this every minute (see migration 20261219220000_phase5_outbox_fix.sql);
+//   it is what sends delayed message emails.
+//
+// Live outbox schema (verified 2026-12-19): notification_id (PK),
+// created_at, sent_at (NULL = unsent), last_error, not_before. There
+// are no extra tracking columns. Retry rule: the drain only
+// picks rows with sent_at IS NULL AND last_error IS NULL. A failed
+// send records last_error and is then excluded forever, so stale rows
+// can never resend in a loop. There is no automatic retry by design.
 //
 // Rules: application, follow and decision emails are instant. Message
 // emails are due 15 minutes after the notification (outbox.not_before)
@@ -154,7 +161,7 @@ async function processOne(
 ): Promise<ProcessResult> {
   const { data: outbox } = await admin
     .from("notification_email_outbox")
-    .select("notification_id, sent_at, not_before")
+    .select("notification_id, sent_at, last_error, not_before")
     .eq("notification_id", notificationId)
     .maybeSingle();
 
@@ -164,6 +171,12 @@ async function processOne(
 
   if (outbox.sent_at) {
     return { sent: false, skipped: true, reason: "already sent" };
+  }
+
+  // A row with last_error already failed once. It is closed for good:
+  // no retries, so stale rows can never resend in a loop.
+  if (outbox.last_error) {
+    return { sent: false, skipped: true, reason: "previously failed" };
   }
 
   // Delayed rows (message emails) stay queued until due. The drain
@@ -310,10 +323,13 @@ async function processOne(
 }
 
 async function processDue(admin: ReturnType<typeof createClient>) {
+  // Due = unsent, never failed, and past its not_before time. Rows
+  // with a last_error are excluded on purpose (no infinite retry).
   const { data: due } = await admin
     .from("notification_email_outbox")
     .select("notification_id")
     .is("sent_at", null)
+    .is("last_error", null)
     .lte("not_before", new Date().toISOString())
     .order("not_before", { ascending: true })
     .limit(50);
