@@ -383,6 +383,7 @@ export type Database = {
           description: string | null
           desired_role: string | null
           experience_level: string | null
+          expires_at: string | null
           full_address: string | null
           hidden_from_feed: boolean
           id: string
@@ -392,6 +393,10 @@ export type Database = {
           job_title: string
           job_type: string | null
           openings: number | null
+          pay_amount: number | null
+          pay_amount_max: number | null
+          pay_currency: string | null
+          pay_period: string | null
           post_kind: string | null
           preferred_location: string | null
           salary: string | null
@@ -413,6 +418,7 @@ export type Database = {
           description?: string | null
           desired_role?: string | null
           experience_level?: string | null
+          expires_at?: string | null
           full_address?: string | null
           hidden_from_feed?: boolean
           id?: string
@@ -422,6 +428,10 @@ export type Database = {
           job_title: string
           job_type?: string | null
           openings?: number | null
+          pay_amount?: number | null
+          pay_amount_max?: number | null
+          pay_currency?: string | null
+          pay_period?: string | null
           post_kind?: string | null
           preferred_location?: string | null
           salary?: string | null
@@ -443,6 +453,7 @@ export type Database = {
           description?: string | null
           desired_role?: string | null
           experience_level?: string | null
+          expires_at?: string | null
           full_address?: string | null
           hidden_from_feed?: boolean
           id?: string
@@ -452,6 +463,10 @@ export type Database = {
           job_title?: string
           job_type?: string | null
           openings?: number | null
+          pay_amount?: number | null
+          pay_amount_max?: number | null
+          pay_currency?: string | null
+          pay_period?: string | null
           post_kind?: string | null
           preferred_location?: string | null
           salary?: string | null

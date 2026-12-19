@@ -11,6 +11,8 @@ import { fetchLikeStats, fetchCommentCount, toggleLike } from "@/lib/interaction
 import { applyToPost, reapplyToPost, withdrawApplication, manageJobApplicationsPath } from "@/lib/applications";
 import { useAppliedJobsStore } from "@/lib/appliedJobsStore";
 import { candidateApplyState } from "@/lib/appliedJobs";
+import { displayPay } from "@/lib/jobPay";
+import { jobListingStatus } from "@/lib/applications";
 import { postKindOf, postBadge } from "@/lib/feedCards";
 import { useAuth } from "@/lib/authCache";
 import { isEmployerPost } from "@/lib/posts";
@@ -153,6 +155,11 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
   }, [post.videoUrl]);
   const isOwnPost = !!currentUserId && post.userId === currentUserId;
   const isJobListing = isEmployerPost(post);
+  // Step 3.4: expired jobs stay visible on profiles/saved lists with a
+  // clear Expired state instead of an Apply button.
+  const listingStatus = isJobListing ? jobListingStatus(post) : "active";
+  const isExpired = listingStatus === "expired";
+  const payLabel = displayPay(post);
   const { savedIds, toggleSave, userId } = useSavedJobs();
   const saved = savedIds.has(post.id);
 
@@ -247,6 +254,11 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
     }
     if (post.userId === currentUserId) {
       toast.error("You can't apply to your own job");
+      return;
+    }
+    // Step 3.4: expired jobs can't be applied to (withdraw stays possible).
+    if (isExpired && applyState.action !== "withdraw") {
+      toast.error("This job has expired and is no longer accepting applications");
       return;
     }
     setPendingConfirm(applyState.action);
@@ -590,11 +602,11 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
               <span className="font-medium text-card-foreground/80">Looking for:</span>{" "}
               {formatJobTypeLabels(post.jobType)}
             </span>
-            {post.salary && (
+            {payLabel && (
               <span className="flex items-center gap-1">
                 <DollarSign className="w-3 h-3" />
                 <span className="font-medium text-card-foreground/80">Expected:</span>{" "}
-                {post.salary}
+                {payLabel}
               </span>
             )}
             {post.immediateStart && (
@@ -619,10 +631,16 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
               <Briefcase className="w-3 h-3" />
               {formatJobTypeLabels(post.jobType)}
             </span>
-            {post.salary && (
+            {payLabel && (
               <span className="flex items-center gap-1">
                 <DollarSign className="w-3 h-3" />
-                {post.salary}
+                {payLabel}
+              </span>
+            )}
+            {isExpired && (
+              <span className="flex items-center gap-1 font-semibold text-destructive">
+                <Clock className="w-3 h-3" />
+                Expired
               </span>
             )}
             <span className="flex items-center gap-1">
@@ -680,7 +698,17 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
           </span>
 
           {/* Apply button for hiring posts — full width on its own row to avoid overflow on small screens */}
-          {isJobListing && (
+          {isJobListing && isExpired && !isOwnPost && applyState.action !== "withdraw" ? (
+            <button
+              type="button"
+              disabled
+              aria-label="This job has expired"
+              className="basis-full flex items-center justify-center gap-1.5 text-sm font-semibold px-4 py-2 rounded-lg bg-muted text-muted-foreground cursor-not-allowed"
+            >
+              <Clock className="w-3.5 h-3.5" />
+              Expired
+            </button>
+          ) : isJobListing && (
             <button
               type="button"
               onClick={isOwnPost ? handleManageJob : handleApply}

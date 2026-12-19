@@ -3,6 +3,8 @@ import type { VideoPost } from "@/lib/models";
 import { jobTypeLabels } from "@/lib/models";
 import { awaitCurrentUserId } from "@/lib/authCache";
 import { captureVideoThumbnailFrame } from "@/lib/videoPoster";
+import { expiryForNewJob } from "@/lib/jobExpiry";
+import { formatStructuredPay, type StructuredPay } from "@/lib/jobPay";
 
 export interface CreatePostInput {
   tag: "job-seeker" | "hiring";
@@ -11,6 +13,8 @@ export interface CreatePostInput {
   category: string;
   jobType: VideoPost["jobType"] | VideoPost["jobType"][];
   salary?: string;
+  /** Step 3.4 structured pay; `salary` text is derived from it. */
+  pay?: StructuredPay;
   city: string;
   country: string;
   isPublic: boolean;
@@ -37,6 +41,11 @@ export interface DbPostRow {
   category: string | null;
   job_type: VideoPost["jobType"] | null;
   salary: string | null;
+  pay_amount?: number | null;
+  pay_amount_max?: number | null;
+  pay_currency?: string | null;
+  pay_period?: string | null;
+  expires_at?: string | null;
   city: string | null;
   country: string | null;
   video_url: string | null;
@@ -229,6 +238,11 @@ export const dbRowToVideoPost = (
   location: { city: row.city || "", country: row.country || "" },
   jobType: (row.job_type || "full-time") as VideoPost["jobType"],
   salary: row.salary || undefined,
+  payAmount: row.pay_amount ?? undefined,
+  payAmountMax: row.pay_amount_max ?? undefined,
+  payCurrency: row.pay_currency || undefined,
+  payPeriod: row.pay_period || undefined,
+  expiresAt: row.expires_at || undefined,
   videoUrl: row.video_url || "",
   thumbnail: row.thumbnail_url || "",
   likes: 0,
@@ -299,35 +313,67 @@ export async function createPost(input: CreatePostInput): Promise<{ id: string |
   const upload = await uploadPostVideoWithThumbnail(input.videoFile, userId);
   if (upload.error || !upload.videoUrl) return { id: null, error: upload.error || "Video upload failed" };
 
-  const { data, error } = await supabase
+  const payText = input.pay ? formatStructuredPay(input.pay) : "";
+  const payload: Record<string, unknown> = {
+    user_id: userId,
+    tag: input.tag,
+    post_kind: "hiring",
+    job_title: input.jobTitle,
+    description: input.description,
+    category: input.category,
+    job_type: normalizeJobTypesForDb(input.jobType),
+    // Structured pay also fills the legacy text column so older
+    // displays keep working.
+    salary: payText || input.salary || null,
+    pay_amount: input.pay?.amount ?? null,
+    pay_amount_max: input.pay?.amountMax ?? null,
+    pay_currency: input.pay?.currency ?? null,
+    pay_period: input.pay?.period ?? null,
+    city: input.city,
+    country: input.country,
+    video_url: upload.videoUrl,
+    thumbnail_url: upload.thumbnailUrl,
+    is_public: input.isPublic,
+    hidden_from_feed: input.hiddenFromFeed,
+    work_arrangement: input.workArrangement || null,
+    experience_level: input.experienceLevel || null,
+    openings: input.openings ?? null,
+    apply_url: input.applyUrl || null,
+    deadline: input.deadline || null,
+    expires_at: expiryForNewJob(input.deadline),
+    full_address: input.fullAddress?.trim() || null,
+    address_visibility: input.addressVisibility || "full",
+  };
+  let { data, error } = await supabase
     .from("posts")
-    .insert({
-      user_id: userId,
-      tag: input.tag,
-      post_kind: "hiring",
-      job_title: input.jobTitle,
-      description: input.description,
-      category: input.category,
-      job_type: normalizeJobTypesForDb(input.jobType),
-      salary: input.salary || null,
-      city: input.city,
-      country: input.country,
-      video_url: upload.videoUrl,
-      thumbnail_url: upload.thumbnailUrl,
-      is_public: input.isPublic,
-      hidden_from_feed: input.hiddenFromFeed,
-      work_arrangement: input.workArrangement || null,
-      experience_level: input.experienceLevel || null,
-      openings: input.openings ?? null,
-      apply_url: input.applyUrl || null,
-      deadline: input.deadline || null,
-      full_address: input.fullAddress?.trim() || null,
-      address_visibility: input.addressVisibility || "full",
-    })
+    .insert(payload as any)
     .select("id")
     .single();
+  if (error && isMissingStep34Column(error)) {
+    // Step 3.4 migration not applied yet: save without the new columns.
+    delete payload.pay_amount;
+    delete payload.pay_amount_max;
+    delete payload.pay_currency;
+    delete payload.pay_period;
+    delete payload.expires_at;
+    ({ data, error } = await supabase
+      .from("posts")
+      .insert(payload as any)
+      .select("id")
+      .single());
+  }
   if (error) return { id: null, error: error.message };
   return { id: data.id, error: null };
+}
+
+/** True when the Step 3.4 columns are not migrated yet (PGRST204). */
+function isMissingStep34Column(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  const msg = error.message ?? "";
+  return (
+    error.code === "PGRST204" ||
+    /expires_at|pay_amount|pay_currency|pay_period/.test(msg)
+  );
 }
 
 // ----- Lightweight social feed posts (for Job Seekers / Recruiter updates) -----
@@ -505,6 +551,8 @@ export interface UpdatePostInput {
   category: string;
   jobType: VideoPost["jobType"] | VideoPost["jobType"][];
   salary?: string;
+  /** Step 3.4 structured pay; undefined leaves stored pay untouched. */
+  pay?: StructuredPay;
   city: string;
   country: string;
   isPublic: boolean;
@@ -525,12 +573,13 @@ export async function updatePost(
   const userId = await awaitCurrentUserId();
   if (!userId) return { error: "You must be signed in to update a post." };
 
+  const payText = input.pay ? formatStructuredPay(input.pay) : "";
   const updates: Record<string, any> = {
     job_title: input.jobTitle.trim(),
     description: input.description.trim() || null,
     category: input.category || null,
     job_type: normalizeJobTypesForDb(input.jobType),
-    salary: input.salary?.trim() || null,
+    salary: payText || input.salary?.trim() || null,
     city: input.city,
     country: input.country,
     is_public: input.isPublic,
@@ -542,6 +591,16 @@ export async function updatePost(
     full_address: input.fullAddress?.trim() || null,
     address_visibility: input.addressVisibility || "full",
   };
+  if (input.pay) {
+    updates.pay_amount = input.pay.amount ?? null;
+    updates.pay_amount_max = input.pay.amountMax ?? null;
+    updates.pay_currency = input.pay.currency ?? null;
+    updates.pay_period = input.pay.period ?? null;
+  }
+  // A changed deadline moves the expiry with it (Step 3.4).
+  if (input.deadline) {
+    updates.expires_at = expiryForNewJob(input.deadline);
+  }
 
   if (input.videoFile) {
     const upload = await uploadPostVideoWithThumbnail(input.videoFile, userId);
@@ -550,6 +609,14 @@ export async function updatePost(
     updates.thumbnail_url = upload.thumbnailUrl;
   }
 
-  const { error } = await supabase.from("posts").update(updates as any).eq("id", id);
+  let { error } = await supabase.from("posts").update(updates as any).eq("id", id);
+  if (error && isMissingStep34Column(error)) {
+    delete updates.pay_amount;
+    delete updates.pay_amount_max;
+    delete updates.pay_currency;
+    delete updates.pay_period;
+    delete updates.expires_at;
+    ({ error } = await supabase.from("posts").update(updates as any).eq("id", id));
+  }
   return { error: error?.message || null };
 }

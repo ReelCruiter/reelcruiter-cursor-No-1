@@ -12,6 +12,13 @@ export interface VideoPost {
   location: { city: string; country: string };
   jobType: "full-time" | "part-time" | "contract" | "freelance" | "internship";
   salary?: string;
+  /** Step 3.4 structured pay (legacy posts only have `salary` text). */
+  payAmount?: number;
+  payAmountMax?: number;
+  payCurrency?: string;
+  payPeriod?: string;
+  /** Step 3.4: ISO instant the listing stops accepting applications. */
+  expiresAt?: string;
   videoUrl: string;
   thumbnail: string;
   likes: number;

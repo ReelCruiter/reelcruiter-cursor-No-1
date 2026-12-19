@@ -9,7 +9,8 @@ import UserAvatar from "@/components/UserAvatar";
 import SecureVideo from "@/components/SecureVideo";
 import { useSavedJobs } from "@/lib/savedJobs";
 import { addComment, deleteComment, fetchComments, fetchLikeStats, toggleCommentLike, toggleLike, type PostComment } from "@/lib/interactions";
-import { applyToPost, reapplyToPost, withdrawApplication, fetchApplicantCount, formatApplicantCount, manageJobApplicationsPath } from "@/lib/applications";
+import { applyToPost, reapplyToPost, withdrawApplication, fetchApplicantCount, formatApplicantCount, manageJobApplicationsPath, jobListingStatus } from "@/lib/applications";
+import { displayPay } from "@/lib/jobPay";
 import { useAppliedJobsStore } from "@/lib/appliedJobsStore";
 import { candidateApplyState } from "@/lib/appliedJobs";
 import { supabase } from "@/integrations/supabase/client";
@@ -52,6 +53,9 @@ const PostDetail = () => {
   const applicationStatus = useAppliedJobsStore((s) => (id ? s.statusByPostId[id] ?? null : null));
   const applyState = candidateApplyState(applicationStatus);
   const applied = applyState.kind === "active";
+  // Step 3.4: expired jobs show an Expired state and can't be applied to.
+  const isExpired = !!post && isJobListing && jobListingStatus(post) === "expired";
+  const payLabel = post ? displayPay(post) : "";
   const setStatus = useAppliedJobsStore((s) => s.setStatus);
   const hydrateApplied = useAppliedJobsStore((s) => s.hydrate);
   const [applicantCount, setApplicantCount] = useState<number>(0);
@@ -158,6 +162,10 @@ const PostDetail = () => {
     if (!currentUserId) {
       toast.error("Sign in to apply");
       navigate("/signin");
+      return;
+    }
+    if (isExpired && applyState.action !== "withdraw") {
+      toast.error("This job has expired and is no longer accepting applications");
       return;
     }
     setPendingConfirm(applyState.action);
@@ -440,10 +448,16 @@ const PostDetail = () => {
               <Briefcase className="w-4 h-4" />
               {formatJobTypeLabels(post.jobType)}
             </span>
-            {post.salary && (
+            {payLabel && (
               <span className="flex items-center gap-1.5">
                 <DollarSign className="w-4 h-4" />
-                {post.salary}
+                {payLabel}
+              </span>
+            )}
+            {isExpired && (
+              <span className="flex items-center gap-1.5 font-semibold text-destructive">
+                <Clock className="w-4 h-4" />
+                Expired
               </span>
             )}
           </div>
@@ -508,6 +522,27 @@ const PostDetail = () => {
                     {formatApplicantCount(applicantCount)}
                   </span>
                 </div>
+                {isExpired && !isOwnPost && (
+                  <p className="text-sm text-destructive bg-destructive/10 border border-destructive/30 rounded-lg px-3 py-2">
+                    This job has expired and is no longer accepting applications.
+                  </p>
+                )}
+                {isExpired && isOwnPost && (
+                  <p className="text-sm text-destructive bg-destructive/10 border border-destructive/30 rounded-lg px-3 py-2">
+                    This job has expired. Extend it from My Jobs to accept applications again.
+                  </p>
+                )}
+                {isExpired && !isOwnPost && applyState.action !== "withdraw" ? (
+                  <button
+                    type="button"
+                    disabled
+                    aria-label="This job has expired"
+                    className="w-full flex items-center justify-center gap-1.5 text-sm font-semibold px-4 py-2.5 rounded-lg bg-muted text-muted-foreground cursor-not-allowed"
+                  >
+                    <Clock className="w-4 h-4" />
+                    Expired
+                  </button>
+                ) : (
                 <button
                 type="button"
                 onClick={handleApply}
@@ -532,6 +567,7 @@ const PostDetail = () => {
                   {isOwnPost ? <Settings2 className="w-4 h-4" /> : <Send className="w-4 h-4" />}
                   {isOwnPost ? "Manage Job" : applyState.buttonLabel}
                 </button>
+                )}
               </div>
             )}
           </div>

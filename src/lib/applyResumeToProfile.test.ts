@@ -37,8 +37,9 @@ const baseProfile = (): ProfileData => ({
 });
 
 describe("buildProfilePatchFromResume location", () => {
-  it("updates city and country from CV even when profile already has location", () => {
-    const patch = buildProfilePatchFromResume(baseProfile(), {
+  it("fills city and country from the CV when the profile location is empty", () => {
+    const profile = { ...baseProfile(), city: "", country: "" };
+    const patch = buildProfilePatchFromResume(profile, {
       city: "Zaandam",
       country: "Netherlands",
       skills: [],
@@ -47,6 +48,31 @@ describe("buildProfilePatchFromResume location", () => {
 
     expect(patch.city).toBe("Zaandam");
     expect(patch.country).toBe("Netherlands");
+  });
+
+  it("never overwrites a location the user already set (Step 3.4)", () => {
+    const patch = buildProfilePatchFromResume(baseProfile(), {
+      city: "Zaandam",
+      country: "Netherlands",
+      skills: [],
+      experiences: [],
+    });
+
+    expect(patch.city).toBeUndefined();
+    expect(patch.country).toBeUndefined();
+  });
+
+  it("fills city and country independently", () => {
+    const profile = { ...baseProfile(), city: "", country: "United Kingdom" };
+    const patch = buildProfilePatchFromResume(profile, {
+      city: "Amsterdam",
+      country: "Netherlands",
+      skills: [],
+      experiences: [],
+    });
+
+    expect(patch.city).toBe("Amsterdam");
+    expect(patch.country).toBeUndefined();
   });
 });
 

@@ -367,6 +367,15 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
     const { profile, userId } = get();
     if (!userId) return { error: "You must be signed in to save your profile." };
 
+    // Step 3.4: an empty name or invalid company website must be
+    // refused with a clear message, never silently "saved".
+    const { validateProfileSave } = await import("./profileValidation");
+    const validation = validateProfileSave({
+      name: profile.name,
+      companyWebsite: profile.companyWebsite,
+    });
+    if (!validation.ok) return { error: validation.error };
+
     // 1. Upload intro video if it's a fresh data: URL.
     let introUrl = profile.introVideoUrl;
     if (introUrl && introUrl.startsWith("data:")) {
@@ -388,7 +397,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
 
     const payload = {
       user_id: userId,
-      full_name: profile.name,
+      full_name: validation.name,
       bio: profile.bio,
       bio_user_edited: profile.bioUserEdited,
       location: formatLocation(profile.city, profile.country),
@@ -396,7 +405,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
       avatar_url: profile.avatarUrl,
       company_name: profile.companyName || null,
       company_description: profile.companyDescription || null,
-      company_website: profile.companyWebsite || null,
+      company_website: validation.companyWebsite,
       company_industry: profile.companyIndustry || null,
       company_size: profile.companySize || null,
       company_logo_url: profile.companyLogoUrl || null,
@@ -436,6 +445,15 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
       console.error("saveProfileToDb error", error);
       return { error: error.message };
     }
+
+    // Reflect the validated/normalised values in local state.
+    set((s) => ({
+      profile: {
+        ...s.profile,
+        name: validation.name,
+        companyWebsite: validation.companyWebsite ?? "",
+      },
+    }));
 
     // 2. Persist skills, education, certificates with a delete-then-insert
     //    pattern. Simple, atomic-feeling, and easy to keep in sync with UI.

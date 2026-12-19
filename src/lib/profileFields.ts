@@ -10,7 +10,7 @@ import { supabase } from "@/integrations/supabase/client";
  * (phone/email/date-of-birth/resume) to this list.
  */
 export const PUBLIC_PROFILE_SELECT =
-  "full_name, avatar_url, bio, location, role, active_mode, company_name, company_description, company_logo_url, company_linkedin, company_twitter, company_instagram, company_facebook, company_tiktok, company_youtube, company_whatsapp, intro_video_url, last_active_at";
+  "full_name, avatar_url, bio, location, role, active_mode, company_name, company_description, company_logo_url, company_website, company_industry, company_size, company_location, company_linkedin, company_twitter, company_instagram, company_facebook, company_tiktok, company_youtube, company_whatsapp, intro_video_url, last_active_at";
 
 /** Fields when loading/saving your own profile. */
 export const OWN_PROFILE_SELECT =

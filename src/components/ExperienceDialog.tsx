@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { awaitCurrentUserId } from "@/lib/authCache";
 import { Plus, Trash2, Save, Video, Camera, ImagePlus, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { uploadExperienceVideo } from "@/lib/experiences";
 import { MAX_VIDEO_BYTES, MAX_VIDEO_MB } from "@/lib/videoCompress";
 import MonthYearPicker from "@/components/MonthYearPicker";
+import { normalizeYearMonth } from "@/lib/experienceDates";
 import SecureVideo from "@/components/SecureVideo";
 import VideoRecorderDialog from "@/components/VideoRecorderDialog";
 import {
@@ -37,15 +38,35 @@ const empty = (): Omit<Experience, "id"> => ({
   category: "Engineering",
 });
 
+const formFromInitial = (initial?: Experience): Omit<Experience, "id"> =>
+  initial
+    ? {
+        ...initial,
+        // Step 3.4: normalise stored dates (full dates, other shapes)
+        // to YYYY-MM so the dropdowns show the saved values.
+        startDate: normalizeYearMonth(initial.startDate),
+        endDate: normalizeYearMonth(initial.endDate ?? ""),
+      }
+    : empty();
+
 const ExperienceDialog = ({ trigger, initial }: Props) => {
   const addExperience = useProfileStore((s) => s.addExperience);
   const updateExperience = useProfileStore((s) => s.updateExperience);
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState<Omit<Experience, "id">>(
-    initial ? { ...initial, endDate: initial.endDate ?? "" } : empty()
-  );
+  const [form, setForm] = useState<Omit<Experience, "id">>(() => formFromInitial(initial));
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [localPreview, setLocalPreview] = useState<string>("");
+
+  // Re-seed the form every time the dialog opens, so editing always
+  // starts from the saved experience (not a stale previous edit).
+  useEffect(() => {
+    if (open) {
+      setForm(formFromInitial(initial));
+      setVideoFile(null);
+      setLocalPreview("");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
   const [saving, setSaving] = useState(false);
   const [recorderOpen, setRecorderOpen] = useState(false);
   const recordRef = useRef<HTMLInputElement>(null);

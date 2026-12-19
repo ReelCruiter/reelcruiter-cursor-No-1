@@ -16,6 +16,9 @@ import {
   FileText,
   Building2,
   Lock,
+  Share2,
+  Globe,
+  Users,
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import VideoPostCard from "@/components/VideoPostCard";
@@ -42,7 +45,11 @@ import {
   fetchCandidateResumeRef,
 } from "@/lib/profileFields";
 import { fetchUserPosts, brandPostForEmployer, employerProfileByline } from "@/lib/posts";
-import { isActiveJobListing } from "@/lib/applications";
+import { jobListingStatus } from "@/lib/applications";
+import { shareProfile } from "@/lib/sharePost";
+import { rolesWeHireFor } from "@/lib/companyRoles";
+import { formatExperienceRange, formatMonthYear } from "@/lib/experienceDates";
+import { normalizeWebsiteUrl } from "@/lib/websiteUrl";
 import { fetchUserExperiences } from "@/lib/experiences";
 import {
   IconLinkedin,
@@ -65,6 +72,9 @@ type PublicProfile = {
   company_name?: string | null;
   company_description?: string | null;
   company_logo_url?: string | null;
+  company_website?: string | null;
+  company_industry?: string | null;
+  company_size?: string | null;
   company_linkedin?: string | null;
   company_twitter?: string | null;
   company_instagram?: string | null;
@@ -235,7 +245,22 @@ const UserProfile = () => {
   const kindOf = (p: VideoPost) =>
     p.postKind || (p.tag === "hiring" ? "hiring" : "community");
   const openToWorkPosts = userPosts.filter((p) => kindOf(p) === "open_to_work");
-  const hiringPosts = userPosts.filter((p) => kindOf(p) === "hiring" && isActiveJobListing(p));
+  // Step 3.4: expired jobs stay visible with an Expired state; filled
+  // and paused jobs stay hidden from the public profile.
+  const hiringPosts = userPosts.filter((p) => {
+    if (kindOf(p) !== "hiring") return false;
+    const status = jobListingStatus(p);
+    return status === "active" || status === "expired";
+  });
+  const roles = rolesWeHireFor(
+    hiringPosts.map((p) => ({
+      category: p.category,
+      jobTitle: p.jobTitle,
+      isActive: jobListingStatus(p) === "active",
+    })),
+  );
+  const companyWebsite = normalizeWebsiteUrl(profile?.company_website);
+  const companyWebsiteUrl = companyWebsite.ok ? companyWebsite.url : null;
   const workplacePosts = userPosts.filter((p) => kindOf(p) === "workplace");
   const communityPosts = userPosts.filter((p) => kindOf(p) === "community");
 
@@ -358,10 +383,30 @@ const UserProfile = () => {
                   <MessageSquare className="w-4 h-4" />
                   Message
                 </Link>
+                <Button
+                  onClick={() => shareProfile({ userId: userId!, name: displayName })}
+                  variant="secondary"
+                  size="sm"
+                  className="flex-1 min-w-[7rem] sm:flex-none"
+                >
+                  <Share2 className="w-4 h-4 mr-1.5" /> Share
+                </Button>
                 <BlockReportMenu
                   targetUserId={userId!}
                   targetUserName={displayName}
                 />
+              </div>
+            )}
+            {isSelf && (
+              <div className="flex w-full sm:w-auto sm:flex-shrink-0 sm:justify-end">
+                <Button
+                  onClick={() => shareProfile({ userId: userId!, name: displayName })}
+                  variant="secondary"
+                  size="sm"
+                  className="flex-1 sm:flex-none"
+                >
+                  <Share2 className="w-4 h-4 mr-1.5" /> Share profile
+                </Button>
               </div>
             )}
           </div>
@@ -443,8 +488,39 @@ const UserProfile = () => {
           <ProfileSkillsSection skills={userSkills} />
         )}
 
+        {/* Work history (Step 3.4): title/company/dates for signed-in
+            viewers. No contact details — the CV stays gated (Step 1.2). */}
+        {!isHiring && currentUserId && userExperiences.length > 0 && (
+          <Section title="Work history" icon={<Briefcase className="w-4 h-4" />}>
+            <ul className="space-y-3">
+              {userExperiences.map((exp) => (
+                <li key={exp.id} className="flex items-start gap-3">
+                  <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0">
+                    <Briefcase className="w-4 h-4 text-primary" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-foreground leading-tight">
+                      {exp.title}
+                    </p>
+                    <p className="text-sm text-muted-foreground leading-tight">{exp.company}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      {formatExperienceRange(exp)}
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </Section>
+        )}
+
         {/* Company */}
-        {isHiring && (profile?.company_name || profile?.company_description) && (
+        {isHiring &&
+          (profile?.company_name ||
+            profile?.company_description ||
+            companyWebsiteUrl ||
+            profile?.company_industry ||
+            profile?.company_size ||
+            roles.length > 0) && (
           <Section title="About the company" icon={<Building2 className="w-4 h-4" />}>
             {profile?.company_name && (
               <p className="font-heading font-bold text-foreground">{profile.company_name}</p>
@@ -453,6 +529,54 @@ const UserProfile = () => {
               <p className="text-sm text-muted-foreground leading-relaxed mt-1 whitespace-pre-wrap">
                 {profile.company_description}
               </p>
+            )}
+            <ul className="mt-3 space-y-1.5 text-sm text-muted-foreground">
+              {companyWebsiteUrl && (
+                <li className="flex items-center gap-2">
+                  <Globe className="w-3.5 h-3.5 flex-shrink-0" />
+                  <a
+                    href={companyWebsiteUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary hover:underline break-all"
+                  >
+                    {companyWebsiteUrl.replace(/^https?:\/\//, "").replace(/\/$/, "")}
+                  </a>
+                </li>
+              )}
+              {profile?.company_industry && (
+                <li className="flex items-center gap-2">
+                  <Briefcase className="w-3.5 h-3.5 flex-shrink-0" />
+                  {profile.company_industry}
+                </li>
+              )}
+              {profile?.company_size && (
+                <li className="flex items-center gap-2">
+                  <Users className="w-3.5 h-3.5 flex-shrink-0" />
+                  {profile.company_size} employees
+                </li>
+              )}
+              {(displayCity || displayCountry) && (
+                <li className="flex items-center gap-2">
+                  <MapPin className="w-3.5 h-3.5 flex-shrink-0" />
+                  {[displayCity, displayCountry].filter(Boolean).join(", ")}
+                </li>
+              )}
+            </ul>
+            {roles.length > 0 && (
+              <div className="mt-4">
+                <h3 className="text-sm font-semibold text-foreground mb-2">Roles we hire for</h3>
+                <div className="flex flex-wrap gap-1.5">
+                  {roles.map((role) => (
+                    <span
+                      key={role}
+                      className="text-xs bg-primary/10 text-primary font-medium px-2.5 py-1 rounded-full"
+                    >
+                      {role}
+                    </span>
+                  ))}
+                </div>
+              </div>
             )}
             {profile && <CompanySocialLinks profile={profile} />}
           </Section>
@@ -469,7 +593,7 @@ const UserProfile = () => {
           {isHiring ? (
             <>
               <TabBtn active={tab === "hiring_posts"} onClick={() => setTab("hiring_posts")}>
-                Job Posts ({hiringPosts.length})
+                Jobs ({hiringPosts.length})
               </TabBtn>
               <TabBtn active={tab === "workplace"} onClick={() => setTab("workplace")}>
                 Workplace ({workplacePosts.length})
@@ -484,7 +608,7 @@ const UserProfile = () => {
                 Experience ({userExperiences.length})
               </TabBtn>
               <TabBtn active={tab === "open_to_work"} onClick={() => setTab("open_to_work")}>
-                Open to Work ({openToWorkPosts.length})
+                Open ({openToWorkPosts.length})
               </TabBtn>
               <TabBtn active={tab === "community"} onClick={() => setTab("community")}>
                 Community ({communityPosts.length})
@@ -621,23 +745,16 @@ const EmptyHint = ({ text }: { text: string }) => (
 );
 
 const ExperienceCard = ({ experience }: { experience: Experience }) => {
-  const formatDate = (d: string) => {
-    if (!d) return "";
-    const [y, m] = d.split("-");
-    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    return `${months[parseInt(m) - 1]} ${y}`;
-  };
-
   const dateRange = (
     <>
-      <span>{formatDate(experience.startDate)}</span>
+      <span>{formatMonthYear(experience.startDate)}</span>
       <span className="mx-1">to</span>
       {experience.isCurrent ? (
         <span className="inline-flex items-center gap-1 text-accent font-medium">
           <CheckCircle className="w-3 h-3" /> Present
         </span>
       ) : (
-        <span>{experience.endDate ? formatDate(experience.endDate) : ""}</span>
+        <span>{experience.endDate ? formatMonthYear(experience.endDate) : ""}</span>
       )}
     </>
   );

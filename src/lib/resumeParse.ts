@@ -394,6 +394,25 @@ function parseHeaderFields(lines: string[]): {
     }
   }
 
+  // Step 3.4: many CVs put the location on the contact line itself
+  // ("sara@example.com | +31 6 0000 0000 | Amsterdam, Netherlands"),
+  // which headerLines excludes. Scan contact-line segments too.
+  if (!city || !country) {
+    const rawHeader = lines.slice(0, 12).map((l) => l.trim()).filter(Boolean);
+    outer: for (const line of rawHeader) {
+      const segments = line.split(/[|•·]/).map((s) => s.trim()).filter(Boolean);
+      for (const segment of segments) {
+        if (!segment.includes(",")) continue;
+        const parsed = parseLocationLine(segment);
+        if (!parsed.city || !parsed.country) continue;
+        if (locationOverlapsName(parsed.city, name)) continue;
+        city = parsed.city;
+        country = parsed.country;
+        break outer;
+      }
+    }
+  }
+
   return { name, city, country };
 }
 

@@ -102,8 +102,12 @@ export function buildProfilePatchFromResume(
       patch.bioUserEdited = false;
     }
   }
-  if (parsed.city && parsed.country) {
+  // Step 3.4: CV location fills the profile location only when empty,
+  // and city/country fill independently (a CV may name just one).
+  if (parsed.city && !profile.city.trim()) {
     patch.city = parsed.city;
+  }
+  if (parsed.country && !profile.country.trim()) {
     patch.country = parsed.country;
   }
 
