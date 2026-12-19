@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   AUTOPLAY_VISIBILITY_THRESHOLD,
+  HAVE_METADATA,
   autoplayAllowed,
+  isReadyToAttemptPlay,
   pickMostVisible,
   selectActiveVideo,
+  tapPlayAction,
 } from "./feedAutoplay";
 import { videoAccessState } from "./videoAccess";
 
@@ -109,6 +112,55 @@ describe("selectActiveVideo", () => {
     expect(
       selectActiveVideo({ candidates: [{ id: "a", ratio: 0.4 }], env: envOk })
     ).toBeNull();
+  });
+});
+
+describe("isReadyToAttemptPlay (Step 3.2b readiness)", () => {
+  it("metadata alone is enough to attempt play", () => {
+    // Regression: with preload="metadata" a browser may stop at
+    // HAVE_METADATA and never fire loadeddata/canplay until play() is
+    // called. Gating readiness on those events deadlocked Ali's
+    // community video in the feed while its detail page played.
+    expect(HAVE_METADATA).toBe(1);
+    expect(isReadyToAttemptPlay(1)).toBe(true);
+  });
+  it("higher ready states are ready", () => {
+    expect(isReadyToAttemptPlay(2)).toBe(true);
+    expect(isReadyToAttemptPlay(3)).toBe(true);
+    expect(isReadyToAttemptPlay(4)).toBe(true);
+  });
+  it("nothing loaded yet is not ready", () => {
+    expect(isReadyToAttemptPlay(0)).toBe(false);
+  });
+  it("invalid ready states are not ready", () => {
+    expect(isReadyToAttemptPlay(Number.NaN)).toBe(false);
+    expect(isReadyToAttemptPlay(-1)).toBe(false);
+  });
+});
+
+describe("tapPlayAction (Step 3.2b tap-to-play)", () => {
+  it("a mounted, paused video always gets a play attempt", () => {
+    expect(
+      tapPlayAction({ hasElement: true, unsupported: false, paused: true })
+    ).toBe("play");
+  });
+  it("a playing video pauses", () => {
+    expect(
+      tapPlayAction({ hasElement: true, unsupported: false, paused: false })
+    ).toBe("pause");
+  });
+  it("no element yet opens the post instead of doing nothing", () => {
+    expect(
+      tapPlayAction({ hasElement: false, unsupported: false, paused: true })
+    ).toBe("open-post");
+  });
+  it("an undecodable video opens the post (honest message there)", () => {
+    expect(
+      tapPlayAction({ hasElement: true, unsupported: true, paused: true })
+    ).toBe("open-post");
+    expect(
+      tapPlayAction({ hasElement: true, unsupported: true, paused: false })
+    ).toBe("open-post");
   });
 });
 

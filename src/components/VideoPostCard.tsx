@@ -20,8 +20,10 @@ import { isRealThumbnail } from "@/lib/videoPoster";
 import { useSignedPosterUrl } from "@/lib/videoUrl";
 import {
   AUTOPLAY_VISIBILITY_THRESHOLD,
+  isReadyToAttemptPlay,
   readAutoplayEnvironment,
   selectActiveVideo,
+  tapPlayAction,
 } from "@/lib/feedAutoplay";
 import { classifyPlayRejection } from "@/lib/videoPlaybackError";
 import { sharePost } from "@/lib/sharePost";
@@ -300,8 +302,27 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
     recomputeFeedAutoplay();
   }, [post.id, post.videoUrl, shouldMountVideo, videoReady, videoUnsupported]);
 
+  // Step 3.2b: "ready" means ready to ATTEMPT play. loadedmetadata is
+  // enough — with preload="metadata" a browser may never fire
+  // loadeddata/canplay until play() is called, so gating on those
+  // deadlocked Ali's community video in the feed (black frame, tap did
+  // nothing) while its detail page played via native controls.
+  // Sync the coordinator entry here too: after a re-sign the <video>
+  // remounts and videoReady may already be true, so the effect above
+  // would not re-run to refresh entry.el.
   const handleVideoReady = () => {
-    setVideoReady(true);
+    const v = videoRef.current;
+    if (v && isReadyToAttemptPlay(v.readyState)) {
+      setVideoReady(true);
+      const entry = feedVideos.get(post.id);
+      if (entry) {
+        entry.el = v;
+        entry.ready = !videoUnsupported;
+        entry.unplayable = videoUnsupported;
+        entry.onUnsupported = () => setVideoUnsupported(true);
+        recomputeFeedAutoplay();
+      }
+    }
   };
 
   // Tap toggles play/pause (Step 2.4). Opening the post stays available
@@ -309,15 +330,24 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
   const togglePlayPause = (e: React.MouseEvent) => {
     e.stopPropagation();
     const v = videoRef.current;
+    const action = tapPlayAction({
+      hasElement: !!v,
+      unsupported: videoUnsupported,
+      paused: v?.paused ?? true,
+    });
     // Step 3.2: an undecodable video can't start — tapping opens the
     // post (where the same honest message shows) instead of doing nothing.
-    if (!v || !videoReady || videoUnsupported) {
+    // Step 3.2b: same when no element exists yet (still signing). But a
+    // mounted, paused element ALWAYS gets a play attempt, even before
+    // loadeddata — the tap gesture makes play() load what it needs.
+    if (action === "open-post" || !v) {
       navigate(`/post/${post.id}`);
       return;
     }
-    if (v.paused) {
+    if (action === "play") {
       userPausedIds.delete(post.id);
       userPlayId = post.id;
+      safePlay(v, feedVideos.get(post.id));
       recomputeFeedAutoplay();
     } else {
       userPausedIds.add(post.id);
@@ -377,6 +407,7 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
             loop
             preload="metadata"
             poster={signedPoster}
+            onLoadedMetadata={handleVideoReady}
             onLoadedData={handleVideoReady}
             onCanPlay={handleVideoReady}
             onPlay={() => setIsPlaying(true)}
