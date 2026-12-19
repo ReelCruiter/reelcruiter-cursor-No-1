@@ -7,9 +7,9 @@ import { awaitCurrentUserId } from "@/lib/authCache";
  * Real-time Alerts badge count for the current user.
  *
  * Step 3.2: the badge counts UNSEEN notifications (not read, not seen).
- * Opening Alerts marks everything seen, so the badge clears while items
- * stay highlighted until tapped. Message notifications are excluded —
- * Messages has its own badge.
+ * Step 4.2b: opening Alerts marks everything read and seen, so the
+ * badge clears and the page header agrees. Message notifications are
+ * excluded — Messages has its own badge.
  *
  * Step 3.3b fix: the count lives in ONE shared store with ONE realtime
  * subscription. Previously every component calling the hook created
@@ -22,7 +22,7 @@ import { awaitCurrentUserId } from "@/lib/authCache";
  * The count is always re-read from the database (single source of
  * truth): on any notifications change (realtime), on auth change,
  * when the tab regains focus, and when the Alerts screen reports it
- * has marked rows seen (refreshNotificationBadge).
+ * has marked rows read (refreshNotificationBadge).
  */
 
 interface NotificationBadgeState {

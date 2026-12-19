@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import {
   countUnreadNotifications,
   isDecisionNotification,
-  markSeenLocally,
+  markReadLocally,
   notificationHeadline,
   notificationPath,
   type AppNotificationType,
@@ -75,26 +75,40 @@ const Notifications = () => {
   const [userId, setUserId] = useState<string | null>(null);
   const [markingAll, setMarkingAll] = useState(false);
 
-  // Step 3.2: opening Alerts marks everything seen — the badge clears,
-  // but items stay highlighted until tapped (read). Best-effort: before
-  // the Step 3.2 migration lands, the update simply fails and the old
-  // badge behaviour continues.
-  const markAllSeen = (uid: string) => {
-    setItems((prev) => markSeenLocally(prev));
-    supabase
-      .from("notifications")
-      .update({ seen: true })
-      .eq("recipient_id", uid)
-      .eq("read", false)
-      .eq("seen", false)
-      .neq("type", "message")
-      .then(({ error }) => {
-        if (error) console.error(error);
-        // Step 3.3b: tell the shared badge store to re-read the count
-        // now that rows are seen, so the badge clears on open even if
-        // a realtime event is missed.
-        void refreshNotificationBadge();
-      });
+  // Mark read (and seen). Pre-migration the `seen` column does not exist
+  // yet, so fall back to a read-only update rather than failing the tap.
+  const persistRead = async (
+    apply: (patch: { read: boolean; seen?: boolean }) => PromiseLike<{ error: unknown }>,
+  ): Promise<boolean> => {
+    const first = await apply({ read: true, seen: true });
+    if (!first.error) return true;
+    const second = await apply({ read: true });
+    return !second.error;
+  };
+
+  // Step 4.2b: opening Alerts marks everything read (and seen), so the
+  // badge and the "N unread" header agree. Before this, opening only
+  // marked seen: the badge cleared while the header still said unread.
+  // If the update fails, local state reverts so the header and the
+  // "Mark all as read" button stay honest.
+  const markAllReadOnOpen = (uid: string, loaded: NotificationRow[]) => {
+    setItems(markReadLocally(loaded));
+    void persistRead((patch) =>
+      supabase
+        .from("notifications")
+        .update(patch)
+        .eq("recipient_id", uid)
+        .eq("read", false)
+        .neq("type", "message"),
+    ).then((ok) => {
+      if (!ok) {
+        setItems(loaded);
+      }
+      // Step 3.3b: tell the shared badge store to re-read the count
+      // now that rows are read, so the badge clears on open even if
+      // a realtime event is missed.
+      void refreshNotificationBadge();
+    });
   };
 
   const load = async () => {
@@ -119,7 +133,7 @@ const Notifications = () => {
     }
     const rows = (data ?? []) as NotificationRow[];
     setItems(rows);
-    markAllSeen(uid);
+    markAllReadOnOpen(uid, rows);
 
     const actorIds = Array.from(new Set(rows.map((r) => r.actor_id)));
     if (actorIds.length > 0) {
@@ -161,18 +175,19 @@ const Notifications = () => {
         { event: "INSERT", schema: "public", table: "notifications", filter: `recipient_id=eq.${userId}` },
         async (payload) => {
           const row = payload.new as NotificationRow;
-          setItems((prev) => [row, ...prev]);
-          // A notification arriving while Alerts is open is seen at once,
-          // so the badge stays clear.
-          if (row.type !== "message") {
-            supabase
-              .from("notifications")
-              .update({ seen: true })
-              .eq("id", row.id)
-              .then(({ error }) => {
-                if (error) console.error(error);
-                void refreshNotificationBadge();
-              });
+          // A notification arriving while Alerts is open is read at
+          // once (Step 4.2b), so the badge and header stay at zero.
+          const isMessage = row.type === "message";
+          setItems((prev) => [
+            isMessage ? row : { ...row, read: true, seen: true },
+            ...prev,
+          ]);
+          if (!isMessage) {
+            void persistRead((patch) =>
+              supabase.from("notifications").update(patch).eq("id", row.id),
+            ).then(() => {
+              void refreshNotificationBadge();
+            });
           }
           if (!actors[row.actor_id]) {
             const { data } = await supabase
@@ -195,17 +210,6 @@ const Notifications = () => {
       .subscribe();
     return () => { supabase.removeChannel(channel); };
   }, [userId, actors, jobs]);
-
-  // Mark read (and seen). Pre-migration the `seen` column does not exist
-  // yet, so fall back to a read-only update rather than failing the tap.
-  const persistRead = async (
-    apply: (patch: { read: boolean; seen?: boolean }) => PromiseLike<{ error: unknown }>,
-  ): Promise<boolean> => {
-    const first = await apply({ read: true, seen: true });
-    if (!first.error) return true;
-    const second = await apply({ read: true });
-    return !second.error;
-  };
 
   const markNotificationRead = (notificationId: string) => {
     setItems((prev) => prev.map((n) => (n.id === notificationId ? { ...n, read: true, seen: true } : n)));

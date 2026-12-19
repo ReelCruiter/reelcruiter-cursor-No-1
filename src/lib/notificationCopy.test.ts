@@ -7,7 +7,7 @@ import {
   formatBadgeCount,
   isBadgeCounted,
   isDecisionNotification,
-  markSeenLocally,
+  markReadLocally,
   notificationHeadline,
   notificationPath,
 } from "./notificationCopy";
@@ -56,10 +56,13 @@ describe("unseen vs unread counting", () => {
     ).toBe(1);
   });
 
-  it("opening Alerts (all seen) clears the badge but not the highlights", () => {
-    const afterOpen = rows.map((r) => ({ ...r, seen: true }));
+  // Step 4.2b: opening Alerts marks read (not only seen), so the
+  // badge and the "N unread" header agree. Seen-only clearing left
+  // the header saying "6 unread" with no badge.
+  it("opening Alerts clears the badge AND the unread header count", () => {
+    const afterOpen = markReadLocally(rows);
     expect(countUnseenNotifications(afterOpen)).toBe(0);
-    expect(countUnreadNotifications(afterOpen)).toBe(2);
+    expect(countUnreadNotifications(afterOpen)).toBe(0);
   });
 
   it("mark all as read clears both", () => {
@@ -69,8 +72,9 @@ describe("unseen vs unread counting", () => {
   });
 
   // Step 3.3b regression: Emma opened Alerts with badge 2 and it
-  // stayed. The badge predicate must count unseen only, and opening
-  // Alerts (markSeenLocally) must zero it without touching read.
+  // stayed. The badge predicate must count unseen only. Step 4.2b:
+  // opening Alerts (markReadLocally) must zero the badge and the
+  // header unread count together.
   it("isBadgeCounted is unseen + unread + non-message only", () => {
     expect(isBadgeCounted({ type: "application_rejected", read: false, seen: false })).toBe(true);
     expect(isBadgeCounted({ type: "application_rejected", read: false, seen: true })).toBe(false);
@@ -79,20 +83,34 @@ describe("unseen vs unread counting", () => {
     expect(isBadgeCounted({ type: "follow", read: false })).toBe(true);
   });
 
-  it("markSeenLocally clears the badge on open but keeps unread highlights", () => {
+  it("markReadLocally clears badge and header together on open", () => {
     const emmaRows = [
       { type: "application_shortlisted", read: false, seen: false },
       { type: "application_rejected", read: false, seen: false },
       { type: "message", read: false, seen: false },
     ];
     expect(countUnseenNotifications(emmaRows)).toBe(2);
-    const afterOpen = markSeenLocally(emmaRows);
+    expect(countUnreadNotifications(emmaRows)).toBe(2);
+    const afterOpen = markReadLocally(emmaRows);
     expect(countUnseenNotifications(afterOpen)).toBe(0);
-    expect(countUnreadNotifications(afterOpen)).toBe(2);
-    // Message rows are untouched (Messages badge is separate).
+    // The header uses countUnreadNotifications: it must reach 0 too,
+    // so the page says "You're all caught up", not "2 unread".
+    expect(countUnreadNotifications(afterOpen)).toBe(0);
+    expect(afterOpen[0].read).toBe(true);
+    expect(afterOpen[0].seen).toBe(true);
+    // Message rows are untouched (Messages badge is separate, and
+    // message read state changes only when a conversation opens).
+    expect(afterOpen[2].read).toBe(false);
     expect(afterOpen[2].seen).toBe(false);
     // Original rows are not mutated.
+    expect(emmaRows[0].read).toBe(false);
     expect(emmaRows[0].seen).toBe(false);
+  });
+
+  it("markReadLocally is idempotent on already-read rows", () => {
+    const readRows = [{ type: "like", read: true, seen: true }];
+    expect(markReadLocally(readRows)).toEqual(readRows);
+    expect(countUnreadNotifications(markReadLocally(readRows))).toBe(0);
   });
 });
 
@@ -186,6 +204,33 @@ describe("decision copy and deep-links", () => {
     expect(isDecisionNotification("application_rejected")).toBe(true);
     expect(isDecisionNotification("application")).toBe(false);
     expect(isDecisionNotification("like")).toBe(false);
+  });
+});
+
+describe("Notifications page wiring (Step 4.2b)", () => {
+  const page = readFileSync("src/pages/Notifications.tsx", "utf8");
+
+  it("opening the page marks notifications read, not only seen", () => {
+    expect(page).toContain("markAllReadOnOpen(uid, rows)");
+    expect(page).toContain("markReadLocally(loaded)");
+    expect(page).not.toContain("markSeenLocally");
+    // The read state is persisted, with local revert on failure.
+    expect(page).toContain('if (!ok) {\n        setItems(loaded);');
+  });
+
+  it("header shows the caught-up copy when nothing is unread", () => {
+    expect(page).toContain('unread > 0 ? `${unread} unread` : "You\'re all caught up"');
+    // "Mark all as read" only appears while something is unread.
+    expect(page).toContain("{unread > 0 && (");
+  });
+
+  it("tapping a notification still marks it read and navigates", () => {
+    expect(page).toContain("to={notificationPath(n.type, n.actor_id, n.post_id)}");
+    expect(page).toContain("if (!n.read) markNotificationRead(n.id);");
+  });
+
+  it("notifications arriving while the page is open are read at once", () => {
+    expect(page).toContain("isMessage ? row : { ...row, read: true, seen: true }");
   });
 });
 
