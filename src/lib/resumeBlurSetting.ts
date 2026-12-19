@@ -51,7 +51,7 @@ export function blurToggleMessage(
 ): string {
   if (nextSetting) {
     return hasStoredCv
-      ? "Phone blur on — updating your saved CV…"
+      ? "Phone blur on. Updating your saved CV…"
       : "Phone blur on. Your next CV upload will hide phone numbers.";
   }
   return hasStoredCv

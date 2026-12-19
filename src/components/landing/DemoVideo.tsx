@@ -73,7 +73,7 @@ export default function DemoVideo({ demo, preload, className }: DemoVideoProps) 
             onPlay={() => setPlaying(true)}
             onPause={() => setPlaying(false)}
             onClick={togglePlay}
-            aria-label={`${demo.audience} — ${EXAMPLE_VIDEO_LABEL}`}
+            aria-label={`${demo.audience}: ${EXAMPLE_VIDEO_LABEL}`}
           />
 
           {/* Example label — these clips are demonstrations, not real users */}

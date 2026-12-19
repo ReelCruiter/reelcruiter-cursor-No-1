@@ -77,7 +77,7 @@ export function reapplyConfirmation(input: {
   return {
     title,
     description:
-      "Your previous application was not selected. Applying again sends a fresh application — the employer will see your profile, your videos and your CV, and can message you here.",
+      "Your previous application was not selected. Applying again sends a fresh application. The employer will see your profile, your videos and your CV, and can message you here.",
     confirmLabel: "Apply again",
     cancelLabel: "Cancel",
     destructive: false,

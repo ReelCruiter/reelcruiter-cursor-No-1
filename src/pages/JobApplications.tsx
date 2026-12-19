@@ -198,8 +198,8 @@ const JobApplications = () => {
         new: "Marked as new",
         viewed: "Marked as reviewed",
         // Step 3.2: shortlist/reject decisions notify the candidate.
-        shortlisted: "Added to shortlist — candidate notified",
-        rejected: "Applicant rejected — candidate notified",
+        shortlisted: "Added to shortlist. Candidate notified",
+        rejected: "Applicant rejected. Candidate notified",
       };
       toast.success(labels[status]);
     }

@@ -63,7 +63,7 @@ export function formatStructuredPay(pay: StructuredPay): string {
   const max =
     typeof pay.amountMax === "number" && pay.amountMax > amount ? pay.amountMax : null;
   const amountText = max
-    ? `${formatPayAmount(amount, pay.currency)}–${formatPayAmount(max, pay.currency)}`
+    ? `${formatPayAmount(amount, pay.currency)} to ${formatPayAmount(max, pay.currency)}`
     : formatPayAmount(amount, pay.currency);
   return `${amountText}/${period}`;
 }

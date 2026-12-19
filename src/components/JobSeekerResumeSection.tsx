@@ -84,7 +84,7 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
       if (result === "blurred") {
         toast.success("Phone number blurred on your saved CV.", { id: toastId });
       } else if (result === "no_phone_found") {
-        toast.success("No readable phone number found in your saved CV — nothing to blur.", {
+        toast.success("No readable phone number found in your saved CV. Nothing to blur.", {
           id: toastId,
         });
       } else {

@@ -127,7 +127,7 @@ const SignUp = () => {
             className="h-12"
           />
           <p className="text-xs text-muted-foreground">
-            Reelcruiter is for people aged 18 or older. We only use this to check your age — your
+            Reelcruiter is for people aged 18 or older. We only use this to check your age. Your
             date of birth is not stored or shown to anyone.
           </p>
         </div>

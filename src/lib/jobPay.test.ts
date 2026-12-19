@@ -22,7 +22,7 @@ describe("formatStructuredPay", () => {
   it("formats a range when max is higher", () => {
     expect(
       formatStructuredPay({ amount: 3000, amountMax: 4000, currency: "EUR", period: "month" }),
-    ).toBe("€3,000–€4,000/month");
+    ).toBe("€3,000 to €4,000/month");
   });
 
   it("defaults currency to EUR and period to month", () => {

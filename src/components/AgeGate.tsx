@@ -79,7 +79,7 @@ export default function AgeGate() {
       return;
     }
     setNeedsCheck(false);
-    toast.success("Thanks — age confirmed.");
+    toast.success("Thanks, age confirmed.");
   };
 
   const deleteAccount = async () => {
@@ -107,14 +107,14 @@ export default function AgeGate() {
         <AlertDialogHeader>
           <AlertDialogTitle>Please confirm your age</AlertDialogTitle>
           <AlertDialogDescription>
-            Reelcruiter is for people aged 18 or older. Enter your date of birth to confirm —
-            we only use it to check your age. Your date of birth is not stored and is never
+            Reelcruiter is for people aged 18 or older. Enter your date of birth to confirm.
+            We only use it to check your age. Your date of birth is not stored and is never
             shown to employers.
           </AlertDialogDescription>
         </AlertDialogHeader>
         {underage ? (
           <p className="text-sm text-muted-foreground">
-            We're sorry — because you're under 18, you can't use Reelcruiter yet. You can delete
+            We're sorry. Because you're under 18, you can't use Reelcruiter yet. You can delete
             this account now, or sign out and come back when you're 18.
           </p>
         ) : (

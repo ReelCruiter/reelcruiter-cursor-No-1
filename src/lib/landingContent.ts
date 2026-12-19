@@ -13,7 +13,7 @@
 export const LANDING_HERO = {
   badge: "Video-first hiring",
   headline: "Get hired with a 30-second video.",
-  subtext: "Show employers who you are — before the first interview.",
+  subtext: "Show employers who you are, even before the first interview.",
   ctaLabel: "Create free profile",
   ctaHref: "/signup",
 } as const;
@@ -25,7 +25,7 @@ export interface LandingStep {
 }
 
 export const LANDING_STEPS: LandingStep[] = [
-  { n: 1, title: "Create profile", line: "Add your CV — we draft your About." },
+  { n: 1, title: "Create profile", line: "Add your CV and we draft your About." },
   { n: 2, title: "Record video", line: "30 seconds, from your phone." },
   { n: 3, title: "Get replies", line: "Employers message you directly." },
 ];
@@ -72,15 +72,15 @@ export interface LandingFaq {
 export const LANDING_FAQS: LandingFaq[] = [
   {
     q: "Is it free?",
-    a: "Yes — free for job seekers and employers during our pilot.",
+    a: "Yes, it is free for job seekers and employers during our pilot.",
   },
   {
     q: "Do I have to record a video?",
-    a: "No. Video is optional — sign up with your CV and add a video any time.",
+    a: "No. Video is optional. Sign up with your CV and add a video any time.",
   },
   {
     q: "Who sees my CV?",
-    a: "Only employers you apply to — access ends if you withdraw or they reject you.",
+    a: "Only employers you apply to. Access ends if you withdraw or they reject you.",
   },
   {
     q: "How do I delete my account?",

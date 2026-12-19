@@ -577,7 +577,7 @@ describe("Update 10 honest bio messaging", () => {
     ).toEqual({
       tone: "success",
       message:
-        "CV saved (About, 8 skills). We wrote your About from your CV — tap Edit Profile to make it your own.",
+        "CV saved (About, 8 skills). We wrote your About from your CV. Tap Edit Profile to make it your own.",
     });
   });
 
@@ -591,7 +591,7 @@ describe("Update 10 honest bio messaging", () => {
     expect(out).toEqual({
       tone: "success",
       message:
-        "CV saved (About, 8 skills). We used your CV summary for your About — tap Edit Profile to make it your own.",
+        "CV saved (About, 8 skills). We used your CV summary for your About. Tap Edit Profile to make it your own.",
     });
     expect(out.message).not.toMatch(/unavailable/i);
   });

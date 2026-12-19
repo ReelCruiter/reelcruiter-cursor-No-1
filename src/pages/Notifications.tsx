@@ -309,7 +309,7 @@ const Notifications = () => {
               } else if (decision) {
                 secondary =
                   n.type === "application_shortlisted"
-                    ? `Good news from ${name} — tap to see your application.`
+                    ? `Good news from ${name}. Tap to see your application.`
                     : "Tap to see your applications.";
               } else if (n.type === "comment" && n.message) {
                 secondary = `"${n.message}"`;

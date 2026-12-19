@@ -99,7 +99,7 @@ const ResumePdfViewer = ({ url, fileName }: ResumePdfViewerProps) => {
           canvas.style.height = `${cssHeight}px`;
           canvas.className = "block bg-white shadow-md ring-1 ring-black/5";
           canvas.setAttribute("role", "img");
-          canvas.setAttribute("aria-label", `${fileName} — page ${pageNum} of ${pdf.numPages}`);
+          canvas.setAttribute("aria-label", `${fileName}, page ${pageNum} of ${pdf.numPages}`);
 
           const ctx = canvas.getContext("2d", { alpha: false });
           if (!ctx) continue;
