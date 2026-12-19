@@ -83,6 +83,53 @@ export function selectActiveVideo(input: ActiveSelectionInput): string | null {
   return picked;
 }
 
+/**
+ * Step 3.2b: when is a feed video "ready" enough to attempt playback?
+ *
+ * The card used to wait for `loadeddata`/`canplay`. With
+ * `preload="metadata"` a browser is allowed to stop at HAVE_METADATA
+ * (loadedmetadata only) and never fire those events until play() is
+ * requested — a deadlock: the coordinator never played the card and
+ * taps navigated away instead of attempting play. Ali's community
+ * video (a 6.5 MB phone recording) hit exactly this in the feed while
+ * playing fine on its detail page, where the native controls call
+ * play() directly. Small faststart clips happened to fire loadeddata
+ * under metadata preload, which hid the bug.
+ *
+ * HAVE_METADATA is enough: play() itself drives further loading.
+ */
+export const HAVE_METADATA = 1;
+
+export function isReadyToAttemptPlay(readyState: number): boolean {
+  return Number.isFinite(readyState) && readyState >= HAVE_METADATA;
+}
+
+export type TapPlayAction = "play" | "pause" | "open-post";
+
+export interface TapPlayInput {
+  /** A <video> element is mounted (signed URL resolved, not locked). */
+  hasElement: boolean;
+  /** The browser proved it cannot decode this file (Step 3.2). */
+  unsupported: boolean;
+  /** The element is currently paused. */
+  paused: boolean;
+}
+
+/**
+ * Step 3.2b: what a tap on the card's video area should do.
+ * - No element yet (still signing/loading) or an undecodable file:
+ *   open the post, where the honest state shows.
+ * - Element present and paused: ALWAYS attempt play — even before
+ *   loadeddata/canplay. A tap is a user gesture; play() forces the
+ *   browser to load what it needs (this is how the detail page's
+ *   native controls succeed where the card used to deadlock).
+ * - Element present and playing: pause.
+ */
+export function tapPlayAction(input: TapPlayInput): TapPlayAction {
+  if (!input.hasElement || input.unsupported) return "open-post";
+  return input.paused ? "play" : "pause";
+}
+
 /** Read the current autoplay environment from the browser (SSR-safe). */
 export function readAutoplayEnvironment(): AutoplayEnvironment {
   if (typeof window === "undefined") {
