@@ -10,10 +10,16 @@ import { useCitiesForCountry } from "@/lib/useCitiesForCountry";
 import { jobCategories } from "@/lib/categories";
 import SearchableCombobox from "@/components/SearchableCombobox";
 import { useProfileStore } from "@/lib/profileStore";
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { Search, SlidersHorizontal, X, MapPin, Briefcase, Tag, Users, Sparkles, Rss, UserSearch } from "lucide-react";
 import { useUserMode } from "@/lib/userMode";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import {
+  TOPBAR_HEIGHT_VAR,
+  searchPlaceholderForMode,
+  segmentFromParam,
+  type FeedSegment,
+} from "@/lib/navTabs";
 import { supabase } from "@/integrations/supabase/client";
 import UserAvatar from "@/components/UserAvatar";
 import LastActiveLabel from "@/components/LastActiveLabel";
@@ -49,13 +55,64 @@ const Feed = () => {
   const [seekers, setSeekers] = useState<SeekerProfile[]>([]);
   const [seekersLoading, setSeekersLoading] = useState(false);
   const [postsLoading, setPostsLoading] = useState(true);
-  // Top segment filter
-  const [segment, setSegment] = useState<"all" | "jobs" | "open_to_work" | "community">("all");
+  // Top segment filter. Step 4.1: the Candidates and Jobs tabs deep-link
+  // here through the `segment` query parameter, validated per role.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [segment, setSegment] = useState<FeedSegment>(() =>
+    segmentFromParam(searchParams.get("segment"), isHiring)
+  );
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
-  // Reset segment when role changes so we never end up with an invalid value.
+  // Follow the deep link, and re-validate when the role changes so we
+  // never end up with a segment the current role cannot open.
+  const segmentParam = searchParams.get("segment");
   useEffect(() => {
-    setSegment("all");
-  }, [isHiring]);
+    setSegment(segmentFromParam(segmentParam, isHiring));
+  }, [segmentParam, isHiring]);
+
+  const chooseSegment = (next: FeedSegment) => {
+    setSegment(next);
+    setSearchParams(
+      (prev) => {
+        const params = new URLSearchParams(prev);
+        if (next === "all") params.delete("segment");
+        else params.set("segment", next);
+        return params;
+      },
+      { replace: true }
+    );
+  };
+
+  // Step 4.1: the top bar search jumps here with ?focus=search.
+  const focusParam = searchParams.get("focus");
+  useEffect(() => {
+    if (focusParam !== "search") return;
+    window.scrollTo({ top: 0 });
+    searchInputRef.current?.focus();
+    setSearchParams(
+      (prev) => {
+        const params = new URLSearchParams(prev);
+        params.delete("focus");
+        return params;
+      },
+      { replace: true }
+    );
+  }, [focusParam, setSearchParams]);
+
+  // Step 4.1: the top bar filter button jumps here with ?filters=1.
+  const filtersParam = searchParams.get("filters");
+  useEffect(() => {
+    if (filtersParam !== "1") return;
+    if (!isHiring) setShowFilters(true);
+    setSearchParams(
+      (prev) => {
+        const params = new URLSearchParams(prev);
+        params.delete("filters");
+        return params;
+      },
+      { replace: true }
+    );
+  }, [filtersParam, isHiring, setSearchParams]);
 
   const hasActiveFilters = selectedCountry || selectedCity || selectedJobType || selectedCategory;
 
@@ -207,15 +264,16 @@ const Feed = () => {
 
   const availableCities = useCitiesForCountry(selectedCountry);
 
-  const searchPlaceholder = isHiring
-    ? "Search job seeker profiles by name or location…"
-    : "Search jobs, companies, location…";
+  const searchPlaceholder = searchPlaceholderForMode(isHiring);
 
   return (
     <Layout>
       <div className="container py-8">
         {/* Sticky search + segment filters */}
-        <div className="sticky top-0 z-20 -mx-4 sm:mx-0 px-4 sm:px-0 py-2 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 mb-4">
+        <div
+          className="sticky z-20 -mx-4 sm:mx-0 px-4 sm:px-0 py-2 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 mb-4 transition-[top] duration-200"
+          style={{ top: `var(${TOPBAR_HEIGHT_VAR}, 0px)` }}
+        >
         {/* Search bar (primary action) with inline filter button (mobile) */}
         <div className="relative mb-3">
           {isHiring ? (
@@ -224,6 +282,8 @@ const Feed = () => {
             <Search className="absolute left-2.5 sm:left-4 top-1/2 -translate-y-1/2 w-3.5 h-3.5 sm:w-4 sm:h-4 text-muted-foreground pointer-events-none" />
           )}
           <input
+            ref={searchInputRef}
+            id="feed-search-input"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={searchPlaceholder}
@@ -278,7 +338,7 @@ const Feed = () => {
             return (
               <button
                 key={opt.id}
-                onClick={() => setSegment(opt.id)}
+                onClick={() => chooseSegment(opt.id)}
                 className={`shrink-0 px-4 py-2 rounded-full text-sm font-semibold transition-all active:scale-95 border ${
                   active
                     ? "bg-primary text-primary-foreground border-primary chip-shadow"

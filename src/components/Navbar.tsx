@@ -1,29 +1,78 @@
-import { Link, useLocation } from "react-router-dom";
-import { Rss, Bell, PlusSquare, MessageSquare } from "lucide-react";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { Rss, Bell, PlusSquare, MessageSquare, Briefcase, Users } from "lucide-react";
 import ProfileNavItem from "@/components/ProfileNavItem";
 import { useUnreadMessageCount } from "@/lib/messaging";
 import { useUnreadNotificationCount } from "@/lib/notificationsCount";
 import { formatBadgeCount } from "@/lib/notificationCopy";
 import { useUserMode } from "@/lib/userMode";
-
-const navLinks = [
-  { to: "/feed", label: "Feed", icon: Rss, key: "feed" },
-  { to: "/messages", label: "Messages", icon: MessageSquare, key: "messages" },
-  { to: "/upload", label: "Upload", icon: PlusSquare, highlight: true, key: "upload" },
-  { to: "/notifications", label: "Alerts", icon: Bell, key: "notifications" },
-];
+import { isFeedTabActive, isPrimaryTabActive, primaryTab } from "@/lib/navTabs";
 
 const Navbar = () => {
   const location = useLocation();
+  const [searchParams] = useSearchParams();
   const { mode } = useUserMode();
+  const isHiring = mode === "hiring";
   const { count: unreadMessages } = useUnreadMessageCount(mode);
   const { count: unreadNotifications } = useUnreadNotificationCount();
+
+  const segmentParam = searchParams.get("segment");
+  const primary = primaryTab(isHiring);
+
+  // Step 4.1: Feed, Candidates or Jobs, Upload, Messages, Alerts.
+  // The Profile tab stays for this release: the top bar hides on
+  // scroll down, so its avatar is not always visible yet. Badges
+  // keep reading the shared stores from Step 3.3b, unchanged.
+  const navLinks: {
+    to: string;
+    label: string;
+    icon: typeof Rss;
+    key: string;
+    active: boolean;
+    highlight?: boolean;
+  }[] = [
+    {
+      to: "/feed",
+      label: "Feed",
+      icon: Rss,
+      key: "feed",
+      active: isFeedTabActive(location.pathname, segmentParam, isHiring),
+    },
+    {
+      to: primary.to,
+      label: primary.label,
+      icon: isHiring ? Users : Briefcase,
+      key: "primary",
+      active: isPrimaryTabActive(location.pathname, segmentParam, isHiring),
+    },
+    {
+      to: "/upload",
+      label: "Upload",
+      icon: PlusSquare,
+      key: "upload",
+      highlight: true,
+      active: location.pathname === "/upload",
+    },
+    {
+      to: "/messages",
+      label: "Messages",
+      icon: MessageSquare,
+      key: "messages",
+      active: location.pathname === "/messages",
+    },
+    {
+      to: "/notifications",
+      label: "Alerts",
+      icon: Bell,
+      key: "notifications",
+      active: location.pathname === "/notifications",
+    },
+  ];
 
   return (
     <nav className="fixed bottom-0 left-0 right-0 z-50 bg-card border-t border-border shadow-[0_-2px_10px_hsl(var(--foreground)/0.06)]">
       <div className="flex items-center justify-around h-16 max-w-lg mx-auto px-2">
         {navLinks.map((link) => {
-          const isActive = location.pathname === link.to;
+          const isActive = link.active;
           const Icon = link.icon;
           const badge =
             link.key === "messages" && unreadMessages > 0
@@ -33,15 +82,16 @@ const Navbar = () => {
               : 0;
           return (
             <Link
-              key={link.to}
+              key={link.key}
               to={link.to}
-              className={`flex flex-col items-center justify-center gap-0.5 flex-1 py-1 rounded-lg transition-colors ${
+              className={`flex flex-col items-center justify-center gap-0.5 flex-1 min-w-0 py-1 rounded-lg transition-colors ${
                 link.highlight && !isActive
                   ? "text-primary"
                   : isActive
                   ? "text-primary"
                   : "text-muted-foreground"
               }`}
+              aria-current={isActive ? "page" : undefined}
             >
               <div
                 className={`relative flex items-center justify-center w-10 h-10 rounded-full transition-colors ${
@@ -61,7 +111,7 @@ const Navbar = () => {
                   </span>
                 )}
               </div>
-              <span className="text-[10px] font-medium leading-none">{link.label}</span>
+              <span className="text-[10px] font-medium leading-none truncate max-w-full">{link.label}</span>
             </Link>
           );
         })}

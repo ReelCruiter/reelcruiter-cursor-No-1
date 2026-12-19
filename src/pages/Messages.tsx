@@ -317,7 +317,7 @@ const Messages = () => {
   return (
     <Layout>
       <div className="container py-4 sm:py-8 max-w-6xl">
-        <div className="bg-card/60 backdrop-blur-sm rounded-3xl card-shadow overflow-hidden flex h-[calc(100vh-7rem)] sm:h-[680px] border border-border/50">
+        <div className="bg-card/60 backdrop-blur-sm rounded-3xl card-shadow overflow-hidden flex h-[calc(100dvh-7rem-var(--app-topbar-h,0px))] sm:h-[680px] border border-border/50">
           {/* Conversation List */}
           <div
             className={`flex-shrink-0 flex-col bg-background/30 border-border/60 ${
