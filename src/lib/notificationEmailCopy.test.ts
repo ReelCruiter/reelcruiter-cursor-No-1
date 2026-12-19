@@ -1,0 +1,234 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import {
+  EMAILABLE_NOTIFICATION_TYPES,
+  MESSAGE_EMAIL_DELAY_MS,
+  emailFooter,
+  isEmailableNotificationType,
+  listUnsubscribeHeader,
+  messageEmailDecision,
+  notificationEmailCopy,
+  resolveFromAddress,
+} from "./notificationEmailCopy";
+
+const SITE = "https://reelcruiter.com";
+
+const base = {
+  actorName: "TEST QA Bistro",
+  actorId: "actor-1",
+  jobTitle: "Barista",
+  postId: "post-1",
+  preview: null,
+  siteUrl: SITE,
+};
+
+describe("emailable types", () => {
+  it("covers message, application, follow and both decision types", () => {
+    expect([...EMAILABLE_NOTIFICATION_TYPES].sort()).toEqual(
+      [
+        "application",
+        "application_rejected",
+        "application_shortlisted",
+        "follow",
+        "message",
+      ].sort(),
+    );
+  });
+
+  it("excludes like and comment", () => {
+    expect(isEmailableNotificationType("like")).toBe(false);
+    expect(isEmailableNotificationType("comment")).toBe(false);
+    expect(isEmailableNotificationType("application_shortlisted")).toBe(true);
+  });
+});
+
+describe("shortlisted email", () => {
+  it("uses the approved subject and body with a job link", () => {
+    const copy = notificationEmailCopy("application_shortlisted", base);
+    expect(copy?.subject).toBe("You were shortlisted for Barista at TEST QA Bistro");
+    expect(copy?.body).toContain(
+      "Good news: TEST QA Bistro shortlisted you for Barista. They can now see your full profile and CV. Keep an eye on your messages, they may reach out soon.",
+    );
+    expect(copy?.body).toContain(`View the job: ${SITE}/post/post-1`);
+  });
+
+  it("falls back gracefully without a job title or post", () => {
+    const copy = notificationEmailCopy("application_shortlisted", {
+      ...base,
+      jobTitle: null,
+      postId: null,
+    });
+    expect(copy?.subject).toBe("You were shortlisted by TEST QA Bistro");
+    expect(copy?.body).toContain("shortlisted you for a job you applied to");
+    expect(copy?.body).toContain(`View your applications: ${SITE}/applications`);
+  });
+});
+
+describe("not-selected email", () => {
+  it("uses the approved subject and body with a jobs link", () => {
+    const copy = notificationEmailCopy("application_rejected", base);
+    expect(copy?.subject).toBe("Update on your application for Barista");
+    expect(copy?.body).toContain(
+      "Thanks for applying for Barista at TEST QA Bistro. They have decided to move forward with other candidates this time. New jobs are added often, take a look at the latest roles near you.",
+    );
+    expect(copy?.body).toContain(`Browse jobs: ${SITE}/feed?segment=jobs`);
+  });
+
+  it("falls back gracefully without a job title", () => {
+    const copy = notificationEmailCopy("application_rejected", { ...base, jobTitle: null });
+    expect(copy?.subject).toBe("Update on your application");
+    expect(copy?.body).toContain("Thanks for applying with TEST QA Bistro.");
+  });
+});
+
+describe("existing emails keep working", () => {
+  it("message email keeps subject, preview and inbox link", () => {
+    const copy = notificationEmailCopy("message", { ...base, preview: "Hello there" });
+    expect(copy?.subject).toBe("TEST QA Bistro sent you a message on ReelCruiter");
+    expect(copy?.body).toContain('Preview: "Hello there"');
+    expect(copy?.body).toContain(`Open your inbox: ${SITE}/messages`);
+  });
+
+  it("application email keeps subject and review link", () => {
+    const copy = notificationEmailCopy("application", base);
+    expect(copy?.subject).toBe("TEST QA Bistro applied to your job on ReelCruiter");
+    expect(copy?.body).toContain("applied to your job: Barista");
+    expect(copy?.body).toContain(`Review applications: ${SITE}/my-jobs`);
+  });
+
+  it("follow email links to the actor profile", () => {
+    const copy = notificationEmailCopy("follow", base);
+    expect(copy?.subject).toBe("TEST QA Bistro started following you on ReelCruiter");
+    expect(copy?.body).toContain(`View their profile: ${SITE}/user/actor-1`);
+  });
+
+  it("non-emailable types return null", () => {
+    expect(notificationEmailCopy("like", base)).toBeNull();
+    expect(notificationEmailCopy("comment", base)).toBeNull();
+  });
+});
+
+describe("unsubscribe", () => {
+  it("every email ends with the settings footer", () => {
+    for (const type of EMAILABLE_NOTIFICATION_TYPES) {
+      const copy = notificationEmailCopy(type, base);
+      expect(copy?.body.endsWith(emailFooter(SITE))).toBe(true);
+    }
+    expect(emailFooter(SITE)).toBe(
+      `You are getting this because email notifications are on. Turn them off anytime in Settings: ${SITE}/settings`,
+    );
+  });
+
+  it("List-Unsubscribe header points at Settings and a mailto", () => {
+    expect(listUnsubscribeHeader(SITE)).toBe(
+      `<${SITE}/settings>, <mailto:notifications@reelcruiter.com?subject=unsubscribe>`,
+    );
+  });
+});
+
+describe("15-minute message delay", () => {
+  const created = "2026-12-19T20:00:00.000Z";
+
+  it("delay is 15 minutes", () => {
+    expect(MESSAGE_EMAIL_DELAY_MS).toBe(15 * 60 * 1000);
+  });
+
+  it("not due before 15 minutes even when unread", () => {
+    expect(
+      messageEmailDecision({
+        notificationCreatedAt: created,
+        now: new Date("2026-12-19T20:14:59.000Z"),
+        hasUnreadMessage: true,
+      }),
+    ).toBe("not_due");
+  });
+
+  it("due and unread sends", () => {
+    expect(
+      messageEmailDecision({
+        notificationCreatedAt: created,
+        now: new Date("2026-12-19T20:15:00.000Z"),
+        hasUnreadMessage: true,
+      }),
+    ).toBe("send");
+  });
+
+  it("due but read skips", () => {
+    expect(
+      messageEmailDecision({
+        notificationCreatedAt: created,
+        now: new Date("2026-12-19T21:00:00.000Z"),
+        hasUnreadMessage: false,
+      }),
+    ).toBe("already_read");
+  });
+});
+
+describe("from address", () => {
+  it("uses the configured sender when set", () => {
+    expect(resolveFromAddress("ReelCruiter <notifications@reelcruiter.com>")).toBe(
+      "ReelCruiter <notifications@reelcruiter.com>",
+    );
+  });
+
+  it("defaults to the verified domain, never the Resend sandbox", () => {
+    expect(resolveFromAddress(undefined)).toBe("ReelCruiter <notifications@reelcruiter.com>");
+    expect(resolveFromAddress("  ")).toBe("ReelCruiter <notifications@reelcruiter.com>");
+    expect(resolveFromAddress(undefined)).not.toContain("onboarding@resend.dev");
+  });
+});
+
+describe("copy hygiene", () => {
+  it("no em-dashes or en-dashes in any email copy", () => {
+    for (const type of EMAILABLE_NOTIFICATION_TYPES) {
+      const copy = notificationEmailCopy(type, { ...base, preview: "Hi" });
+      expect(copy?.subject).not.toMatch(/[—–]/);
+      expect(copy?.body).not.toMatch(/[—–]/);
+    }
+  });
+});
+
+describe("edge function and migration mirror this module", () => {
+  const fn = readFileSync("supabase/functions/process-notification-email/index.ts", "utf8");
+  const migration = readFileSync(
+    "supabase/migrations/20261219210000_phase5_emails.sql",
+    "utf8",
+  );
+
+  it("edge function handles all five types and the drain mode", () => {
+    for (const type of EMAILABLE_NOTIFICATION_TYPES) {
+      expect(fn).toContain(`"${type}"`);
+    }
+    expect(fn).toContain("process_due");
+    expect(fn).toContain("not_before");
+  });
+
+  it("edge function sends the unsubscribe header and footer, no sandbox sender", () => {
+    expect(fn).toContain("List-Unsubscribe");
+    expect(fn).toContain("Turn them off anytime in Settings");
+    expect(fn).not.toContain("onboarding@resend.dev");
+    expect(fn).toContain("notifications@reelcruiter.com");
+  });
+
+  it("edge function checks message read state before sending", () => {
+    expect(fn).toContain("already read");
+    expect(fn).toContain('.eq("read", false)');
+  });
+
+  it("no edge function falls back to the Resend sandbox sender", () => {
+    for (const name of ["notify-safety-event", "submit-contact", "submit-support"]) {
+      const src = readFileSync(`supabase/functions/${name}/index.ts`, "utf8");
+      expect(src).not.toContain("onboarding@resend.dev");
+      expect(src).toContain("notifications@reelcruiter.com");
+    }
+  });
+
+  it("migration queues decision emails, delays messages, schedules the drain", () => {
+    expect(migration).toContain("application_shortlisted");
+    expect(migration).toContain("application_rejected");
+    expect(migration).toContain("not_before");
+    expect(migration).toContain("15 minutes");
+    expect(migration).toContain("process-notification-emails");
+    expect(migration).toContain("process_due");
+  });
+});

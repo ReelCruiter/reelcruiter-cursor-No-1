@@ -49,7 +49,7 @@ async function notifySupportInbox(payload: {
   }
 
   const from =
-    Deno.env.get("SUPPORT_FROM_EMAIL") ?? "ReelCruiter Support <onboarding@resend.dev>";
+    Deno.env.get("SUPPORT_FROM_EMAIL") ?? "ReelCruiter Support <notifications@reelcruiter.com>";
 
   const lines = [
     "New ReelCruiter support message",

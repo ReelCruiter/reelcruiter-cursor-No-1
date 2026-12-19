@@ -24,7 +24,7 @@ async function sendContactEmail(payload: {
   }
 
   const from =
-    Deno.env.get("SUPPORT_FROM_EMAIL") ?? "ReelCruiter <onboarding@resend.dev>";
+    Deno.env.get("SUPPORT_FROM_EMAIL") ?? "ReelCruiter <notifications@reelcruiter.com>";
 
   const lines = [
     "New ReelCruiter contact form message",
