@@ -1,0 +1,70 @@
+import { describe, expect, it } from "vitest";
+import {
+  applyConfirmation,
+  rejectConfirmation,
+  requiresConfirmation,
+  withdrawConfirmation,
+} from "./confirmActions";
+
+describe("requiresConfirmation (Step 3.3 gating)", () => {
+  it("apply, withdraw and reject ask first", () => {
+    expect(requiresConfirmation("apply")).toBe(true);
+    expect(requiresConfirmation("withdraw")).toBe(true);
+    expect(requiresConfirmation("reject")).toBe(true);
+  });
+  it("shortlist and reviewed stay one-tap (positive/reversible)", () => {
+    expect(requiresConfirmation("shortlist")).toBe(false);
+    expect(requiresConfirmation("reviewed")).toBe(false);
+  });
+});
+
+describe("applyConfirmation copy", () => {
+  it("names the job and company", () => {
+    const copy = applyConfirmation({
+      jobTitle: "Barista",
+      companyName: "Cafe Central",
+    });
+    expect(copy.title).toBe("Apply to Barista at Cafe Central?");
+    expect(copy.confirmLabel).toBe("Apply");
+    expect(copy.cancelLabel).toBe("Cancel");
+    expect(copy.destructive).toBe(false);
+    expect(copy.description).toContain("CV");
+  });
+  it("falls back gracefully without a company or job", () => {
+    expect(applyConfirmation({ jobTitle: "Barista" }).title).toBe(
+      "Apply to Barista?",
+    );
+    expect(applyConfirmation({}).title).toBe("Apply to this job?");
+    expect(
+      applyConfirmation({ jobTitle: "  ", companyName: "" }).title,
+    ).toBe("Apply to this job?");
+  });
+});
+
+describe("withdrawConfirmation copy", () => {
+  it("warns the employer loses CV access", () => {
+    const copy = withdrawConfirmation();
+    expect(copy.title).toBe("Withdraw your application?");
+    expect(copy.description).toContain("lose access to your CV");
+    expect(copy.confirmLabel).toBe("Withdraw");
+    expect(copy.cancelLabel).toBe("Keep application");
+    expect(copy.destructive).toBe(true);
+  });
+});
+
+describe("rejectConfirmation copy", () => {
+  it("names the candidate and says they'll be notified", () => {
+    const copy = rejectConfirmation({ candidateName: "Emma de Vries" });
+    expect(copy.title).toBe("Reject Emma de Vries?");
+    expect(copy.description).toContain("notified");
+    expect(copy.confirmLabel).toBe("Reject");
+    expect(copy.cancelLabel).toBe("Cancel");
+    expect(copy.destructive).toBe(true);
+  });
+  it("falls back without a name", () => {
+    expect(rejectConfirmation({}).title).toBe("Reject this applicant?");
+    expect(rejectConfirmation({ candidateName: " " }).title).toBe(
+      "Reject this applicant?",
+    );
+  });
+});

@@ -61,6 +61,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
 import VideoFramePreview from "@/components/VideoFramePreview";
+import ConfirmActionDialog from "@/components/ConfirmActionDialog";
+import { rejectConfirmation } from "@/lib/confirmActions";
 
 const formatRelative = (iso: string) => {
   const diff = Date.now() - new Date(iso).getTime();
@@ -114,6 +116,10 @@ const JobApplications = () => {
   const [sort, setSort] = useState<SortKey>("newest");
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [repostOpen, setRepostOpen] = useState(false);
+  // Step 3.3: Reject asks first (it notifies the candidate). Shortlist
+  // stays one-tap — positive and reversible.
+  const [rejectTarget, setRejectTarget] = useState<ReceivedApplication | null>(null);
+  const [rejectBusy, setRejectBusy] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
 
   const reload = useCallback(async () => {
@@ -581,7 +587,7 @@ const JobApplications = () => {
                               size="sm"
                               variant="ghost"
                               className="h-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-                              onClick={() => setStatus(a.id, "rejected")}
+                              onClick={() => setRejectTarget(a)}
                             >
                               <X className="w-3.5 h-3.5" /> Reject
                             </Button>
@@ -626,6 +632,24 @@ const JobApplications = () => {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Step 3.3: Reject confirmation. */}
+      <ConfirmActionDialog
+        open={rejectTarget !== null}
+        onOpenChange={(open) => { if (!open) setRejectTarget(null); }}
+        copy={rejectConfirmation({ candidateName: rejectTarget?.applicantName })}
+        busy={rejectBusy}
+        onConfirm={async () => {
+          if (!rejectTarget || rejectBusy) return;
+          setRejectBusy(true);
+          try {
+            await setStatus(rejectTarget.id, "rejected");
+          } finally {
+            setRejectBusy(false);
+            setRejectTarget(null);
+          }
+        }}
+      />
 
       <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <AlertDialogContent>
