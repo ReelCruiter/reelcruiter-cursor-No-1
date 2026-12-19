@@ -23,6 +23,26 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import UserAvatar from "@/components/UserAvatar";
 import LastActiveLabel from "@/components/LastActiveLabel";
+import {
+  AVAILABILITY_OPTIONS,
+  DISTANCE_OPTIONS,
+  EMPTY_AUTHOR_META,
+  EMPTY_FILTERS,
+  LANGUAGE_OPTIONS,
+  activeFilterChips,
+  availabilityLabel,
+  clearFilter,
+  countActiveFilters,
+  matchesTokens,
+  postMatchesFilters,
+  postSearchFields,
+  seekerMatchesFilters,
+  seekerSearchFields,
+  tokeniseQuery,
+  type AuthorMeta,
+  type FeedFilters,
+  type SeekerPostMeta,
+} from "@/lib/searchFilters";
 
 interface SeekerProfile {
   user_id: string;
@@ -31,6 +51,9 @@ interface SeekerProfile {
   bio: string | null;
   location: string | null;
   last_active_at: string | null;
+  languages?: string[] | null;
+  availability?: string | null;
+  intro_video_url?: string | null;
 }
 
 const Feed = () => {
@@ -47,11 +70,13 @@ const Feed = () => {
     loadPostsFromDb().finally(() => setPostsLoading(false));
   }, [loadPostsFromDb, mode]);
   const [search, setSearch] = useState("");
-  const [selectedCountry, setSelectedCountry] = useState("");
-  const [selectedCity, setSelectedCity] = useState("");
-  const [selectedJobType, setSelectedJobType] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState("");
+  // Step 4.2: one filter state for both roles (role, distance,
+  // availability, job type, languages, has video, country/city).
+  const [filters, setFilters] = useState<FeedFilters>(EMPTY_FILTERS);
+  const patchFilters = (patch: Partial<FeedFilters>) =>
+    setFilters((f) => ({ ...f, ...patch }));
   const [showFilters, setShowFilters] = useState(false);
+  const [authorMeta, setAuthorMeta] = useState<Record<string, AuthorMeta>>({});
   const [seekers, setSeekers] = useState<SeekerProfile[]>([]);
   const [seekersLoading, setSeekersLoading] = useState(false);
   const [postsLoading, setPostsLoading] = useState(true);
@@ -100,10 +125,12 @@ const Feed = () => {
   }, [focusParam, setSearchParams]);
 
   // Step 4.1: the top bar filter button jumps here with ?filters=1.
+  // Step 4.2: filters exist for both roles, and the segment param
+  // is preserved (only `filters` is removed).
   const filtersParam = searchParams.get("filters");
   useEffect(() => {
     if (filtersParam !== "1") return;
-    if (!isHiring) setShowFilters(true);
+    setShowFilters(true);
     setSearchParams(
       (prev) => {
         const params = new URLSearchParams(prev);
@@ -112,9 +139,43 @@ const Feed = () => {
       },
       { replace: true }
     );
-  }, [filtersParam, isHiring, setSearchParams]);
+  }, [filtersParam, setSearchParams]);
 
-  const hasActiveFilters = selectedCountry || selectedCity || selectedJobType || selectedCategory;
+  const activeFilterCount = countActiveFilters(filters);
+  const hasActiveFilters = activeFilterCount > 0;
+  const viewerCity = isHiring ? myProfile.companyCity : myProfile.city;
+
+  // Step 4.2: author languages/availability/intro-video facts for
+  // the filters. Falls back to the pre-4.2 columns while the
+  // migration is not applied yet.
+  useEffect(() => {
+    const authorIds = [...new Set(allPosts.map((p) => p.userId))].filter(Boolean);
+    if (authorIds.length === 0) return;
+    let cancelled = false;
+    (async () => {
+      let { data, error } = await supabase
+        .from("profiles")
+        .select("user_id, languages, availability, intro_video_url")
+        .in("user_id", authorIds);
+      if (error) {
+        ({ data } = await supabase
+          .from("profiles")
+          .select("user_id, intro_video_url")
+          .in("user_id", authorIds));
+      }
+      if (cancelled || !data) return;
+      const map: Record<string, AuthorMeta> = {};
+      for (const row of data as any[]) {
+        map[row.user_id] = {
+          languages: Array.isArray(row.languages) ? row.languages : [],
+          availability: row.availability || "",
+          hasIntroVideo: Boolean(row.intro_video_url),
+        };
+      }
+      setAuthorMeta(map);
+    })();
+    return () => { cancelled = true; };
+  }, [allPosts]);
 
   // Load job seekers when in hiring mode
   useEffect(() => {
@@ -122,12 +183,20 @@ const Feed = () => {
     let cancelled = false;
     (async () => {
       setSeekersLoading(true);
-      const { data } = await supabase
+      let { data, error } = await supabase
         .from("profiles")
-        .select("user_id, full_name, avatar_url, bio, location, active_mode")
+        .select("user_id, full_name, avatar_url, bio, location, active_mode, languages, availability, intro_video_url")
         .eq("active_mode", "job_seeker")
         .order("updated_at", { ascending: false })
         .limit(60);
+      if (error) {
+        ({ data } = await supabase
+          .from("profiles")
+          .select("user_id, full_name, avatar_url, bio, location, active_mode, intro_video_url")
+          .eq("active_mode", "job_seeker")
+          .order("updated_at", { ascending: false })
+          .limit(60));
+      }
       if (cancelled) return;
       setSeekers((data ?? []) as SeekerProfile[]);
       setSeekersLoading(false);
@@ -176,30 +245,17 @@ const Feed = () => {
       });
     }
 
-    if (selectedCountry) posts = posts.filter((p) => p.location.country === selectedCountry);
-    if (selectedCity) posts = posts.filter((p) => p.location.city === selectedCity);
-    if (selectedJobType) {
-      posts = posts.filter((p) =>
-        String(p.jobType || "")
-          .split(",")
-          .map((t) => t.trim())
-          .includes(selectedJobType)
+    // Step 4.2: filters plus tokenised search over name, role,
+    // location, description and the author's languages, so
+    // "waiter Zaandam" finds a waiter post in Zaandam.
+    const tokens = tokeniseQuery(search);
+    posts = posts.filter((p) => {
+      const author = authorMeta[p.userId] ?? EMPTY_AUTHOR_META;
+      return (
+        postMatchesFilters(p, filters, author, viewerCity) &&
+        matchesTokens(postSearchFields(p, author), tokens)
       );
-    }
-    if (selectedCategory) posts = posts.filter((p) => p.category === selectedCategory);
-
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      posts = posts.filter(
-        (p) =>
-          p.jobTitle.toLowerCase().includes(q) ||
-          p.userName.toLowerCase().includes(q) ||
-          p.description.toLowerCase().includes(q) ||
-          p.location.city.toLowerCase().includes(q) ||
-          p.location.country.toLowerCase().includes(q) ||
-          p.category.toLowerCase().includes(q)
-      );
-    }
+    });
 
     // Priority sort: primary kind for the viewer first, then by recency.
     const priority = (p: VideoPost) => {
@@ -219,7 +275,7 @@ const Feed = () => {
     });
 
     return posts;
-  }, [allPosts, userId, isHiring, segment, search, selectedCountry, selectedCity, selectedJobType, selectedCategory]);
+  }, [allPosts, userId, isHiring, segment, search, filters, authorMeta, viewerCity]);
 
   // Recommended jobs for job seekers, based on profile city/country
   const recommended = useMemo(() => {
@@ -243,26 +299,42 @@ const Feed = () => {
     [filtered, recommended]
   );
 
+  // Step 4.2: role/job-type/video facts for the candidate
+  // directory, taken from each seeker's open-to-work post.
+  const seekerPostMeta = useMemo(() => {
+    const map: Record<string, SeekerPostMeta> = {};
+    for (const p of allPosts) {
+      if (postKindOf(p) !== "open_to_work") continue;
+      if (!map[p.userId]) {
+        map[p.userId] = {
+          category: p.category,
+          jobType: String(p.jobType || ""),
+          hasVideo: Boolean(p.videoUrl),
+        };
+      }
+    }
+    return map;
+  }, [allPosts]);
+
   const filteredSeekers = useMemo(() => {
     if (!isHiring) return [];
-    if (!search.trim()) return seekers;
-    const q = search.toLowerCase();
-    return seekers.filter((s) =>
-      (s.full_name || "").toLowerCase().includes(q) ||
-      (s.bio || "").toLowerCase().includes(q) ||
-      (s.location || "").toLowerCase().includes(q)
-    );
-  }, [seekers, search, isHiring]);
+    const tokens = tokeniseQuery(search);
+    return seekers.filter((s) => {
+      const meta = seekerPostMeta[s.user_id];
+      return (
+        seekerMatchesFilters(s, filters, meta, viewerCity) &&
+        matchesTokens(seekerSearchFields(s, meta), tokens)
+      );
+    });
+  }, [seekers, search, isHiring, filters, seekerPostMeta, viewerCity]);
 
   const clearFilters = () => {
-    setSelectedCountry("");
-    setSelectedCity("");
-    setSelectedJobType("");
-    setSelectedCategory("");
+    setFilters(EMPTY_FILTERS);
     setSearch("");
   };
 
-  const availableCities = useCitiesForCountry(selectedCountry);
+  const availableCities = useCitiesForCountry(filters.country);
+  const chips = activeFilterChips(filters, (v) => jobTypeLabels[v as keyof typeof jobTypeLabels] ?? v);
 
   const searchPlaceholder = searchPlaceholderForMode(isHiring);
 
@@ -289,7 +361,7 @@ const Feed = () => {
             placeholder={searchPlaceholder}
             aria-label={searchPlaceholder.replace(/…$/, "")}
             className={`w-full rounded-2xl border-2 border-border bg-muted/80 pl-8 sm:pl-11 py-2 sm:py-3 text-[11px] sm:text-sm leading-snug text-foreground shadow-sm placeholder:text-muted-foreground focus:outline-none focus:border-primary/40 focus:ring-2 focus:ring-primary/20 dark:bg-muted dark:border-border ${
-              !isHiring && !search ? "pr-11 sm:pr-12" : "pr-9 sm:pr-12"
+              !search ? "pr-11 sm:pr-12" : "pr-9 sm:pr-12"
             }`}
           />
           {search ? (
@@ -300,7 +372,7 @@ const Feed = () => {
             >
               <X className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
-          ) : !isHiring ? (
+          ) : (
             <button
               onClick={() => setShowFilters(!showFilters)}
               className={`sm:hidden absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center transition-all active:scale-95 ${
@@ -313,11 +385,11 @@ const Feed = () => {
               <SlidersHorizontal className="w-4 h-4" />
               {hasActiveFilters && (
                 <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-accent text-accent-foreground text-[10px] flex items-center justify-center font-bold border-2 border-background">
-                  {[selectedCountry, selectedCity, selectedJobType, selectedCategory].filter(Boolean).length}
+                  {activeFilterCount}
                 </span>
               )}
             </button>
-          ) : null}
+          )}
         </div>
 
         {/* Segment filter bar — role-aware (directly below search) */}
@@ -353,30 +425,54 @@ const Feed = () => {
         </div>
         </div>
 
-        {/* Filter button (job seeker mode only) */}
-        {!isHiring && (
-          <div className="flex items-center justify-end gap-2 mb-5">
-            <button
-              onClick={() => setShowFilters(!showFilters)}
-              className={`hidden sm:flex shrink-0 items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all active:scale-95 ${
-                showFilters || hasActiveFilters
-                  ? "bg-primary text-primary-foreground chip-shadow"
-                  : "bg-card text-foreground hover:bg-muted chip-shadow border border-border/60"
-              }`}
-            >
-              <SlidersHorizontal className="w-4 h-4" />
-              Filters
-              {hasActiveFilters && (
-                <span className="w-5 h-5 rounded-full bg-primary-foreground text-primary text-xs flex items-center justify-center font-bold">
-                  {[selectedCountry, selectedCity, selectedJobType, selectedCategory].filter(Boolean).length}
-                </span>
-              )}
+        {/* Step 4.2: removable chips for every active filter */}
+        {chips.length > 0 && (
+          <div className="flex items-center gap-2 flex-wrap mb-4" aria-label="Active filters">
+            {chips.map((chip) => (
+              <span
+                key={chip.key}
+                className="inline-flex items-center gap-1.5 pl-3 pr-1.5 py-1.5 rounded-full bg-primary/10 text-primary text-xs font-medium border border-primary/20"
+              >
+                {chip.label}
+                <button
+                  type="button"
+                  onClick={() => setFilters((f) => clearFilter(f, chip.key))}
+                  className="w-5 h-5 rounded-full flex items-center justify-center hover:bg-primary/20"
+                  aria-label={`Remove filter ${chip.label}`}
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            ))}
+            <button onClick={clearFilters} className="text-xs text-primary hover:underline font-medium">
+              Clear all
             </button>
           </div>
         )}
 
-        {/* Filter panel */}
-        {!isHiring && showFilters && (
+        {/* Filter button (both roles since Step 4.2) */}
+        <div className="flex items-center justify-end gap-2 mb-5">
+          <button
+            onClick={() => setShowFilters(!showFilters)}
+            className={`hidden sm:flex shrink-0 items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all active:scale-95 ${
+              showFilters || hasActiveFilters
+                ? "bg-primary text-primary-foreground chip-shadow"
+                : "bg-card text-foreground hover:bg-muted chip-shadow border border-border/60"
+            }`}
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+            Filters
+            {hasActiveFilters && (
+              <span className="w-5 h-5 rounded-full bg-primary-foreground text-primary text-xs flex items-center justify-center font-bold">
+                {activeFilterCount}
+              </span>
+            )}
+          </button>
+        </div>
+
+        {/* Filter panel (Step 4.2: role, distance, availability,
+            job type, languages, has video, country and city) */}
+        {showFilters && (
           <div className="bg-card rounded-xl p-5 card-shadow mb-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-heading font-bold text-sm text-card-foreground">Filter Results</h3>
@@ -387,14 +483,64 @@ const Feed = () => {
               )}
             </div>
             <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {/* Role */}
+              <div>
+                <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground mb-1.5">
+                  <Tag className="w-3 h-3" /> Role
+                </label>
+                <SearchableCombobox
+                  value={filters.category}
+                  onChange={(v) => patchFilters({ category: v })}
+                  options={jobCategories}
+                  placeholder="All roles"
+                  searchPlaceholder="Search roles…"
+                  emptyText="No role found."
+                />
+              </div>
+              {/* Job Type */}
+              <div>
+                <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground mb-1.5">
+                  <Briefcase className="w-3 h-3" /> Job Type
+                </label>
+                <select
+                  value={filters.jobType}
+                  onChange={(e) => patchFilters({ jobType: e.target.value })}
+                  className="w-full bg-background border border-input rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring h-10"
+                >
+                  <option value="">All types</option>
+                  {jobTypes.map((t) => <option key={t} value={t}>{jobTypeLabels[t]}</option>)}
+                </select>
+              </div>
+              {/* Distance */}
+              <div>
+                <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground mb-1.5">
+                  <MapPin className="w-3 h-3" /> Distance
+                </label>
+                <select
+                  value={String(filters.distanceKm)}
+                  onChange={(e) => patchFilters({ distanceKm: Number(e.target.value) })}
+                  disabled={!viewerCity}
+                  className="w-full bg-background border border-input rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring h-10 disabled:opacity-50"
+                >
+                  <option value="0">Any distance</option>
+                  {DISTANCE_OPTIONS.map((km) => (
+                    <option key={km} value={km}>Within {km} km</option>
+                  ))}
+                </select>
+                {!viewerCity && (
+                  <p className="text-[11px] text-muted-foreground mt-1">
+                    Add your city in your profile to use distance.
+                  </p>
+                )}
+              </div>
               {/* Country */}
               <div>
                 <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground mb-1.5">
                   <MapPin className="w-3 h-3" /> Country
                 </label>
                 <SearchableCombobox
-                  value={selectedCountry}
-                  onChange={(v) => { setSelectedCountry(v); setSelectedCity(""); }}
+                  value={filters.country}
+                  onChange={(v) => patchFilters({ country: v, city: "" })}
                   options={countries}
                   placeholder="All countries"
                   searchPlaceholder="Search countries…"
@@ -407,42 +553,59 @@ const Feed = () => {
                   <MapPin className="w-3 h-3" /> City
                 </label>
                 <SearchableCombobox
-                  value={selectedCity}
-                  onChange={setSelectedCity}
+                  value={filters.city}
+                  onChange={(v) => patchFilters({ city: v })}
                   options={availableCities}
                   placeholder="All cities"
                   searchPlaceholder="Search cities…"
                   emptyText="No city found."
-                  disabled={!selectedCountry || availableCities.length === 0}
+                  disabled={!filters.country || availableCities.length === 0}
                 />
               </div>
-              {/* Job Type */}
+              {/* Language */}
               <div>
                 <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground mb-1.5">
-                  <Briefcase className="w-3 h-3" /> Job Type
+                  <Users className="w-3 h-3" /> Language
                 </label>
                 <select
-                  value={selectedJobType}
-                  onChange={(e) => setSelectedJobType(e.target.value)}
+                  value={filters.language}
+                  onChange={(e) => patchFilters({ language: e.target.value })}
                   className="w-full bg-background border border-input rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring h-10"
                 >
-                  <option value="">All types</option>
-                  {jobTypes.map((t) => <option key={t} value={t}>{jobTypeLabels[t]}</option>)}
+                  <option value="">Any language</option>
+                  {LANGUAGE_OPTIONS.map((l) => <option key={l} value={l}>{l}</option>)}
                 </select>
               </div>
-              {/* Category */}
-              <div>
-                <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground mb-1.5">
-                  <Tag className="w-3 h-3" /> Category
-                </label>
-                <SearchableCombobox
-                  value={selectedCategory}
-                  onChange={setSelectedCategory}
-                  options={jobCategories}
-                  placeholder="All categories"
-                  searchPlaceholder="Search categories…"
-                  emptyText="No category found."
-                />
+              {/* Availability (candidate side) */}
+              {isHiring && (
+                <div>
+                  <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground mb-1.5">
+                    <Sparkles className="w-3 h-3" /> Availability
+                  </label>
+                  <select
+                    value={filters.availability}
+                    onChange={(e) => patchFilters({ availability: e.target.value })}
+                    className="w-full bg-background border border-input rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring h-10"
+                  >
+                    <option value="">Any availability</option>
+                    {AVAILABILITY_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  </select>
+                </div>
+              )}
+              {/* Has video (a filter, never a requirement) */}
+              <div className="flex items-end">
+                <button
+                  type="button"
+                  aria-pressed={filters.hasVideo}
+                  onClick={() => patchFilters({ hasVideo: !filters.hasVideo })}
+                  className={`px-4 py-2 rounded-full text-sm font-medium border transition-all active:scale-95 h-10 ${
+                    filters.hasVideo
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-card text-foreground border-border hover:bg-muted"
+                  }`}
+                >
+                  Has video
+                </button>
               </div>
             </div>
           </div>
@@ -510,12 +673,24 @@ const Feed = () => {
                       {s.bio && (
                         <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{s.bio}</p>
                       )}
+                      {((s.languages?.length ?? 0) > 0 || s.availability) && (
+                        <p className="text-[11px] text-muted-foreground mt-1">
+                          {[
+                            ...(s.languages ?? []),
+                            ...(s.availability ? [availabilityLabel(s.availability)] : []),
+                          ].join(" · ")}
+                        </p>
+                      )}
                     </div>
                   </Link>
                 ))}
               </div>
               {!seekersLoading && filteredSeekers.length === 0 && (
-                <p className="text-sm text-muted-foreground mt-2">No candidates yet.</p>
+                <p className="text-sm text-muted-foreground mt-2">
+                  {hasActiveFilters || search
+                    ? "No candidates match your search and filters."
+                    : "No candidates yet."}
+                </p>
               )}
             </section>
           </>
