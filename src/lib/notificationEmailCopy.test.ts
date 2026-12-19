@@ -8,6 +8,7 @@ import {
   listUnsubscribeHeader,
   messageEmailDecision,
   notificationEmailCopy,
+  outboxRowDecision,
   resolveFromAddress,
 } from "./notificationEmailCopy";
 
@@ -188,9 +189,53 @@ describe("copy hygiene", () => {
   });
 });
 
+describe("live outbox row decisions", () => {
+  const now = new Date("2026-12-19T21:00:00.000Z");
+
+  it("unsent, never failed, due rows process", () => {
+    expect(
+      outboxRowDecision(
+        { sent_at: null, last_error: null, not_before: "2026-12-19T20:00:00.000Z" },
+        now,
+      ),
+    ).toBe("process");
+  });
+
+  it("sent rows are already sent", () => {
+    expect(
+      outboxRowDecision(
+        { sent_at: "2026-12-19T20:30:00.000Z", last_error: null, not_before: null },
+        now,
+      ),
+    ).toBe("already_sent");
+  });
+
+  it("failed rows are closed forever, never retried", () => {
+    expect(
+      outboxRowDecision(
+        { sent_at: null, last_error: "validation_error", not_before: null },
+        now,
+      ),
+    ).toBe("previously_failed");
+  });
+
+  it("rows before their not_before time are not due", () => {
+    expect(
+      outboxRowDecision(
+        { sent_at: null, last_error: null, not_before: "2026-12-19T21:15:00.000Z" },
+        now,
+      ),
+    ).toBe("not_due");
+  });
+});
+
 describe("edge function and migration mirror this module", () => {
   const fn = readFileSync("supabase/functions/process-notification-email/index.ts", "utf8");
   const migration = readFileSync(
+    "supabase/migrations/20261219220000_phase5_outbox_fix.sql",
+    "utf8",
+  );
+  const superseded = readFileSync(
     "supabase/migrations/20261219210000_phase5_emails.sql",
     "utf8",
   );
@@ -230,5 +275,27 @@ describe("edge function and migration mirror this module", () => {
     expect(migration).toContain("15 minutes");
     expect(migration).toContain("process-notification-emails");
     expect(migration).toContain("process_due");
+  });
+
+  it("function and migration use only live outbox columns", () => {
+    // Live schema: notification_id, created_at, sent_at, last_error,
+    // not_before. No status, attempts or claim columns exist.
+    for (const src of [fn, migration]) {
+      expect(src).not.toMatch(/\.eq\("status"/);
+      expect(src).not.toMatch(/\bstatus\s*=/);
+      expect(src).not.toContain("attempts");
+      expect(src).not.toContain("claimed_at");
+    }
+    expect(fn).toContain('.is("last_error", null)');
+    expect(fn).toContain("previously failed");
+    expect(migration).toContain("sent_at IS NULL AND last_error IS NULL");
+    expect(migration).toContain("ADD COLUMN IF NOT EXISTS not_before");
+  });
+
+  it("the failed first migration is comment-only and superseded", () => {
+    expect(superseded).toContain("SUPERSEDED");
+    expect(superseded).not.toContain("ALTER TABLE");
+    expect(superseded).not.toContain("CREATE OR REPLACE FUNCTION");
+    expect(superseded).not.toContain("cron.schedule");
   });
 });
