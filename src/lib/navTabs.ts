@@ -62,6 +62,45 @@ export const FEED_SEARCH_TARGET = "/feed?focus=search";
 /** Top bar filter button jumps to the Feed and opens the filter panel. */
 export const FEED_FILTERS_TARGET = "/feed?filters=1";
 
+/**
+ * Step 4.2: filter target that keeps the Feed segment the viewer is
+ * already on, so opening filters from the Jobs or Candidates tab
+ * does not drop them back to All Posts.
+ */
+export function feedFiltersTarget(currentSearch: string): string {
+  const segment = new URLSearchParams(currentSearch).get("segment");
+  return segment ? `/feed?segment=${segment}&filters=1` : FEED_FILTERS_TARGET;
+}
+
+/** Search target that keeps the current Feed segment too. */
+export function feedSearchTarget(currentSearch: string): string {
+  const segment = new URLSearchParams(currentSearch).get("segment");
+  return segment ? `/feed?segment=${segment}&focus=search` : FEED_SEARCH_TARGET;
+}
+
+export interface BottomTab {
+  key: "feed" | "primary" | "upload" | "messages" | "notifications";
+  label: string;
+  to: string;
+}
+
+/**
+ * Step 4.2: the five bottom tabs. There is no Profile tab: the
+ * profile lives behind the top bar avatar (and the desktop
+ * sidebar), so the bottom bar stays focused on finding jobs and
+ * candidates.
+ */
+export function bottomTabs(isHiring: boolean): BottomTab[] {
+  const primary = primaryTab(isHiring);
+  return [
+    { key: "feed", label: "Feed", to: "/feed" },
+    { key: "primary", label: primary.label, to: primary.to },
+    { key: "upload", label: "Upload", to: "/upload" },
+    { key: "messages", label: "Messages", to: "/messages" },
+    { key: "notifications", label: "Alerts", to: "/notifications" },
+  ];
+}
+
 /** Role-aware search placeholder, shared by the top bar and the Feed. */
 export function searchPlaceholderForMode(isHiring: boolean): string {
   return isHiring

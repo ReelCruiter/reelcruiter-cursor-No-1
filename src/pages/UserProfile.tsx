@@ -48,6 +48,7 @@ import { fetchUserPosts, brandPostForEmployer, employerProfileByline } from "@/l
 import { jobListingStatus } from "@/lib/applications";
 import { shareProfile } from "@/lib/sharePost";
 import { rolesWeHireFor } from "@/lib/companyRoles";
+import { availabilityLabel } from "@/lib/searchFilters";
 import { formatExperienceRange, formatMonthYear } from "@/lib/experienceDates";
 import { normalizeWebsiteUrl } from "@/lib/websiteUrl";
 import { fetchUserExperiences } from "@/lib/experiences";
@@ -68,6 +69,8 @@ type PublicProfile = {
   location: string | null;
   company_location: string | null;
   role: string | null;
+  languages?: string[] | null;
+  availability?: string | null;
   active_mode?: string | null;
   company_name?: string | null;
   company_description?: string | null;
@@ -486,6 +489,26 @@ const UserProfile = () => {
 
         {!isHiring && userSkills.length > 0 && (
           <ProfileSkillsSection skills={userSkills} />
+        )}
+
+        {/* Step 4.2: languages and availability, shown only when set */}
+        {((profile?.languages?.length ?? 0) > 0 || (!isHiring && profile?.availability)) && (
+          <Section title="Languages and availability" icon={<Globe className="w-4 h-4" />}>
+            {(profile?.languages?.length ?? 0) > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {profile!.languages!.map((lang) => (
+                  <span key={lang} className="px-3 py-1.5 rounded-full text-xs font-medium bg-muted text-foreground border border-border">
+                    {lang}
+                  </span>
+                ))}
+              </div>
+            )}
+            {!isHiring && profile?.availability && (
+              <p className="text-sm text-foreground/80 mt-2">
+                Availability: {availabilityLabel(profile.availability)}
+              </p>
+            )}
+          </Section>
         )}
 
         {/* Work history (Step 3.4): title/company/dates for signed-in

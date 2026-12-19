@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   FEED_FILTERS_TARGET,
   FEED_SEARCH_TARGET,
+  bottomTabs,
+  feedFiltersTarget,
+  feedSearchTarget,
   feedSegmentTarget,
   isFeedTabActive,
   isPrimaryTabActive,
@@ -92,6 +95,43 @@ describe("top bar targets and wording", () => {
   it("keeps the role-aware search placeholder wording", () => {
     expect(searchPlaceholderForMode(true)).toBe("Search job seeker profiles by name or location…");
     expect(searchPlaceholderForMode(false)).toBe("Search jobs, companies, location…");
+  });
+});
+
+describe("bottomTabs (Step 4.2)", () => {
+  it("has five tabs and no Profile tab for job seekers", () => {
+    expect(bottomTabs(false).map((t) => t.label)).toEqual([
+      "Feed",
+      "Jobs",
+      "Upload",
+      "Messages",
+      "Alerts",
+    ]);
+  });
+
+  it("swaps Jobs for Candidates for employers", () => {
+    expect(bottomTabs(true).map((t) => t.label)).toEqual([
+      "Feed",
+      "Candidates",
+      "Upload",
+      "Messages",
+      "Alerts",
+    ]);
+    expect(bottomTabs(true)[1].to).toBe("/feed?segment=open_to_work");
+  });
+});
+
+describe("segment-preserving top bar targets (Step 4.2)", () => {
+  it("keeps the Jobs segment when opening filters", () => {
+    expect(feedFiltersTarget("?segment=jobs")).toBe("/feed?segment=jobs&filters=1");
+    expect(feedFiltersTarget("")).toBe(FEED_FILTERS_TARGET);
+  });
+
+  it("keeps the Candidates segment when jumping to search", () => {
+    expect(feedSearchTarget("?segment=open_to_work")).toBe(
+      "/feed?segment=open_to_work&focus=search"
+    );
+    expect(feedSearchTarget("")).toBe(FEED_SEARCH_TARGET);
   });
 });
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Search, SlidersHorizontal } from "lucide-react";
 import Logo from "@/components/Logo";
 import UserAvatar from "@/components/UserAvatar";
@@ -7,10 +7,10 @@ import { awaitCurrentUserId } from "@/lib/authCache";
 import { useAccountDisplay } from "@/lib/useAccountDisplay";
 import { useUserMode } from "@/lib/userMode";
 import {
-  FEED_FILTERS_TARGET,
-  FEED_SEARCH_TARGET,
   TOPBAR_HEIGHT_PX,
   TOPBAR_HEIGHT_VAR,
+  feedFiltersTarget,
+  feedSearchTarget,
   nextTopBarHidden,
   searchPlaceholderForMode,
 } from "@/lib/navTabs";
@@ -18,8 +18,9 @@ import { cn } from "@/lib/utils";
 
 /**
  * Step 4.1 top bar: profile avatar, a search field that jumps to
- * the Feed search, and (for job seekers) a filter button that opens
- * the Feed filters. Hides on scroll down and returns on scroll up.
+ * the Feed search, and a filter button that opens the Feed
+ * filters (both roles since Step 4.2). Hides on scroll down and
+ * returns on scroll up.
  *
  * Signed-out visitors never see it, so public pages stay untouched.
  * It reads no badge counts and opens no realtime channels, so the
@@ -27,6 +28,7 @@ import { cn } from "@/lib/utils";
  */
 const TopBar = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const { mode } = useUserMode();
   const isHiring = mode === "hiring";
   const { displayName, displayAvatar } = useAccountDisplay();
@@ -90,7 +92,7 @@ const TopBar = () => {
 
         <button
           type="button"
-          onClick={() => navigate(FEED_SEARCH_TARGET)}
+          onClick={() => navigate(feedSearchTarget(location.search))}
           className="relative flex-1 max-w-md text-left rounded-2xl border-2 border-border bg-muted/80 pl-9 sm:pl-11 pr-3 py-2 text-[11px] sm:text-sm leading-snug text-muted-foreground shadow-sm hover:border-primary/40 focus:outline-none focus:border-primary/40 focus:ring-2 focus:ring-primary/20 dark:bg-muted dark:border-border truncate"
           aria-label="Search"
         >
@@ -98,16 +100,14 @@ const TopBar = () => {
           {searchPlaceholderForMode(isHiring)}
         </button>
 
-        {!isHiring && (
-          <button
-            type="button"
-            onClick={() => navigate(FEED_FILTERS_TARGET)}
-            className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center bg-muted text-foreground hover:bg-muted/70 transition-all active:scale-95"
-            aria-label="Open filters"
-          >
-            <SlidersHorizontal className="w-4 h-4" />
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => navigate(feedFiltersTarget(location.search))}
+          className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center bg-muted text-foreground hover:bg-muted/70 transition-all active:scale-95"
+          aria-label="Open filters"
+        >
+          <SlidersHorizontal className="w-4 h-4" />
+        </button>
 
         <Link
           to="/profile"

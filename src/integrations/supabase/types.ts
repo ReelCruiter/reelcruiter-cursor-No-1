@@ -507,6 +507,8 @@ export type Database = {
           full_name: string | null
           id: string
           intro_video_url: string | null
+          availability: string | null
+          languages: string[]
           last_active_at: string | null
           location: string | null
           resume_url: string | null
@@ -540,7 +542,9 @@ export type Database = {
           push_notifications_enabled?: boolean
           full_name?: string | null
           id?: string
+          availability?: string | null
           intro_video_url?: string | null
+          languages?: string[]
           last_active_at?: string | null
           location?: string | null
           resume_url?: string | null
@@ -574,7 +578,9 @@ export type Database = {
           push_notifications_enabled?: boolean
           full_name?: string | null
           id?: string
+          availability?: string | null
           intro_video_url?: string | null
+          languages?: string[]
           last_active_at?: string | null
           location?: string | null
           resume_url?: string | null
