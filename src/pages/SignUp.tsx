@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import { formatAuthError, oauthEnabled } from "@/lib/authErrors";
-import { checkDateOfBirth } from "@/lib/ageGate";
+import { AGE_GATE_COPY, checkDateOfBirth } from "@/lib/ageGate";
 import { toast } from "sonner";
 
 const SignUp = () => {
@@ -32,9 +32,7 @@ const SignUp = () => {
     const ageCheck = checkDateOfBirth(dateOfBirth);
     if (!ageCheck.ok) {
       toast.error(
-        ageCheck.reason === "underage"
-          ? "Reelcruiter is for people aged 18 or older, so we can't create this account."
-          : "Please enter your date of birth so we can confirm you are 18 or older."
+        ageCheck.reason === "underage" ? AGE_GATE_COPY.underageSignup : AGE_GATE_COPY.missingDob
       );
       return;
     }
@@ -117,7 +115,7 @@ const SignUp = () => {
         </div>
 
         <div className="space-y-1.5">
-          <Label htmlFor="dateOfBirth">Date of birth</Label>
+          <Label htmlFor="dateOfBirth">{AGE_GATE_COPY.dobLabel}</Label>
           <Input
             id="dateOfBirth"
             type="date"
@@ -126,10 +124,7 @@ const SignUp = () => {
             required
             className="h-12"
           />
-          <p className="text-xs text-muted-foreground">
-            Reelcruiter is for people aged 18 or older. We only use this to check your age. Your
-            date of birth is not stored or shown to anyone.
-          </p>
+          <p className="text-xs text-muted-foreground">{AGE_GATE_COPY.signupHelper}</p>
         </div>
 
         <div className="space-y-2">

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { checkDateOfBirth } from "@/lib/ageGate";
+import { AGE_GATE_COPY, checkDateOfBirth } from "@/lib/ageGate";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -63,7 +63,7 @@ export default function AgeGate() {
       if (result.reason === "underage") {
         setUnderage(true);
       } else {
-        toast.error("Please enter your date of birth so we can confirm you are 18 or older.");
+        toast.error(AGE_GATE_COPY.missingDob);
       }
       return;
     }
@@ -106,20 +106,13 @@ export default function AgeGate() {
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Please confirm your age</AlertDialogTitle>
-          <AlertDialogDescription>
-            Reelcruiter is for people aged 18 or older. Enter your date of birth to confirm.
-            We only use it to check your age. Your date of birth is not stored and is never
-            shown to employers.
-          </AlertDialogDescription>
+          <AlertDialogDescription>{AGE_GATE_COPY.confirmHelper}</AlertDialogDescription>
         </AlertDialogHeader>
         {underage ? (
-          <p className="text-sm text-muted-foreground">
-            We're sorry. Because you're under 18, you can't use Reelcruiter yet. You can delete
-            this account now, or sign out and come back when you're 18.
-          </p>
+          <p className="text-sm text-muted-foreground">{AGE_GATE_COPY.underageBlocked}</p>
         ) : (
           <div className="space-y-1.5">
-            <Label htmlFor="ageGateDob">Date of birth</Label>
+            <Label htmlFor="ageGateDob">{AGE_GATE_COPY.dobLabel}</Label>
             <Input
               id="ageGateDob"
               type="date"

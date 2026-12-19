@@ -7,7 +7,7 @@ const H = ({ children }: { children: React.ReactNode }) => (
 export default function Privacy() {
   return (
     <LegalLayout title="Privacy Policy">
-      <p><strong>Last updated:</strong> 18 December 2026</p>
+      <p><strong>Last updated:</strong> 19 December 2026</p>
 
       <H>Who we are</H>
       <p>
@@ -84,8 +84,9 @@ export default function Privacy() {
 
       <H>Age</H>
       <p>
-        Reelcruiter is for people aged <strong>18 or older</strong>. We do not knowingly collect
-        data from anyone under 18; if we learn an account belongs to someone under 18, we delete it.
+        You must be <strong>18 or older</strong> to use Reelcruiter. Reelcruiter connects people
+        directly with employers, so accounts are for adults. We do not knowingly collect data from
+        anyone under 18; if we learn an account belongs to someone under 18, we delete it.
       </p>
 
       <H>Cookies</H>
