@@ -5,9 +5,10 @@
  * - Candidates are notified when an employer shortlists or rejects their
  *   application ("application_shortlisted" / "application_rejected",
  *   created by a database trigger — see the Step 3.2 migration).
- * - The Alerts badge counts UNSEEN notifications: opening Alerts marks
- *   everything seen (badge clears) while items stay highlighted until
- *   tapped (read). "Mark all as read" clears both.
+ * - The Alerts badge counts UNSEEN notifications. Step 4.2b: opening
+ *   Alerts marks everything read and seen, so the badge and the page
+ *   header ("N unread") always agree. Before 4.2b opening only marked
+ *   seen, which cleared the badge while the header still said unread.
  * - Badge text caps at "9+".
  */
 
@@ -87,7 +88,7 @@ export interface NotificationSeenRow {
 /**
  * Does this notification count toward the Alerts badge?
  * Only unseen, unread, non-message notifications do. Opening Alerts
- * marks rows seen, so the badge clears while unread highlights stay.
+ * marks rows read and seen (Step 4.2b), so the badge clears.
  * Rows without a `seen` value (pre-migration) count as unseen until
  * read, matching the old behaviour.
  */
@@ -101,16 +102,18 @@ export function countUnseenNotifications(rows: NotificationSeenRow[]): number {
 }
 
 /**
- * Opening Alerts: mark every non-message row seen (read state is
- * untouched, so highlights remain). Pure so the badge-clearing
- * behaviour is unit-testable: after this, countUnseenNotifications
- * is 0 while countUnreadNotifications is unchanged.
+ * Opening Alerts (Step 4.2b): mark every non-message row read and
+ * seen, so the badge and the page header agree. Pure so the
+ * behaviour is unit-testable: after this, both
+ * countUnseenNotifications and countUnreadNotifications are 0.
+ * Message rows are untouched (Messages has its own badge, and its
+ * read state only changes when a conversation is opened).
  */
-export function markSeenLocally<T extends NotificationSeenRow>(rows: T[]): T[] {
-  return rows.map((r) => (r.type === "message" ? r : { ...r, seen: true }));
+export function markReadLocally<T extends NotificationSeenRow>(rows: T[]): T[] {
+  return rows.map((r) => (r.type === "message" ? r : { ...r, read: true, seen: true }));
 }
 
-/** Highlight count on the Alerts screen: everything not yet tapped/read. */
+/** Header count on the Alerts screen: everything not yet read. Opening the screen marks all read (Step 4.2b), so this is 0 after load. */
 export function countUnreadNotifications(rows: NotificationSeenRow[]): number {
   return rows.filter((r) => r.type !== "message" && !r.read).length;
 }
