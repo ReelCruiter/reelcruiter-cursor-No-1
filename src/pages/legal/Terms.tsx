@@ -7,7 +7,7 @@ const H = ({ children }: { children: React.ReactNode }) => (
 export default function Terms() {
   return (
     <LegalLayout title="Terms of Service">
-      <p><strong>Last updated:</strong> 18 December 2026</p>
+      <p><strong>Last updated:</strong> 19 December 2026</p>
 
       <H>The service</H>
       <p>
@@ -63,12 +63,10 @@ export default function Terms() {
 
       <H>Fees</H>
       <p>
-        Reelcruiter is <strong>free during the founding pilot</strong>. Paid plans will be
-        announced before any charge is made. We will never start charging you without telling
-        you first and giving you the choice to subscribe or stop. Paid employer plans are
-        expected to be in the range of €99 to €149 per location per month; the exact price and terms
-        will be shown before you subscribe. Price changes apply from the next billing period with
-        at least <strong>30 days'</strong> notice.
+        Reelcruiter is <strong>free to use during our pilot</strong>, for job seekers and
+        employers. In the future we may introduce paid plans for employers. If we do, we will
+        announce it in advance, and no one will ever be charged without first agreeing to a paid
+        plan. Job seekers will remain free.
       </p>
 
       <H>Availability and liability</H>
