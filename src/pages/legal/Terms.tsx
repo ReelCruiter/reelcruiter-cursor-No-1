@@ -21,7 +21,9 @@ export default function Terms() {
 
       <H>Accounts</H>
       <p>
-        You must be 18 or older, provide accurate information, and keep your password secure. You
+        You must be 18 or older to use Reelcruiter. Reelcruiter connects people directly with
+        employers, so accounts are for adults. You must provide accurate information and keep your
+        password secure. You
         are responsible for activity on your account. One person, one account, unless we agree
         otherwise.
       </p>

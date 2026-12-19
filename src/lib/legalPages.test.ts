@@ -40,7 +40,7 @@ describe("legal pages (Step 1.4)", () => {
       expect(page).toContain("individual");
       expect(page).toContain("/contact");
     }
-    expect(privacy).toContain("18 December 2026");
+    expect(privacy).toContain("19 December 2026");
     // Step 4.3 rewrote the Fees clause, so Terms carries the newer date.
     expect(terms).toContain("19 December 2026");
     expect(privacy).toContain("EU (Ireland)");
@@ -64,6 +64,9 @@ describe("legal pages (Step 1.4)", () => {
     expect(privacy).toContain("Download my data");
     expect(privacy).toContain("28 days after the decision");
     expect(privacy).toContain("18 or older");
+    // The 18+ rule gives its reason instead of reading like adult content.
+    expect(privacy).toContain("accounts are for adults");
+    expect(privacy).not.toContain("for people aged");
     expect(privacy).toContain("Supabase");
     expect(privacy).toContain("Autoriteit Persoonsgegevens");
     // The old policy promised controls that did not exist; the new text
@@ -79,6 +82,8 @@ describe("legal pages (Step 1.4)", () => {
     expect(terms).toContain("Netherlands");
     expect(terms).toContain("Delete account");
     expect(terms).toContain("18 or older");
+    // The 18+ rule gives its reason instead of reading like adult content.
+    expect(terms).toContain("accounts are for adults");
   });
 
   it("the promised controls exist in code", () => {
