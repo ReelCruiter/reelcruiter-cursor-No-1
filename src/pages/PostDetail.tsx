@@ -9,8 +9,9 @@ import UserAvatar from "@/components/UserAvatar";
 import SecureVideo from "@/components/SecureVideo";
 import { useSavedJobs } from "@/lib/savedJobs";
 import { addComment, deleteComment, fetchComments, fetchLikeStats, toggleCommentLike, toggleLike, type PostComment } from "@/lib/interactions";
-import { applyToPost, withdrawApplication, fetchApplicantCount, formatApplicantCount, manageJobApplicationsPath } from "@/lib/applications";
+import { applyToPost, reapplyToPost, withdrawApplication, fetchApplicantCount, formatApplicantCount, manageJobApplicationsPath } from "@/lib/applications";
 import { useAppliedJobsStore } from "@/lib/appliedJobsStore";
+import { candidateApplyState } from "@/lib/appliedJobs";
 import { supabase } from "@/integrations/supabase/client";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
@@ -23,6 +24,7 @@ import { useProfileStore } from "@/lib/profileStore";
 import ConfirmActionDialog from "@/components/ConfirmActionDialog";
 import {
   applyConfirmation,
+  reapplyConfirmation,
   withdrawConfirmation,
   type ConfirmableAction,
 } from "@/lib/confirmActions";
@@ -46,8 +48,11 @@ const PostDetail = () => {
   const [liked, setLiked] = useState(false);
   const [likeCount, setLikeCount] = useState(0);
   // Step 3.1: Applied state from the shared store (same as feed cards).
-  const applied = useAppliedJobsStore((s) => (id ? s.appliedIds.has(id) : false));
-  const setApplied = useAppliedJobsStore((s) => s.setApplied);
+  // Step 3.3b: status-aware — rejected shows "Not selected · Apply again".
+  const applicationStatus = useAppliedJobsStore((s) => (id ? s.statusByPostId[id] ?? null : null));
+  const applyState = candidateApplyState(applicationStatus);
+  const applied = applyState.kind === "active";
+  const setStatus = useAppliedJobsStore((s) => s.setStatus);
   const hydrateApplied = useAppliedJobsStore((s) => s.hydrate);
   const [applicantCount, setApplicantCount] = useState<number>(0);
   const [comment, setComment] = useState("");
@@ -155,7 +160,7 @@ const PostDetail = () => {
       navigate("/signin");
       return;
     }
-    setPendingConfirm(applied ? "withdraw" : "apply");
+    setPendingConfirm(applyState.action);
   };
 
   const runConfirmedApplyAction = async () => {
@@ -163,11 +168,12 @@ const PostDetail = () => {
     setConfirmBusy(true);
     try {
       if (pendingConfirm === "withdraw") {
-        setApplied(id, false);
+        const previousStatus = applicationStatus;
+        setStatus(id, null);
         setApplicantCount((c) => Math.max(0, c - 1));
         const res = await withdrawApplication(id);
         if (!res.ok) {
-          setApplied(id, true);
+          setStatus(id, previousStatus);
           setApplicantCount((c) => c + 1);
           toast.error("Could not withdraw");
         } else {
@@ -175,11 +181,25 @@ const PostDetail = () => {
         }
         return;
       }
-      setApplied(id, true);
+      if (pendingConfirm === "reapply") {
+        // Applicant count is unchanged: the fresh application
+        // replaces the rejected one.
+        setStatus(id, "new");
+        const res = await reapplyToPost(id);
+        if (!res.ok) {
+          setStatus(id, res.stage === "withdraw" ? "rejected" : null);
+          if (res.stage === "apply") setApplicantCount((c) => Math.max(0, c - 1));
+          toast.error(res.error || "Could not apply again");
+        } else {
+          toast.success("Application sent again");
+        }
+        return;
+      }
+      setStatus(id, "new");
       setApplicantCount((c) => c + 1);
       const res = await applyToPost(id);
       if (!res.ok) {
-        setApplied(id, false);
+        setStatus(id, null);
         setApplicantCount((c) => Math.max(0, c - 1));
         toast.error(res.error || "Could not apply");
       } else {
@@ -491,9 +511,18 @@ const PostDetail = () => {
                 <button
                 type="button"
                 onClick={handleApply}
+                aria-label={
+                  isOwnPost
+                    ? "Manage Job"
+                    : applyState.kind === "rejected"
+                    ? `Not selected. Apply again to ${post?.jobTitle || "this job"}`
+                    : applyState.buttonLabel
+                }
                 className={`w-full flex items-center justify-center gap-1.5 text-sm font-semibold px-4 py-2.5 rounded-lg transition-colors ${
                   isOwnPost
                     ? "bg-primary text-primary-foreground hover:opacity-90"
+                    : applyState.kind === "rejected"
+                    ? "bg-destructive/10 text-destructive border border-destructive/30 hover:bg-destructive/15"
                     : applied
                     ? "bg-accent/20 text-accent border border-accent/30"
                     : // Step 3.1: orange action button, same as feed cards.
@@ -501,7 +530,7 @@ const PostDetail = () => {
                 }`}
                 >
                   {isOwnPost ? <Settings2 className="w-4 h-4" /> : <Send className="w-4 h-4" />}
-                  {isOwnPost ? "Manage Job" : applied ? "Applied" : "Apply Now"}
+                  {isOwnPost ? "Manage Job" : applyState.buttonLabel}
                 </button>
               </div>
             )}
@@ -845,6 +874,8 @@ const PostDetail = () => {
         copy={
           pendingConfirm === "withdraw"
             ? withdrawConfirmation()
+            : pendingConfirm === "reapply"
+            ? reapplyConfirmation({ jobTitle: post?.jobTitle, companyName: post?.userName })
             : applyConfirmation({ jobTitle: post?.jobTitle, companyName: post?.userName })
         }
         busy={confirmBusy}

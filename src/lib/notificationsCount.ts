@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect } from "react";
+import { create } from "zustand";
 import { supabase } from "@/integrations/supabase/client";
 import { awaitCurrentUserId } from "@/lib/authCache";
 
@@ -10,83 +11,107 @@ import { awaitCurrentUserId } from "@/lib/authCache";
  * stay highlighted until tapped. Message notifications are excluded —
  * Messages has its own badge.
  *
+ * Step 3.3b fix: the count lives in ONE shared store with ONE realtime
+ * subscription. Previously every component calling the hook created
+ * its own channel with the SAME name (`unread-notifs-<uid>`): the
+ * sidebar subscribed first, and the bottom nav's attempt to add
+ * callbacks to the already-subscribed channel threw, leaving the
+ * visible mobile badge with no live updates — it stayed at "2" after
+ * Alerts was opened until a remount/focus refreshed it.
+ *
  * The count is always re-read from the database (single source of
- * truth): on any notifications change (realtime), on auth change, and
- * when the tab regains focus.
+ * truth): on any notifications change (realtime), on auth change,
+ * when the tab regains focus, and when the Alerts screen reports it
+ * has marked rows seen (refreshNotificationBadge).
  */
+
+interface NotificationBadgeState {
+  count: number;
+  uid: string | null;
+  started: boolean;
+}
+
+export const useNotificationBadgeStore = create<NotificationBadgeState>(() => ({
+  count: 0,
+  uid: null,
+  started: false,
+}));
+
+async function fetchBadgeCount(uid: string): Promise<number> {
+  const unseen = await supabase
+    .from("notifications")
+    .select("id", { count: "exact", head: true })
+    .eq("recipient_id", uid)
+    .eq("read", false)
+    .eq("seen", false)
+    .neq("type", "message");
+  if (!unseen.error) return unseen.count ?? 0;
+  // Pre-migration fallback: no `seen` column yet — count unread,
+  // which is exactly the old badge behaviour.
+  const unread = await supabase
+    .from("notifications")
+    .select("id", { count: "exact", head: true })
+    .eq("recipient_id", uid)
+    .eq("read", false)
+    .neq("type", "message");
+  return unread.count ?? 0;
+}
+
+/** Re-read the badge count from the database for the signed-in user. */
+export async function refreshNotificationBadge(): Promise<void> {
+  const uid = useNotificationBadgeStore.getState().uid;
+  if (!uid) return;
+  const count = await fetchBadgeCount(uid);
+  // Ignore stale results if the user changed while fetching.
+  if (useNotificationBadgeStore.getState().uid === uid) {
+    useNotificationBadgeStore.setState({ count });
+  }
+}
+
+let channel: ReturnType<typeof supabase.channel> | null = null;
+
+function subscribeFor(uid: string | null) {
+  if (channel) {
+    supabase.removeChannel(channel);
+    channel = null;
+  }
+  useNotificationBadgeStore.setState({ uid, count: uid ? useNotificationBadgeStore.getState().count : 0 });
+  if (!uid) return;
+  void refreshNotificationBadge();
+  channel = supabase
+    .channel(`unread-notifs-${uid}`)
+    .on(
+      "postgres_changes",
+      { event: "*", schema: "public", table: "notifications", filter: `recipient_id=eq.${uid}` },
+      () => void refreshNotificationBadge()
+    )
+    .subscribe();
+}
+
+/** Start the shared badge subscription once (idempotent). */
+export function startNotificationBadge() {
+  if (useNotificationBadgeStore.getState().started) return;
+  useNotificationBadgeStore.setState({ started: true });
+
+  const onFocus = () => void refreshNotificationBadge();
+  const onVisibility = () => {
+    if (document.visibilityState === "visible") onFocus();
+  };
+  window.addEventListener("focus", onFocus);
+  document.addEventListener("visibilitychange", onVisibility);
+
+  void awaitCurrentUserId().then((uid) => subscribeFor(uid));
+
+  supabase.auth.onAuthStateChange((_e, session) => {
+    const uid = session?.user?.id ?? null;
+    if (uid !== useNotificationBadgeStore.getState().uid) subscribeFor(uid);
+  });
+}
+
 export function useUnreadNotificationCount() {
-  const [count, setCount] = useState(0);
-
-  const refresh = useCallback(async (uid: string) => {
-    const unseen = await supabase
-      .from("notifications")
-      .select("id", { count: "exact", head: true })
-      .eq("recipient_id", uid)
-      .eq("read", false)
-      .eq("seen", false)
-      .neq("type", "message");
-    if (!unseen.error) {
-      setCount(unseen.count ?? 0);
-      return;
-    }
-    // Pre-migration fallback: no `seen` column yet — count unread,
-    // which is exactly the old badge behaviour.
-    const unread = await supabase
-      .from("notifications")
-      .select("id", { count: "exact", head: true })
-      .eq("recipient_id", uid)
-      .eq("read", false)
-      .neq("type", "message");
-    setCount(unread.count ?? 0);
-  }, []);
-
+  const count = useNotificationBadgeStore((s) => s.count);
   useEffect(() => {
-    let channel: ReturnType<typeof supabase.channel> | null = null;
-    let mounted = true;
-    let currentUid: string | null = null;
-
-    const onFocus = () => {
-      if (currentUid) refresh(currentUid);
-    };
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") onFocus();
-    };
-    window.addEventListener("focus", onFocus);
-    document.addEventListener("visibilitychange", onVisibility);
-
-    awaitCurrentUserId().then((uid) => {
-      if (!mounted) return;
-      currentUid = uid;
-      if (!uid) {
-        setCount(0);
-        return;
-      }
-      refresh(uid);
-      channel = supabase
-        .channel(`unread-notifs-${uid}`)
-        .on(
-          "postgres_changes",
-          { event: "*", schema: "public", table: "notifications", filter: `recipient_id=eq.${uid}` },
-          () => refresh(uid)
-        )
-        .subscribe();
-    });
-
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, session) => {
-      const uid = session?.user?.id ?? null;
-      currentUid = uid;
-      if (uid) refresh(uid);
-      else setCount(0);
-    });
-
-    return () => {
-      mounted = false;
-      window.removeEventListener("focus", onFocus);
-      document.removeEventListener("visibilitychange", onVisibility);
-      if (channel) supabase.removeChannel(channel);
-      sub.subscription.unsubscribe();
-    };
-  }, [refresh]);
-
+    startNotificationBadge();
+  }, []);
   return { count };
 }

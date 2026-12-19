@@ -279,6 +279,25 @@ export async function withdrawApplication(
   return { ok: !error, error: error?.message || null };
 }
 
+/**
+ * Step 3.3b: apply again after a rejection. The rejected application
+ * is withdrawn and a fresh one is sent, so the employer sees a new
+ * application (new date, status "new") instead of the old rejected
+ * row. `stage` tells the caller how far it got, so the UI can restore
+ * the right state on failure: if withdrawing failed the rejected
+ * application still exists; if applying failed after the withdraw,
+ * there is currently no application.
+ */
+export async function reapplyToPost(
+  postId: string
+): Promise<{ ok: boolean; error: string | null; stage: "withdraw" | "apply" | null }> {
+  const withdrawn = await withdrawApplication(postId);
+  if (!withdrawn.ok) return { ok: false, error: withdrawn.error, stage: "withdraw" };
+  const applied = await applyToPost(postId);
+  if (!applied.ok) return { ok: false, error: applied.error, stage: "apply" };
+  return { ok: true, error: null, stage: null };
+}
+
 export async function updateApplicationStatus(
   applicationId: string,
   status: ApplicationStatus

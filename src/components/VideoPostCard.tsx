@@ -8,8 +8,9 @@ import { Link, useNavigate } from "react-router-dom";
 import UserAvatar from "@/components/UserAvatar";
 import SecureVideo from "@/components/SecureVideo";
 import { fetchLikeStats, fetchCommentCount, toggleLike } from "@/lib/interactions";
-import { applyToPost, withdrawApplication, manageJobApplicationsPath } from "@/lib/applications";
+import { applyToPost, reapplyToPost, withdrawApplication, manageJobApplicationsPath } from "@/lib/applications";
 import { useAppliedJobsStore } from "@/lib/appliedJobsStore";
+import { candidateApplyState } from "@/lib/appliedJobs";
 import { postKindOf, postBadge } from "@/lib/feedCards";
 import { useAuth } from "@/lib/authCache";
 import { isEmployerPost } from "@/lib/posts";
@@ -29,6 +30,7 @@ import {
 import ConfirmActionDialog from "@/components/ConfirmActionDialog";
 import {
   applyConfirmation,
+  reapplyConfirmation,
   withdrawConfirmation,
   type ConfirmableAction,
 } from "@/lib/confirmActions";
@@ -133,8 +135,12 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
   const { userId: currentUserId } = useAuth();
   // Step 3.1: Applied state comes from the shared store so every copy of
   // this job (feed, recommended, post page) always agrees.
-  const applied = useAppliedJobsStore((s) => s.appliedIds.has(post.id));
-  const setApplied = useAppliedJobsStore((s) => s.setApplied);
+  // Step 3.3b: status-aware — a rejected application shows
+  // "Not selected · Apply again", not "Applied".
+  const applicationStatus = useAppliedJobsStore((s) => s.statusByPostId[post.id] ?? null);
+  const applyState = candidateApplyState(applicationStatus);
+  const applied = applyState.kind === "active";
+  const setStatus = useAppliedJobsStore((s) => s.setStatus);
   const hydrateApplied = useAppliedJobsStore((s) => s.hydrate);
   const [muted, setMuted] = useState(true); // start muted for autoplay; user can unmute
   const videoWrapRef = useRef<HTMLDivElement>(null);
@@ -243,7 +249,7 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
       toast.error("You can't apply to your own job");
       return;
     }
-    setPendingConfirm(applied ? "withdraw" : "apply");
+    setPendingConfirm(applyState.action);
   };
 
   const runConfirmedApplyAction = async () => {
@@ -251,20 +257,34 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
     setConfirmBusy(true);
     try {
       if (pendingConfirm === "withdraw") {
-        setApplied(post.id, false);
+        const previousStatus = applicationStatus;
+        setStatus(post.id, null);
         const res = await withdrawApplication(post.id);
         if (!res.ok) {
-          setApplied(post.id, true);
+          setStatus(post.id, previousStatus);
           toast.error("Could not withdraw");
         } else {
           toast.success("Application withdrawn");
         }
         return;
       }
-      setApplied(post.id, true);
+      if (pendingConfirm === "reapply") {
+        setStatus(post.id, "new");
+        const res = await reapplyToPost(post.id);
+        if (!res.ok) {
+          // Withdraw failed → the rejected application still exists.
+          // Apply failed after withdrawing → no application remains.
+          setStatus(post.id, res.stage === "withdraw" ? "rejected" : null);
+          toast.error(res.error || "Could not apply again");
+        } else {
+          toast.success("Application sent again");
+        }
+        return;
+      }
+      setStatus(post.id, "new");
       const res = await applyToPost(post.id);
       if (!res.ok) {
-        setApplied(post.id, false);
+        setStatus(post.id, null);
         toast.error(res.error || "Could not apply");
       } else {
         toast.success("Application sent");
@@ -664,9 +684,18 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
             <button
               type="button"
               onClick={isOwnPost ? handleManageJob : handleApply}
+              aria-label={
+                isOwnPost
+                  ? "Manage Job"
+                  : applyState.kind === "rejected"
+                  ? `Not selected. Apply again to ${post.jobTitle || "this job"}`
+                  : applyState.buttonLabel
+              }
               className={`basis-full flex items-center justify-center gap-1.5 text-sm font-semibold px-4 py-2 rounded-lg transition-colors ${
                 isOwnPost
                   ? "bg-primary text-primary-foreground hover:opacity-90"
+                  : applyState.kind === "rejected"
+                  ? "bg-destructive/10 text-destructive border border-destructive/30 hover:bg-destructive/15"
                   : applied
                   ? "bg-accent/20 text-accent border border-accent/30"
                   : // Step 3.1: orange is reserved for action buttons — Apply is the card's main action.
@@ -674,7 +703,7 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
               }`}
             >
               {isOwnPost ? <Settings2 className="w-3.5 h-3.5" /> : <Send className="w-3.5 h-3.5" />}
-              {isOwnPost ? "Manage Job" : applied ? "Applied" : "Apply Now"}
+              {isOwnPost ? "Manage Job" : applyState.buttonLabel}
             </button>
           )}
         </div>
@@ -687,6 +716,8 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
         copy={
           pendingConfirm === "withdraw"
             ? withdrawConfirmation()
+            : pendingConfirm === "reapply"
+            ? reapplyConfirmation({ jobTitle: post.jobTitle, companyName: post.userName })
             : applyConfirmation({ jobTitle: post.jobTitle, companyName: post.userName })
         }
         busy={confirmBusy}

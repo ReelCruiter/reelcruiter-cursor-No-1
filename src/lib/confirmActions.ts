@@ -10,7 +10,7 @@
  * "which actions ask" rule are unit-testable without rendering.
  */
 
-export type ConfirmableAction = "apply" | "withdraw" | "reject";
+export type ConfirmableAction = "apply" | "withdraw" | "reject" | "reapply";
 
 export interface ConfirmationCopy {
   title: string;
@@ -25,7 +25,12 @@ export interface ConfirmationCopy {
 export function requiresConfirmation(
   action: ConfirmableAction | "shortlist" | "reviewed",
 ): boolean {
-  return action === "apply" || action === "withdraw" || action === "reject";
+  return (
+    action === "apply" ||
+    action === "withdraw" ||
+    action === "reject" ||
+    action === "reapply"
+  );
 }
 
 function clean(value: string | null | undefined): string {
@@ -48,6 +53,32 @@ export function applyConfirmation(input: {
     description:
       "The employer will see your profile, your videos and your CV, and can message you here.",
     confirmLabel: "Apply",
+    cancelLabel: "Cancel",
+    destructive: false,
+  };
+}
+
+/**
+ * Step 3.3b: applying again after a rejection. The fresh application
+ * replaces the rejected one, so the employer considers the candidate
+ * from scratch.
+ */
+export function reapplyConfirmation(input: {
+  jobTitle?: string | null;
+  companyName?: string | null;
+}): ConfirmationCopy {
+  const job = clean(input.jobTitle);
+  const company = clean(input.companyName);
+  const title = job
+    ? company
+      ? `Apply again to ${job} at ${company}?`
+      : `Apply again to ${job}?`
+    : "Apply again to this job?";
+  return {
+    title,
+    description:
+      "Your previous application was not selected. Applying again sends a fresh application — the employer will see your profile, your videos and your CV, and can message you here.",
+    confirmLabel: "Apply again",
     cancelLabel: "Cancel",
     destructive: false,
   };
