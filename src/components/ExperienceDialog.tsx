@@ -199,7 +199,7 @@ const ExperienceDialog = ({ trigger, initial }: Props) => {
             <ul className="space-y-1 text-xs text-muted-foreground">
               {[
                 "Your role and company",
-                "What you do day to day — or what you did, if it's a past job",
+                "What you do day to day, or what you did if it's a past job",
                 "Key achievements",
                 "Tools or skills you use (or used)",
               ].map((g) => (

@@ -948,12 +948,12 @@ const HiringForm = ({ editId }: { editId?: string }) => {
                 amountMax: parsePayAmount(fields.payAmountMax) === "invalid" ? null : (parsePayAmount(fields.payAmountMax) as number | null),
                 currency: fields.payCurrency,
                 period: fields.payPeriod,
-              }) || "—"}
+              }) || "check the amount"}
             </p>
           )}
           {isEditing && fields.salary.trim() && !fields.payAmount.trim() && (
             <p className="text-xs text-muted-foreground mt-1.5">
-              Current pay text: “{fields.salary.trim()}” — add an amount above to replace it.
+              Current pay text: “{fields.salary.trim()}”. Add an amount above to replace it.
             </p>
           )}
         </div>
@@ -971,7 +971,7 @@ const HiringForm = ({ editId }: { editId?: string }) => {
 
         <OptionalDatePicker
           id="job-deadline"
-          label="Application deadline (optional — otherwise the job expires after 30 days)"
+          label="Application deadline (optional, otherwise the job expires after 30 days)"
           value={fields.deadline}
           onChange={(deadline) => setField("deadline", deadline)}
           minToday

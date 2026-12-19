@@ -13,7 +13,7 @@ export default function About() {
         the job and culture early.
       </p>
       <p>
-        The platform is free for job seekers and employers. No app download is required — everything
+        The platform is free for job seekers and employers. No app download is required. Everything
         works in your mobile browser.
       </p>
     </LegalLayout>

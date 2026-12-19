@@ -30,7 +30,7 @@ describe("Step 1.3 blur-phone preference", () => {
   });
 
   it("toggle messages are honest about the existing CV", () => {
-    expect(blurToggleMessage(true, true)).toContain("updating your saved CV");
+    expect(blurToggleMessage(true, true)).toBe("Phone blur on. Updating your saved CV…");
     expect(blurToggleMessage(true, false)).toContain("next CV upload");
     expect(blurToggleMessage(false, true)).toContain("Re-upload your CV");
     expect(blurToggleMessage(false, false)).toContain("next CV upload");

@@ -12,6 +12,13 @@ import {
 } from "./landingContent";
 
 describe("landing content (Step 3.5)", () => {
+  it("uses no em-dashes in visitor-facing copy (plain punctuation only)", () => {
+    for (const s of landingCopyStrings()) {
+      expect(s).not.toContain("—");
+      expect(s).not.toContain("–");
+    }
+  });
+
   it("has exactly the 4 spec FAQ questions", () => {
     expect(LANDING_FAQS.map((f) => f.q)).toEqual([
       "Is it free?",

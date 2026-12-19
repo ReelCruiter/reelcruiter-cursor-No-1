@@ -40,7 +40,7 @@ export default function Terms() {
       <p>
         Employers may use candidate data <strong>only</strong> to assess that candidate for the job
         they applied to. Downloading, copying, or reusing candidate CVs/videos for other purposes
-        — including other vacancies without the candidate's consent — is prohibited. Employers
+        (including other vacancies without the candidate's consent) is prohibited. Employers
         must respond to applications honestly and must not misrepresent a job, pay, or working
         conditions.
       </p>
@@ -64,9 +64,9 @@ export default function Terms() {
       <H>Fees</H>
       <p>
         Reelcruiter is <strong>free during the founding pilot</strong>. Paid plans will be
-        announced before any charge is made — we will never start charging you without telling
+        announced before any charge is made. We will never start charging you without telling
         you first and giving you the choice to subscribe or stop. Paid employer plans are
-        expected to be in the range of €99–149 per location per month; the exact price and terms
+        expected to be in the range of €99 to €149 per location per month; the exact price and terms
         will be shown before you subscribe. Price changes apply from the next billing period with
         at least <strong>30 days'</strong> notice.
       </p>
@@ -83,7 +83,7 @@ export default function Terms() {
       <H>Termination</H>
       <p>
         You may delete your account at any time (Settings → Delete account). We may suspend or
-        terminate accounts that break these Terms, misuse candidate data, or put users at risk —
+        terminate accounts that break these Terms, misuse candidate data, or put users at risk:
         immediately where safety requires it, otherwise with notice and a chance to respond.
       </p>
 

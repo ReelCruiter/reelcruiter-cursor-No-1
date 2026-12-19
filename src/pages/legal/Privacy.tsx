@@ -21,12 +21,12 @@ export default function Privacy() {
 
       <H>What we collect, and why</H>
       <ul className="list-disc pl-5 space-y-1">
-        <li><strong>Account data</strong> — name, email, password (hashed), role (job seeker / employer), and your confirmation that you are 18 or older. <em>Purpose:</em> create and secure your account. <em>Basis:</em> performance of our contract with you.</li>
-        <li><strong>Profile data</strong> — bio, skills, experience, location, CV, intro video/text/audio, and contact details you choose to add. <em>Purpose:</em> show your profile to employers as described below, and let you apply for jobs. <em>Basis:</em> contract; your consent where a setting controls visibility.</li>
-        <li><strong>Application data</strong> — jobs you apply to, messages with employers, application status (applied / reviewed / shortlisted / rejected / withdrawn). <em>Purpose:</em> run the hiring process you took part in. <em>Basis:</em> contract.</li>
-        <li><strong>Employer data</strong> — company name, website, job posts and job videos. <em>Purpose:</em> publish jobs and manage applications. <em>Basis:</em> contract.</li>
-        <li><strong>Technical data</strong> — device/browser information, IP address, and logs needed for security and to keep the service working. <em>Basis:</em> legitimate interests (security and reliability).</li>
-        <li><strong>Support data</strong> — messages you send us. <em>Basis:</em> contract / legitimate interests.</li>
+        <li><strong>Account data:</strong> name, email, password (hashed), role (job seeker / employer), and your confirmation that you are 18 or older. <em>Purpose:</em> create and secure your account. <em>Basis:</em> performance of our contract with you.</li>
+        <li><strong>Profile data:</strong> bio, skills, experience, location, CV, intro video/text/audio, and contact details you choose to add. <em>Purpose:</em> show your profile to employers as described below, and let you apply for jobs. <em>Basis:</em> contract; your consent where a setting controls visibility.</li>
+        <li><strong>Application data:</strong> jobs you apply to, messages with employers, application status (applied / reviewed / shortlisted / rejected / withdrawn). <em>Purpose:</em> run the hiring process you took part in. <em>Basis:</em> contract.</li>
+        <li><strong>Employer data:</strong> company name, website, job posts and job videos. <em>Purpose:</em> publish jobs and manage applications. <em>Basis:</em> contract.</li>
+        <li><strong>Technical data:</strong> device/browser information, IP address, and logs needed for security and to keep the service working. <em>Basis:</em> legitimate interests (security and reliability).</li>
+        <li><strong>Support data:</strong> messages you send us. <em>Basis:</em> contract / legitimate interests.</li>
       </ul>
       <p>
         We do <strong>not</strong> use your data for AI scoring, ranking, emotion recognition, or
@@ -35,9 +35,9 @@ export default function Privacy() {
 
       <H>Who can see what</H>
       <ul className="list-disc pl-5 space-y-1">
-        <li>Your <strong>date of birth is never shown to employers</strong>. We do not store your date of birth at all — it is only used to confirm you are 18 or older when you sign up.</li>
+        <li>Your <strong>date of birth is never shown to employers</strong>. We do not store your date of birth at all. It is only used to confirm you are 18 or older when you sign up.</li>
         <li>Your <strong>CV</strong> (which contains the contact details you put in it) is private by default. Only you and employers you have an active application with can open it, through short-lived signed links. If you withdraw an application, or the employer rejects it, that employer's access ends.</li>
-        <li>Your public profile — name, bio, skills, experience, location area and videos — is visible to other signed-in users so employers can discover you. Your CV and contact details are never part of that public profile.</li>
+        <li>Your public profile (name, bio, skills, experience, location area and videos) is visible to other signed-in users so employers can discover you. Your CV and contact details are never part of that public profile.</li>
         <li>Employers see the applications sent to their own jobs. They cannot browse or download CVs of candidates who never applied to them.</li>
       </ul>
 
@@ -74,7 +74,7 @@ export default function Privacy() {
       <H>Your rights</H>
       <p>
         You can, at any time: access your data; <strong>download your data</strong> (Settings →
-        "Download my data" — profile, applications, messages, and uploaded-file list); correct it;
+        "Download my data": profile, applications, messages, and uploaded-file list); correct it;
         delete it; restrict or object to processing; and withdraw consent where consent was the
         basis. Contact us through the{" "}
         <a href="/contact" className="text-primary font-semibold hover:underline">contact form</a>{" "}

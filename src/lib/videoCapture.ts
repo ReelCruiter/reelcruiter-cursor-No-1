@@ -78,7 +78,7 @@ export function classifyCameraError(name: string | null | undefined): CameraErro
       return {
         kind: "busy",
         message:
-          "Your camera is busy or could not be started — it may be in use by another app. Close it and try again, or use Upload Video instead.",
+          "Your camera is busy or could not be started. It may be in use by another app. Close it and try again, or use Upload Video instead.",
       };
     case "NotSupportedError":
     case "TypeError":

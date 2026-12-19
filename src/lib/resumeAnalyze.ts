@@ -309,13 +309,13 @@ export function resumeBioMessage(args: {
   if (bioFilled && bioSource === "ai") {
     return {
       tone: "success",
-      message: `${saved}We wrote your About from your CV — tap Edit Profile to make it your own.`,
+      message: `${saved}We wrote your About from your CV. Tap Edit Profile to make it your own.`,
     };
   }
   if (bioFilled && bioSource === "cv_summary") {
     return {
       tone: "success",
-      message: `${saved}We used your CV summary for your About — tap Edit Profile to make it your own.`,
+      message: `${saved}We used your CV summary for your About. Tap Edit Profile to make it your own.`,
     };
   }
 
