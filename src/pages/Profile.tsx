@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { useProfileStore, profileLocationForMode } from "@/lib/profileStore";
 import { useFollow } from "@/lib/follows";
 import { useSavedJobs } from "@/lib/savedJobs";
-import { fetchReceivedApplicationsCount, isActiveJobListing } from "@/lib/applications";
+import { fetchReceivedApplicationsCount, jobListingStatus } from "@/lib/applications";
 import { brandPostForEmployer, employerProfileByline } from "@/lib/posts";
 import type { Experience } from "@/lib/models";
 import { toast } from "sonner";
@@ -169,7 +169,13 @@ const Profile = () => {
   const kindOf = (p: typeof userPosts[number]) =>
     p.postKind || (p.tag === "hiring" ? "hiring" : "community");
   const openToWorkPosts = userPosts.filter((p) => kindOf(p) === "open_to_work");
-  const hiringPosts = userPosts.filter((p) => kindOf(p) === "hiring" && isActiveJobListing(p));
+  // Step 3.4: expired jobs stay visible (with Expired state) so the
+  // employer can extend them; filled/paused stay hidden.
+  const hiringPosts = userPosts.filter((p) => {
+    if (kindOf(p) !== "hiring") return false;
+    const status = jobListingStatus(p);
+    return status === "active" || status === "expired";
+  });
   const workplacePosts = userPosts.filter((p) => kindOf(p) === "workplace");
   const communityPosts = userPosts.filter((p) => kindOf(p) === "community");
 

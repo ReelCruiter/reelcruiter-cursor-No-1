@@ -83,12 +83,16 @@ const Feed = () => {
     // Step 3.1: dedupe by post id — the same post must never appear twice.
     let posts = dedupePostsById(allPosts.filter((p) => !p.hiddenFromFeed && p.userId !== userId));
 
-    // Hide filled or expired job listings from the public feed.
+    // Hide filled or expired job listings from the public feed
+    // (Step 3.4: expiry = deadline, else 30 days after posting).
+    // Expired jobs are excluded here, so honest counts never include them.
     posts = posts.filter((p) => {
       const isHiringJob = p.tag === "hiring" || p.postKind === "hiring";
       if (!isHiringJob) return true;
       return isJobAcceptingApplications({
         deadline: p.deadline ?? null,
+        expires_at: p.expiresAt ?? null,
+        created_at: p.createdAtIso ?? null,
         is_public: true,
         hidden_from_feed: p.hiddenFromFeed ?? false,
       });

@@ -24,16 +24,11 @@ const MONTHS = [
   { value: "12", label: "December" },
 ] as const;
 
-export function parseYearMonth(value: string): { year: string; month: string } {
-  if (!value || !/^\d{4}-\d{2}$/.test(value)) return { year: "", month: "" };
-  const [year, month] = value.split("-");
-  return { year, month };
-}
-
-export function toYearMonth(year: string, month: string): string {
-  if (!year || !month) return "";
-  return `${year}-${month}`;
-}
+// Step 3.4: parsing lives in experienceDates and tolerates full
+// dates ("2023-03-15") and other stored shapes, so saved values
+// always show in the dropdowns instead of Month/Year placeholders.
+export { parseYearMonth, toYearMonth } from "@/lib/experienceDates";
+import { parseYearMonth, toYearMonth } from "@/lib/experienceDates";
 
 const currentYear = () => new Date().getFullYear();
 
@@ -72,8 +67,15 @@ const MonthYearPicker = ({
     const floor = min ? parseInt(parseYearMonth(min).year, 10) || now - 50 : now - 50;
     const list: number[] = [];
     for (let y = now + 1; y >= floor; y--) list.push(y);
+    // A saved year outside the range must still be selectable,
+    // otherwise the dropdown falls back to the placeholder.
+    const savedYear = parseInt(year, 10);
+    if (savedYear && !list.includes(savedYear)) {
+      list.push(savedYear);
+      list.sort((a, b) => b - a);
+    }
     return list;
-  }, [min]);
+  }, [min, year]);
 
   const minParsed = min ? parseYearMonth(min) : null;
 

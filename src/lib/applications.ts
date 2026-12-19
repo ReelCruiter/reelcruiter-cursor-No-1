@@ -1,5 +1,10 @@
 import { supabase } from "@/integrations/supabase/client";
 import { awaitCurrentUserId } from "@/lib/authCache";
+import {
+  freshExpiryIso,
+  isJobExpired,
+  toIsoDate,
+} from "@/lib/jobExpiry";
 
 const isUuid = (s: string) =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
@@ -9,20 +14,7 @@ export function manageJobApplicationsPath(postId: string): string {
   return `/my-jobs/${postId.trim()}/applications`;
 }
 
-export type JobStatus = "active" | "paused" | "closed";
-
-/** Start of today in local time (for deadline comparisons). */
-function startOfToday(): Date {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d;
-}
-
-function isDeadlinePast(deadline: string | null | undefined): boolean {
-  if (!deadline) return false;
-  const d = new Date(deadline);
-  return !isNaN(d.getTime()) && d < startOfToday();
-}
+export type JobStatus = "active" | "paused" | "closed" | "expired";
 
 /** Yesterday as YYYY-MM-DD — used when closing/filling a job. */
 function yesterdayIsoDate(): string {
@@ -33,14 +25,29 @@ function yesterdayIsoDate(): string {
 
 type PostStatusFields = {
   deadline?: string | null;
+  expires_at?: string | null;
+  created_at?: string | null;
   is_public?: boolean | null;
   hidden_from_feed?: boolean | null;
 };
 
-/** Derive listing status from visibility flags and application deadline. */
-export function deriveJobStatus(post: PostStatusFields): JobStatus {
-  if (isDeadlinePast(post.deadline) || post.is_public === false) {
+/**
+ * Derive listing status from visibility flags and expiry (Step 3.4).
+ * "closed" means filled/withdrawn by the employer; "expired" means
+ * the 30-day window (or application deadline) ran out. Both stop
+ * applications, but only expired jobs offer Extend.
+ */
+export function deriveJobStatus(post: PostStatusFields, now: Date = new Date()): JobStatus {
+  if (post.is_public === false) {
     return "closed";
+  }
+  if (
+    isJobExpired(
+      { expiresAt: post.expires_at, deadline: post.deadline, createdAt: post.created_at },
+      now,
+    )
+  ) {
+    return "expired";
   }
   if (post.hidden_from_feed === true) {
     return "paused";
@@ -55,11 +62,15 @@ export function isJobAcceptingApplications(post: PostStatusFields): boolean {
 /** Map feed/profile post fields to job listing status checks. */
 export function jobListingStatusFields(post: {
   deadline?: string;
+  expiresAt?: string;
+  createdAtIso?: string;
   isPublic?: boolean;
   hiddenFromFeed?: boolean;
 }): PostStatusFields {
   return {
     deadline: post.deadline ?? null,
+    expires_at: post.expiresAt ?? null,
+    created_at: post.createdAtIso ?? null,
     is_public: post.isPublic ?? true,
     hidden_from_feed: post.hiddenFromFeed ?? false,
   };
@@ -67,10 +78,23 @@ export function jobListingStatusFields(post: {
 
 export function isActiveJobListing(post: {
   deadline?: string;
+  expiresAt?: string;
+  createdAtIso?: string;
   isPublic?: boolean;
   hiddenFromFeed?: boolean;
 }): boolean {
   return isJobAcceptingApplications(jobListingStatusFields(post));
+}
+
+/** Step 3.4: listing status for a feed/profile post (incl. "expired"). */
+export function jobListingStatus(post: {
+  deadline?: string;
+  expiresAt?: string;
+  createdAtIso?: string;
+  isPublic?: boolean;
+  hiddenFromFeed?: boolean;
+}): JobStatus {
+  return deriveJobStatus(jobListingStatusFields(post));
 }
 
 export type ApplicationStatus = "new" | "viewed" | "shortlisted" | "rejected";
@@ -115,7 +139,13 @@ export interface ManagedJobDetail {
   category: string | null;
   jobType: string | null;
   salary: string | null;
+  /** Step 3.4 structured pay (null on legacy posts). */
+  payAmount: number | null;
+  payAmountMax: number | null;
+  payCurrency: string | null;
+  payPeriod: string | null;
   deadline: string | null;
+  expiresAt: string | null;
   status: JobStatus;
   createdAt: string;
 }
@@ -124,18 +154,21 @@ export const JOB_STATUS_LABEL: Record<JobStatus, string> = {
   active: "Active",
   paused: "Paused",
   closed: "Closed",
+  expired: "Expired",
 };
 
 export const JOB_STATUS_HINT: Record<JobStatus, string> = {
   active: "Live in the feed. Candidates can discover this job and apply.",
   paused: "Hidden from the feed. You can still review existing applicants.",
   closed: "Marked as filled. Not accepting new applications.",
+  expired: "This job's 30 days are up. Extend it to accept applications again.",
 };
 
 export const JOB_STATUS_CLASS: Record<JobStatus, string> = {
   active: "bg-green-500/15 text-green-700 dark:text-green-400 ring-1 ring-green-500/30",
   paused: "bg-amber-500/15 text-amber-700 dark:text-amber-400 ring-1 ring-amber-500/30",
   closed: "bg-muted text-muted-foreground ring-1 ring-border",
+  expired: "bg-destructive/10 text-destructive ring-1 ring-destructive/30",
 };
 
 export interface MyApplication {
@@ -248,7 +281,7 @@ export async function applyToPost(
 
   const { data: post } = await supabase
     .from("posts")
-    .select("is_public, hidden_from_feed, deadline")
+    .select("*")
     .eq("id", postId)
     .maybeSingle();
   if (!post || !isJobAcceptingApplications(post)) {
@@ -315,7 +348,7 @@ export async function fetchMyJobs(): Promise<MyJobSummary[]> {
 
   const { data: posts } = await supabase
     .from("posts")
-    .select("id, job_title, city, country, thumbnail_url, video_url, tag, post_kind, created_at, deadline, is_public, hidden_from_feed")
+    .select("*")
     .eq("user_id", uid)
     .eq("tag", "hiring")
     .order("created_at", { ascending: false });
@@ -382,9 +415,7 @@ export async function fetchApplicationsForPost(postId: string): Promise<{
 
   const { data: post, error: postError } = await supabase
     .from("posts")
-    .select(
-      "id, job_title, description, user_id, city, country, thumbnail_url, video_url, category, job_type, salary, deadline, created_at, is_public, hidden_from_feed"
-    )
+    .select("*")
     .eq("id", normalizedId)
     .maybeSingle();
   if (postError) {
@@ -427,7 +458,12 @@ export async function fetchApplicationsForPost(postId: string): Promise<{
     category: post.category,
     jobType: post.job_type,
     salary: post.salary,
+    payAmount: (post as any).pay_amount ?? null,
+    payAmountMax: (post as any).pay_amount_max ?? null,
+    payCurrency: (post as any).pay_currency ?? null,
+    payPeriod: (post as any).pay_period ?? null,
     deadline: post.deadline,
+    expiresAt: (post as any).expires_at ?? null,
     status: deriveJobStatus(post),
     createdAt: post.created_at,
   };
@@ -557,14 +593,66 @@ export async function closeJob(
   return { ok: !error, error: error?.message || null };
 }
 
+/** True when the Step 3.4 columns are not migrated yet (PGRST204). */
+function isMissingStep34Column(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  const msg = error.message ?? "";
+  return (
+    error.code === "PGRST204" ||
+    /expires_at|pay_amount|pay_currency|pay_period/.test(msg)
+  );
+}
+
 export async function reopenJob(
   postId: string
 ): Promise<{ ok: boolean; error: string | null }> {
   if (!isUuid(postId)) return { ok: false, error: "invalid-post" };
-  const { error } = await supabase
+  // Reopening starts a fresh 30-day window (Step 3.4 expiry).
+  const updates: Record<string, unknown> = {
+    is_public: true,
+    hidden_from_feed: false,
+    deadline: null,
+    expires_at: freshExpiryIso(),
+  };
+  let { error } = await supabase.from("posts").update(updates as any).eq("id", postId);
+  if (error && isMissingStep34Column(error)) {
+    delete updates.expires_at;
+    ({ error } = await supabase.from("posts").update(updates as any).eq("id", postId));
+  }
+  return { ok: !error, error: error?.message || null };
+}
+
+/**
+ * Step 3.4: extend a job by 30 days. Works for expired jobs (brings
+ * them back) and active ones (pushes the expiry out). A past deadline
+ * is moved with the expiry so the job really accepts applications.
+ */
+export async function extendJob(
+  postId: string
+): Promise<{ ok: boolean; error: string | null }> {
+  if (!isUuid(postId)) return { ok: false, error: "invalid-post" };
+  const { data: post } = await supabase
     .from("posts")
-    .update({ is_public: true, hidden_from_feed: false, deadline: null })
-    .eq("id", postId);
+    .select("*")
+    .eq("id", postId)
+    .maybeSingle();
+  if (!post) return { ok: false, error: "post-not-found" };
+
+  const expiresAt = freshExpiryIso();
+  const updates: Record<string, unknown> = { expires_at: expiresAt };
+  const deadlinePast =
+    !!post.deadline && new Date(post.deadline).getTime() < Date.now();
+  if (deadlinePast || !post.deadline) {
+    updates.deadline = toIsoDate(new Date(expiresAt));
+  }
+  let { error } = await supabase.from("posts").update(updates as any).eq("id", postId);
+  if (error && isMissingStep34Column(error)) {
+    // Pre-migration: the deadline alone drives expiry.
+    ({ error } = await supabase
+      .from("posts")
+      .update({ deadline: toIsoDate(new Date(expiresAt)) })
+      .eq("id", postId));
+  }
   return { ok: !error, error: error?.message || null };
 }
 
@@ -585,36 +673,54 @@ export async function repostJob(
   if (original.user_id !== uid) return { ok: false, newId: null, error: "not-owner" };
 
   // Fresh listing: never inherit a past deadline from a closed/filled post.
-  const { data: inserted, error: insertError } = await supabase
+  const insertPayload: Record<string, unknown> = {
+    user_id: uid,
+    tag: original.tag,
+    post_kind: original.post_kind,
+    job_title: original.job_title,
+    description: original.description,
+    category: original.category,
+    job_type: original.job_type,
+    salary: original.salary,
+    pay_amount: (original as any).pay_amount ?? null,
+    pay_amount_max: (original as any).pay_amount_max ?? null,
+    pay_currency: (original as any).pay_currency ?? null,
+    pay_period: (original as any).pay_period ?? null,
+    city: original.city,
+    country: original.country,
+    video_url: original.video_url,
+    thumbnail_url: original.thumbnail_url,
+    is_public: true,
+    hidden_from_feed: false,
+    work_arrangement: original.work_arrangement,
+    experience_level: original.experience_level,
+    openings: original.openings,
+    apply_url: original.apply_url,
+    deadline: null,
+    expires_at: freshExpiryIso(),
+    immediate_start: original.immediate_start,
+    desired_role: original.desired_role,
+    preferred_location: original.preferred_location,
+    full_address: original.full_address,
+    address_visibility: original.address_visibility,
+  };
+  let { data: inserted, error: insertError } = await supabase
     .from("posts")
-    .insert({
-      user_id: uid,
-      tag: original.tag,
-      post_kind: original.post_kind,
-      job_title: original.job_title,
-      description: original.description,
-      category: original.category,
-      job_type: original.job_type,
-      salary: original.salary,
-      city: original.city,
-      country: original.country,
-      video_url: original.video_url,
-      thumbnail_url: original.thumbnail_url,
-      is_public: true,
-      hidden_from_feed: false,
-      work_arrangement: original.work_arrangement,
-      experience_level: original.experience_level,
-      openings: original.openings,
-      apply_url: original.apply_url,
-      deadline: null,
-      immediate_start: original.immediate_start,
-      desired_role: original.desired_role,
-      preferred_location: original.preferred_location,
-      full_address: original.full_address,
-      address_visibility: original.address_visibility,
-    })
+    .insert(insertPayload as any)
     .select("id")
     .single();
+  if (insertError && isMissingStep34Column(insertError)) {
+    delete insertPayload.pay_amount;
+    delete insertPayload.pay_amount_max;
+    delete insertPayload.pay_currency;
+    delete insertPayload.pay_period;
+    delete insertPayload.expires_at;
+    ({ data: inserted, error: insertError } = await supabase
+      .from("posts")
+      .insert(insertPayload as any)
+      .select("id")
+      .single());
+  }
 
   if (insertError || !inserted) {
     return { ok: false, newId: null, error: insertError?.message || "repost-failed" };

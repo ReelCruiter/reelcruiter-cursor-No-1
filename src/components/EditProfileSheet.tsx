@@ -21,6 +21,7 @@ import { useProfileStore, profileLocationForMode } from "@/lib/profileStore";
 import { countries } from "@/lib/locations";
 import { useCitiesForCountry } from "@/lib/useCitiesForCountry";
 import SearchableCombobox from "@/components/SearchableCombobox";
+import { filterCategories } from "@/lib/categories";
 import { toast } from "sonner";
 import { useUserMode } from "@/lib/userMode";
 import { Building2 } from "lucide-react";
@@ -310,17 +311,15 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-2">
                   <Label className="text-xs text-muted-foreground">Industry</Label>
-                  <Select
-                    value={profile.companyIndustry || undefined}
-                    onValueChange={(v) => updateProfile({ companyIndustry: v })}
-                  >
-                    <SelectTrigger><SelectValue placeholder="Select industry" /></SelectTrigger>
-                    <SelectContent>
-                      {["Technology","Healthcare","Finance","Education","Retail","Manufacturing","Media","Other"].map((i) => (
-                        <SelectItem key={i} value={i}>{i}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  {/* Step 3.4: one shared searchable list with job categories. */}
+                  <SearchableCombobox
+                    value={profile.companyIndustry}
+                    onChange={(v) => updateProfile({ companyIndustry: v })}
+                    options={filterCategories("", profile.companyIndustry)}
+                    placeholder="Select industry"
+                    searchPlaceholder="Search industries…"
+                    emptyText="No industry found."
+                  />
                 </div>
                 <div className="space-y-2">
                   <Label className="text-xs text-muted-foreground">Company size</Label>

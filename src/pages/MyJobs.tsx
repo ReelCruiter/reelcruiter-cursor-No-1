@@ -14,6 +14,7 @@ import {
   Trash2,
   PlayCircle,
   PauseCircle,
+  CalendarClock,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -32,7 +33,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { fetchMyJobs, deleteMyJob, closeJob, repostJob, reopenJob, toggleJobStatus, JOB_STATUS_LABEL, JOB_STATUS_CLASS, type MyJobSummary } from "@/lib/applications";
+import { fetchMyJobs, deleteMyJob, closeJob, repostJob, reopenJob, extendJob, toggleJobStatus, JOB_STATUS_LABEL, JOB_STATUS_CLASS, JOB_STATUS_HINT, type MyJobSummary } from "@/lib/applications";
 import VideoFramePreview from "@/components/VideoFramePreview";
 import { toast } from "sonner";
 
@@ -101,6 +102,17 @@ const MyJobs = () => {
     setItems((prev) =>
       prev.map((j) => (j.id === job.id ? { ...j, status: "active" as const } : j))
     );
+  };
+
+  // Step 3.4: extend pushes expiry 30 days out (revives expired jobs).
+  const handleExtend = async (job: MyJobSummary) => {
+    const { ok, error } = await extendJob(job.id);
+    if (!ok) {
+      toast.error(error || "Could not extend job.");
+      return;
+    }
+    toast.success("Job extended for 30 more days");
+    await load();
   };
 
   const handleRepost = async () => {
@@ -225,6 +237,11 @@ const MyJobs = () => {
                         </span>
                       )}
                     </div>
+                    {j.status === "expired" && (
+                      <p className="text-[11px] sm:text-xs text-destructive mt-1.5">
+                        {JOB_STATUS_HINT.expired}
+                      </p>
+                    )}
                   </div>
                 </Link>
 
@@ -257,6 +274,11 @@ const MyJobs = () => {
                       {j.status === "closed" && (
                         <DropdownMenuItem onClick={() => handleReopen(j)}>
                           <PlayCircle className="w-4 h-4 mr-2" /> Reopen job
+                        </DropdownMenuItem>
+                      )}
+                      {(j.status === "expired" || j.status === "active") && (
+                        <DropdownMenuItem onClick={() => handleExtend(j)}>
+                          <CalendarClock className="w-4 h-4 mr-2" /> Extend 30 days
                         </DropdownMenuItem>
                       )}
                       <DropdownMenuItem onClick={() => setRepostTarget(j)}>

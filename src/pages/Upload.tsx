@@ -21,6 +21,15 @@ import type { VideoPost } from "@/lib/models";
 import { countries } from "@/lib/locations";
 import { useCitiesForCountry } from "@/lib/useCitiesForCountry";
 import { jobCategories } from "@/lib/categories";
+import {
+  PAY_CURRENCIES,
+  PAY_PERIODS,
+  PAY_PERIOD_LABEL,
+  formatStructuredPay,
+  isPayPeriod,
+  parsePayAmount,
+  validatePayFields,
+} from "@/lib/jobPay";
 import SearchableCombobox from "@/components/SearchableCombobox";
 import OptionalDatePicker from "@/components/OptionalDatePicker";
 import { Input } from "@/components/ui/input";
@@ -596,7 +605,13 @@ interface HiringFields {
   country: string;
   city: string;
   jobTypes: VideoPost["jobType"][];
+  /** Legacy free-text salary (older posts); kept when pay fields stay empty. */
   salary: string;
+  /** Step 3.4 structured pay. */
+  payAmount: string;
+  payAmountMax: string;
+  payCurrency: string;
+  payPeriod: "hour" | "month" | "year";
   workArrangement: "" | "remote" | "hybrid" | "onsite";
   openings: string;
   deadline: string;
@@ -605,6 +620,7 @@ interface HiringFields {
 const HIRING_INITIAL: HiringFields = {
   jobTitle: "", description: "", category: "", otherCategory: "",
   country: "", city: "", jobTypes: [], salary: "",
+  payAmount: "", payAmountMax: "", payCurrency: "EUR", payPeriod: "month",
   workArrangement: "", openings: "",
   deadline: "", fullAddress: "",
 };
@@ -640,7 +656,13 @@ const HiringForm = ({ editId }: { editId?: string }) => {
         country: post.country || "",
         city: post.city || "",
         jobTypes: parseJobTypesFromDb(post.job_type),
-        salary: post.salary || "",
+        // With structured pay the text column is derived — don't treat
+        // it as legacy text, so clearing the amount clears the pay.
+        salary: post.pay_amount != null ? "" : post.salary || "",
+        payAmount: post.pay_amount != null ? String(post.pay_amount) : "",
+        payAmountMax: post.pay_amount_max != null ? String(post.pay_amount_max) : "",
+        payCurrency: post.pay_currency || "EUR",
+        payPeriod: isPayPeriod(post.pay_period) ? post.pay_period : "month",
         workArrangement: (post.work_arrangement as HiringFields["workArrangement"]) || "",
         openings: post.openings ? String(post.openings) : "",
         deadline: post.deadline || "",
@@ -663,6 +685,16 @@ const HiringForm = ({ editId }: { editId?: string }) => {
     if (!fields.category) return toast.error("Please pick a category.");
     if (!fields.jobTypes.length) return toast.error("Please pick at least one job type.");
 
+    // Step 3.4: structured pay is optional but must be valid when given.
+    const payCheck = validatePayFields({
+      amount: fields.payAmount,
+      amountMax: fields.payAmountMax,
+      currency: fields.payCurrency,
+      period: fields.payPeriod,
+    });
+    if (!payCheck.ok) return toast.error(payCheck.error);
+    const hasStructuredPay = payCheck.pay.amount != null;
+
     const finalCategory = fields.category === "Other"
       ? fields.otherCategory.trim() || "Other"
       : fields.category;
@@ -672,7 +704,10 @@ const HiringForm = ({ editId }: { editId?: string }) => {
       description: fields.description.trim(),
       category: finalCategory,
       jobType: fields.jobTypes,
-      salary: fields.salary.trim() || undefined,
+      // Legacy text stays only when no structured pay replaces it.
+      salary: hasStructuredPay ? undefined : fields.salary.trim() || undefined,
+      // On edit, always send pay so clearing the amount clears stored pay.
+      pay: isEditing || hasStructuredPay ? payCheck.pay : undefined,
       city: fields.city,
       country: fields.country,
       isPublic: true,
@@ -864,32 +899,79 @@ const HiringForm = ({ editId }: { editId?: string }) => {
           )}
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
-          <div>
-            <label className="flex items-center gap-1.5 text-sm font-medium text-foreground mb-2">
-              <DollarSign className="w-4 h-4" /> Salary / pay
-            </label>
+        <div>
+          <label className="flex items-center gap-1.5 text-sm font-medium text-foreground mb-2">
+            <DollarSign className="w-4 h-4" /> Pay <span className="text-xs text-muted-foreground font-normal">(optional)</span>
+          </label>
+          <div className="grid grid-cols-[1fr_auto] gap-2">
             <Input
-              value={fields.salary}
-              onChange={(e) => setField("salary", e.target.value)}
-              placeholder="e.g. $80k to $120k"
+              inputMode="decimal"
+              value={fields.payAmount}
+              onChange={(e) => setField("payAmount", e.target.value)}
+              placeholder="Amount, e.g. 14.50 or 3000"
+              aria-label="Pay amount"
             />
+            <select
+              value={fields.payCurrency}
+              onChange={(e) => setField("payCurrency", e.target.value)}
+              aria-label="Pay currency"
+              className="bg-card border border-input rounded-xl px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring h-10"
+            >
+              {PAY_CURRENCIES.map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </select>
           </div>
-          <div>
-            <label className="block text-sm font-medium text-foreground mb-2">Openings</label>
+          <div className="grid grid-cols-2 gap-2 mt-2">
             <Input
-              type="number"
-              min={1}
-              value={fields.openings}
-              onChange={(e) => setField("openings", e.target.value)}
-              placeholder="1"
+              inputMode="decimal"
+              value={fields.payAmountMax}
+              onChange={(e) => setField("payAmountMax", e.target.value)}
+              placeholder="Up to (optional)"
+              aria-label="Pay maximum"
             />
+            <select
+              value={fields.payPeriod}
+              onChange={(e) => setField("payPeriod", e.target.value as HiringFields["payPeriod"])}
+              aria-label="Pay period"
+              className="w-full bg-card border border-input rounded-xl px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring h-10"
+            >
+              {PAY_PERIODS.map((p) => (
+                <option key={p} value={p}>{PAY_PERIOD_LABEL[p]}</option>
+              ))}
+            </select>
           </div>
+          {fields.payAmount.trim() && (
+            <p className="text-xs text-muted-foreground mt-1.5">
+              Shown as: {formatStructuredPay({
+                amount: parsePayAmount(fields.payAmount) === "invalid" ? null : (parsePayAmount(fields.payAmount) as number | null),
+                amountMax: parsePayAmount(fields.payAmountMax) === "invalid" ? null : (parsePayAmount(fields.payAmountMax) as number | null),
+                currency: fields.payCurrency,
+                period: fields.payPeriod,
+              }) || "—"}
+            </p>
+          )}
+          {isEditing && fields.salary.trim() && !fields.payAmount.trim() && (
+            <p className="text-xs text-muted-foreground mt-1.5">
+              Current pay text: “{fields.salary.trim()}” — add an amount above to replace it.
+            </p>
+          )}
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-foreground mb-2">Openings</label>
+          <Input
+            type="number"
+            min={1}
+            value={fields.openings}
+            onChange={(e) => setField("openings", e.target.value)}
+            placeholder="1"
+          />
         </div>
 
         <OptionalDatePicker
           id="job-deadline"
-          label="Application deadline (optional)"
+          label="Application deadline (optional — otherwise the job expires after 30 days)"
           value={fields.deadline}
           onChange={(deadline) => setField("deadline", deadline)}
           minToday

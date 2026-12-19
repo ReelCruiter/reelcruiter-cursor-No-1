@@ -32,6 +32,22 @@ describe("parseResumeText header", () => {
     expect(parsed.country).toBe("Netherlands");
   });
 
+  it("finds the location on the contact line (Step 3.4)", () => {
+    const text = [
+      "Sara Jansen",
+      "sara.jansen@example.com | +31 6 1234 5678 | Amsterdam, Netherlands",
+      "",
+      "Experience",
+      "Barista",
+      "Café Central | 2022 - Present",
+    ].join("\n");
+
+    const parsed = parseResumeText(text);
+    expect(parsed.name).toBe("Sara Jansen");
+    expect(parsed.city).toBe("Amsterdam");
+    expect(parsed.country).toBe("Netherlands");
+  });
+
   it("does not treat the name as part of the location", () => {
     const text = ["Muhammad Abbas", "Zaandam, Amsterdam", "summary@email.com"].join("\n");
     const parsed = parseResumeText(text);

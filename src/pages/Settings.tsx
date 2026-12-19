@@ -54,6 +54,7 @@ const Settings = () => {
 
   // Change password
   const [pwOpen, setPwOpen] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [pwLoading, setPwLoading] = useState(false);
@@ -124,6 +125,12 @@ const Settings = () => {
   };
 
   const handleChangePassword = async () => {
+    // Step 3.4: prove the current password before setting a new one,
+    // so a borrowed signed-in session can't lock the owner out.
+    if (!currentPassword) {
+      toast.error("Enter your current password");
+      return;
+    }
     if (newPassword.length < 6) {
       toast.error("Password must be at least 6 characters");
       return;
@@ -132,7 +139,27 @@ const Settings = () => {
       toast.error("Passwords do not match");
       return;
     }
+    if (newPassword === currentPassword) {
+      toast.error("New password must be different from your current password");
+      return;
+    }
     setPwLoading(true);
+    const { data: userData } = await supabase.auth.getUser();
+    const email = userData?.user?.email;
+    if (!email) {
+      setPwLoading(false);
+      toast.error("Could not verify your account. Please sign in again.");
+      return;
+    }
+    const { error: reauthError } = await supabase.auth.signInWithPassword({
+      email,
+      password: currentPassword,
+    });
+    if (reauthError) {
+      setPwLoading(false);
+      toast.error("Current password is incorrect");
+      return;
+    }
     const { error } = await supabase.auth.updateUser({ password: newPassword });
     setPwLoading(false);
     if (error) {
@@ -141,6 +168,7 @@ const Settings = () => {
     }
     toast.success("Password updated");
     setPwOpen(false);
+    setCurrentPassword("");
     setNewPassword("");
     setConfirmPassword("");
   };
@@ -342,10 +370,20 @@ const Settings = () => {
           <DialogHeader>
             <DialogTitle>Change Password</DialogTitle>
             <DialogDescription>
-              Enter a new password for your account.
+              Confirm your current password, then choose a new one.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="current-pw">Current password</Label>
+              <Input
+                id="current-pw"
+                type="password"
+                autoComplete="current-password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+              />
+            </div>
             <div className="space-y-1.5">
               <Label htmlFor="new-pw">New password</Label>
               <Input

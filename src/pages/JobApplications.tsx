@@ -18,6 +18,7 @@ import {
   ExternalLink,
   PauseCircle,
   PlayCircle,
+  CalendarClock,
   CheckCircle2,
   Copy,
   Trash2,
@@ -37,6 +38,7 @@ import {
   updateApplicationStatus,
   closeJob,
   reopenJob,
+  extendJob,
   repostJob,
   toggleJobStatus,
   deleteMyJob,
@@ -47,6 +49,7 @@ import {
   type ManagedJobDetail,
   type ReceivedApplication,
 } from "@/lib/applications";
+import { displayPay } from "@/lib/jobPay";
 import { jobTypeLabels } from "@/lib/models";
 import { useAuth } from "@/lib/authCache";
 import {
@@ -232,6 +235,20 @@ const JobApplications = () => {
     await reload();
   };
 
+  // Step 3.4: extend pushes expiry 30 days out (revives expired jobs).
+  const handleExtend = async () => {
+    if (!post) return;
+    setActionBusy(true);
+    const { ok, error } = await extendJob(post.id);
+    setActionBusy(false);
+    if (!ok) {
+      toast.error(error || "Could not extend job");
+      return;
+    }
+    toast.success("Job extended for 30 more days");
+    await reload();
+  };
+
   const handleReopen = async () => {
     if (!post) return;
     setActionBusy(true);
@@ -307,16 +324,18 @@ const JobApplications = () => {
   }
 
   const jobTypes = formatJobTypes(post.jobType);
+  const payLabel = displayPay(post);
   const postedOn = formatDate(post.createdAt);
   const deadlineOn = formatDate(post.deadline);
   const location = [post.city, post.country].filter(Boolean).join(", ");
 
-  const filterTabs: { key: FilterKey; label: string; n: number }[] = [
-    { key: "all", label: "All", n: counts.all },
-    { key: "new", label: "New", n: counts.new },
-    { key: "shortlisted", label: "Shortlisted", n: counts.shortlisted },
-    { key: "viewed", label: "Reviewed", n: counts.viewed },
-    { key: "rejected", label: "Rejected", n: counts.rejected },
+  // Step 3.4: short labels so all five tabs fit a phone screen.
+  const filterTabs: { key: FilterKey; label: string; ariaLabel: string; n: number }[] = [
+    { key: "all", label: "All", ariaLabel: "All applicants", n: counts.all },
+    { key: "new", label: "New", ariaLabel: "New applicants", n: counts.new },
+    { key: "shortlisted", label: "Shortlist", ariaLabel: "Shortlisted applicants", n: counts.shortlisted },
+    { key: "viewed", label: "Seen", ariaLabel: "Reviewed applicants", n: counts.viewed },
+    { key: "rejected", label: "Rejected", ariaLabel: "Rejected applicants", n: counts.rejected },
   ];
 
   return (
@@ -371,6 +390,11 @@ const JobApplications = () => {
                 {post.status === "closed" && (
                   <DropdownMenuItem onSelect={handleReopen} disabled={actionBusy}>
                     <PlayCircle className="w-4 h-4 mr-2" /> Reopen job
+                  </DropdownMenuItem>
+                )}
+                {(post.status === "expired" || post.status === "active") && (
+                  <DropdownMenuItem onSelect={handleExtend} disabled={actionBusy}>
+                    <CalendarClock className="w-4 h-4 mr-2" /> Extend 30 days
                   </DropdownMenuItem>
                 )}
                 {(post.status === "active" || post.status === "paused") && (
@@ -438,10 +462,10 @@ const JobApplications = () => {
                     {jobTypes}
                   </li>
                 )}
-                {post.salary && (
+                {payLabel && (
                   <li className="flex items-center gap-2">
                     <DollarSign className="w-3.5 h-3.5 flex-shrink-0" />
-                    {post.salary}
+                    {payLabel}
                   </li>
                 )}
                 {postedOn && (
@@ -488,6 +512,7 @@ const JobApplications = () => {
               <button
                 key={t.key}
                 type="button"
+                aria-label={t.ariaLabel}
                 onClick={() => setFilter(t.key)}
                 className={`flex-shrink-0 text-xs font-semibold px-3 py-1.5 rounded-full border transition-colors ${
                   filter === t.key
@@ -511,6 +536,8 @@ const JobApplications = () => {
                 {filter === "all"
                   ? post.status === "active"
                     ? "Share your job post to start receiving video applications from candidates."
+                    : post.status === "expired"
+                    ? "This job has expired. Extend it from My Jobs to attract new applicants."
                     : "This job is not live in the feed. Reopen or repost to attract new applicants."
                   : "Try another filter to see more applicants."}
               </p>
