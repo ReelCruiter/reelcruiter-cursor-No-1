@@ -31,6 +31,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
 import { useUserMode } from "@/lib/userMode";
+import { chatMessageDisplay } from "@/lib/maskContactDetails";
+import { chatContactUnlocked } from "@/lib/entitlements";
 import { unblockUser } from "@/lib/safety";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -586,6 +588,16 @@ const Messages = () => {
                           const hasMedia = !!msg.attachment_url;
                           const isVid = msg.attachment_type?.startsWith("video/");
                           const mediaOnly = hasMedia && isVid && !msg.content;
+                          // Step 4.3: while the paywall is off,
+                          // chatContactUnlocked() is true and every
+                          // message renders exactly as written. The
+                          // masking and unlock notice below only
+                          // become reachable when the flag turns on.
+                          const display = chatMessageDisplay(msg.content ?? "", {
+                            viewerIsEmployer: isHiring,
+                            isOwnMessage: isMe,
+                            contactUnlocked: chatContactUnlocked(),
+                          });
                           return (
                             <motion.div
                               key={msg.id}
@@ -621,7 +633,12 @@ const Messages = () => {
                                     isMe={isMe}
                                   />
                                 )}
-                                {msg.content && <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>}
+                                {msg.content && <p className="whitespace-pre-wrap leading-relaxed">{display.text}</p>}
+                                {display.showUnlockNotice && (
+                                  <p className="mt-1 text-xs text-muted-foreground">
+                                    Pay to unlock this chat to see contact details.
+                                  </p>
+                                )}
                                 <span
                                   className={`text-[10px] mt-1 flex items-center gap-1 ${
                                     mediaOnly

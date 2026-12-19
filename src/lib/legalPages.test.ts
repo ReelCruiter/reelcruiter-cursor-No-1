@@ -38,11 +38,24 @@ describe("legal pages (Step 1.4)", () => {
       expect(page).toContain("Muhammad Abbas");
       expect(page).toContain("private");
       expect(page).toContain("individual");
-      expect(page).toContain("18 December 2026");
       expect(page).toContain("/contact");
     }
+    expect(privacy).toContain("18 December 2026");
+    // Step 4.3 rewrote the Fees clause, so Terms carries the newer date.
+    expect(terms).toContain("19 December 2026");
     expect(privacy).toContain("EU (Ireland)");
-    expect(terms).toContain("free during the founding pilot");
+  });
+
+  it("terms fees clause promises notice and consent, with no prices (Step 4.3)", () => {
+    expect(terms).toContain("free to use during our pilot");
+    expect(terms).toContain("may introduce paid plans for employers");
+    expect(terms).toContain("announce it in advance");
+    expect(terms).toContain("no one will ever be charged without first agreeing to a paid");
+    expect(terms).toContain("Job seekers will remain free");
+    // Muhammad's rule: no prices or amounts anywhere in the Terms yet.
+    expect(terms).not.toContain("€");
+    expect(terms).not.toContain("99");
+    expect(terms).not.toContain("149");
   });
 
   it("privacy page matches the real Step 1.2/1.4 behaviour", () => {

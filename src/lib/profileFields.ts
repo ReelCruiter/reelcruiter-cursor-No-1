@@ -1,4 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
+import { canUseEmployerFeature } from "@/lib/entitlements";
+import { recordEmployerUsage } from "@/lib/employerUsage";
 
 /**
  * Fields for viewing someone else's profile.
@@ -48,16 +50,28 @@ export async function fetchCandidateContactAccess(candidateId: string): Promise<
   const { data, error } = await supabase.rpc("can_view_candidate_contact", {
     candidate_id: candidateId,
   });
-  if (!error) return data === true;
 
-  // RPC missing (migration not applied yet): equivalent RLS-safe query.
-  const { data: apps, error: appsError } = await supabase
-    .from("job_applications")
-    .select("status, posts!inner(user_id)")
-    .eq("applicant_id", candidateId)
-    .eq("posts.user_id", viewerId);
-  if (appsError || !apps) return false;
-  return hasActiveApplication(apps.map((a) => a.status));
+  let allowed: boolean;
+  if (!error) {
+    allowed = data === true;
+  } else {
+    // RPC missing (migration not applied yet): equivalent RLS-safe query.
+    const { data: apps, error: appsError } = await supabase
+      .from("job_applications")
+      .select("status, posts!inner(user_id)")
+      .eq("applicant_id", candidateId)
+      .eq("posts.user_id", viewerId);
+    if (appsError || !apps) return false;
+    allowed = hasActiveApplication(apps.map((a) => a.status));
+  }
+  if (!allowed) return false;
+
+  // Step 4.3 (silent): route employer contact access through the
+  // entitlement check and count the unlock. The pilot plan grants
+  // this to everyone, so access is unchanged today.
+  if (!canUseEmployerFeature("contactUnlock")) return false;
+  recordEmployerUsage("contact_unlocks");
+  return true;
 }
 
 /**
