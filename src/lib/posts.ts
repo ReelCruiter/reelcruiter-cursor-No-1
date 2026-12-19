@@ -5,6 +5,7 @@ import { awaitCurrentUserId } from "@/lib/authCache";
 import { captureVideoThumbnailFrame } from "@/lib/videoPoster";
 import { expiryForNewJob } from "@/lib/jobExpiry";
 import { formatStructuredPay, type StructuredPay } from "@/lib/jobPay";
+import { recordEmployerUsage } from "@/lib/employerUsage";
 
 export interface CreatePostInput {
   tag: "job-seeker" | "hiring";
@@ -363,6 +364,9 @@ export async function createPost(input: CreatePostInput): Promise<{ id: string |
       .single());
   }
   if (error) return { id: null, error: error.message };
+  // Step 4.3 (silent): count the job for future plan limits. The
+  // count is fire-and-forget and never blocks posting.
+  recordEmployerUsage("jobs_posted");
   return { id: data.id, error: null };
 }
 

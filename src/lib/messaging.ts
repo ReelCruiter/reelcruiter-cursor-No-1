@@ -7,6 +7,9 @@ import {
   getBlockStatus,
   type BlockStatus,
 } from "@/lib/safety";
+import { canUseEmployerFeature } from "@/lib/entitlements";
+import { recordEmployerUsage } from "@/lib/employerUsage";
+import { hasActiveApplication } from "@/lib/profileFields";
 
 const CHAT_BUCKET = "chat-attachments";
 const SIGNED_TTL_SECONDS = 60 * 60; // 1 hour
@@ -107,6 +110,29 @@ async function findConversationId(
 }
 
 /**
+ * Step 4.3 (silent): does this candidate have an active application
+ * with the signed-in employer? Applicant conversations are part of
+ * the hiring process and are never treated as outreach. Errors count
+ * as "exempt" so a failed check can never block a conversation.
+ */
+async function hasActiveApplicationFrom(
+  applicantId: string,
+  employerId: string
+): Promise<boolean> {
+  try {
+    const { data, error } = await supabase
+      .from("job_applications")
+      .select("status, posts!inner(user_id)")
+      .eq("applicant_id", applicantId)
+      .eq("posts.user_id", employerId);
+    if (error || !data) return true;
+    return hasActiveApplication(data.map((a) => a.status));
+  } catch {
+    return true;
+  }
+}
+
+/**
  * Get-or-create the conversation between current user and another user.
  * Returns the conversation id, or null on error (e.g. blocked).
  */
@@ -124,6 +150,19 @@ export async function getOrCreateConversation(
   if (existingId) {
     await unhideConversation(existingId, currentUserId);
     return { id: existingId, error: null };
+  }
+
+  // Step 4.3 (silent): a brand new employer-initiated conversation
+  // with someone who has not applied counts as outreach. Route it
+  // through the entitlement check and count it. The pilot plan
+  // grants this to everyone, so nothing changes today. Conversations
+  // with applicants are exempt and are never gated or counted.
+  let isOutreach = false;
+  if (roleContext === "hiring") {
+    isOutreach = !(await hasActiveApplicationFrom(otherUserId, currentUserId));
+    if (isOutreach && !canUseEmployerFeature("outreachCredits")) {
+      return { id: null, error: "Could not start this conversation" };
+    }
   }
 
   const { data, error } = await supabase
@@ -145,6 +184,7 @@ export async function getOrCreateConversation(
     }
     return { id: null, error: error.message };
   }
+  if (isOutreach) recordEmployerUsage("outreach_sent");
   return { id: data.id, error: null };
 }
 
