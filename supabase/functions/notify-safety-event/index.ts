@@ -65,7 +65,7 @@ async function sendSupportEmail(input: {
   }
 
   const from =
-    Deno.env.get("SUPPORT_FROM_EMAIL") ?? "ReelCruiter Support <onboarding@resend.dev>";
+    Deno.env.get("SUPPORT_FROM_EMAIL") ?? "ReelCruiter Support <notifications@reelcruiter.com>";
 
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
