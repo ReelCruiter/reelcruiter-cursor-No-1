@@ -104,7 +104,7 @@ export function isReadyToAttemptPlay(readyState: number): boolean {
   return Number.isFinite(readyState) && readyState >= HAVE_METADATA;
 }
 
-export type TapPlayAction = "play" | "pause" | "open-post";
+export type TapPlayAction = "play" | "restart" | "pause" | "open-post";
 
 export interface TapPlayInput {
   /** A <video> element is mounted (signed URL resolved, not locked). */
@@ -113,6 +113,8 @@ export interface TapPlayInput {
   unsupported: boolean;
   /** The element is currently paused. */
   paused: boolean;
+  /** Playback reached the end (element.ended). */
+  ended?: boolean;
 }
 
 /**
@@ -124,10 +126,47 @@ export interface TapPlayInput {
  *   browser to load what it needs (this is how the detail page's
  *   native controls succeed where the card used to deadlock).
  * - Element present and playing: pause.
+ *
+ * Step 3.3: an ended clip restarts from 0. play() on an ended element
+ * is not reliable across browsers (some stay on the last frame), so
+ * the tap handler seeks to 0 first. Ended implies paused, so it is
+ * checked before the plain paused case.
  */
 export function tapPlayAction(input: TapPlayInput): TapPlayAction {
   if (!input.hasElement || input.unsupported) return "open-post";
+  if (input.ended) return "restart";
   return input.paused ? "play" : "pause";
+}
+
+export interface CandidateEligibilityInput {
+  /** A <video> element is mounted for this card. */
+  hasElement: boolean;
+  /** Metadata loaded (ready to attempt play, Step 3.2b). */
+  ready: boolean;
+  /** Browser proved it cannot decode this file (Step 3.2). */
+  unplayable: boolean;
+  /** This is the card the user just tapped to play. */
+  isUserPlay: boolean;
+}
+
+/**
+ * Step 3.3: may this card take part in the coordinator's pick?
+ *
+ * Autoplay candidates must be ready — but the card the user just
+ * tapped to play must ALWAYS be eligible while its element is
+ * mounted, even if its `ready` flag is momentarily stale. The flag
+ * is synced through React effects, and SecureVideo remounts its
+ * <video> when a signed URL is refreshed, so `ready`/`el` can lag
+ * the real element. Before this, a resume tap called play() and the
+ * coordinator's recompute — seeing the tapped card missing from the
+ * candidates — immediately paused it again: tap-to-resume appeared
+ * to do nothing (Ali's 5s community card, live test 2026-12-19).
+ * A tap is a user gesture; play() forces loading, so readiness must
+ * not gate a manual play.
+ */
+export function isCandidateEligible(input: CandidateEligibilityInput): boolean {
+  if (!input.hasElement || input.unplayable) return false;
+  return input.ready || input.isUserPlay;
 }
 
 /** Read the current autoplay environment from the browser (SSR-safe). */

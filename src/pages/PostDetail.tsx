@@ -20,6 +20,12 @@ import { isRealThumbnail } from "@/lib/videoPoster";
 import { useSignedPosterUrl } from "@/lib/videoUrl";
 import { sharePost } from "@/lib/sharePost";
 import { useProfileStore } from "@/lib/profileStore";
+import ConfirmActionDialog from "@/components/ConfirmActionDialog";
+import {
+  applyConfirmation,
+  withdrawConfirmation,
+  type ConfirmableAction,
+} from "@/lib/confirmActions";
 
 const formatRelativeTime = (iso: string): string => {
   return formatRelativeTimeShort(iso);
@@ -132,7 +138,13 @@ const PostDetail = () => {
     };
   }, [id]);
 
-  const handleApply = async () => {
+  // Step 3.3: Apply/Withdraw ask first (same as feed cards). The tap
+  // runs the guards, then opens the confirmation; only confirming
+  // runs the optimistic flow below. Cancelling changes nothing.
+  const [pendingConfirm, setPendingConfirm] = useState<ConfirmableAction | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
+  const handleApply = () => {
     if (!id || !post) return;
     if (isOwnPost && isJobListing) {
       navigate(manageJobApplicationsPath(id));
@@ -143,29 +155,39 @@ const PostDetail = () => {
       navigate("/signin");
       return;
     }
-    if (applied) {
-      // withdraw
-      setApplied(id, false);
-      setApplicantCount((c) => Math.max(0, c - 1));
-      const res = await withdrawApplication(id);
-      if (!res.ok) {
-        setApplied(id, true);
-        setApplicantCount((c) => c + 1);
-        toast.error("Could not withdraw");
-      } else {
-        toast.success("Application withdrawn");
+    setPendingConfirm(applied ? "withdraw" : "apply");
+  };
+
+  const runConfirmedApplyAction = async () => {
+    if (!id || !pendingConfirm || confirmBusy) return;
+    setConfirmBusy(true);
+    try {
+      if (pendingConfirm === "withdraw") {
+        setApplied(id, false);
+        setApplicantCount((c) => Math.max(0, c - 1));
+        const res = await withdrawApplication(id);
+        if (!res.ok) {
+          setApplied(id, true);
+          setApplicantCount((c) => c + 1);
+          toast.error("Could not withdraw");
+        } else {
+          toast.success("Application withdrawn");
+        }
+        return;
       }
-      return;
-    }
-    setApplied(id, true);
-    setApplicantCount((c) => c + 1);
-    const res = await applyToPost(id);
-    if (!res.ok) {
-      setApplied(id, false);
-      setApplicantCount((c) => Math.max(0, c - 1));
-      toast.error(res.error || "Could not apply");
-    } else {
-      toast.success("Application sent");
+      setApplied(id, true);
+      setApplicantCount((c) => c + 1);
+      const res = await applyToPost(id);
+      if (!res.ok) {
+        setApplied(id, false);
+        setApplicantCount((c) => Math.max(0, c - 1));
+        toast.error(res.error || "Could not apply");
+      } else {
+        toast.success("Application sent");
+      }
+    } finally {
+      setConfirmBusy(false);
+      setPendingConfirm(null);
     }
   };
 
@@ -815,6 +837,19 @@ const PostDetail = () => {
           </div>
         </article>
       </div>
+
+      {/* Step 3.3: Apply/Withdraw confirmation. */}
+      <ConfirmActionDialog
+        open={pendingConfirm !== null}
+        onOpenChange={(open) => { if (!open) setPendingConfirm(null); }}
+        copy={
+          pendingConfirm === "withdraw"
+            ? withdrawConfirmation()
+            : applyConfirmation({ jobTitle: post?.jobTitle, companyName: post?.userName })
+        }
+        busy={confirmBusy}
+        onConfirm={runConfirmedApplyAction}
+      />
     </Layout>
   );
 };

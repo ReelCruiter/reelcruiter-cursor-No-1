@@ -3,6 +3,7 @@ import {
   AUTOPLAY_VISIBILITY_THRESHOLD,
   HAVE_METADATA,
   autoplayAllowed,
+  isCandidateEligible,
   isReadyToAttemptPlay,
   pickMostVisible,
   selectActiveVideo,
@@ -161,6 +162,48 @@ describe("tapPlayAction (Step 3.2b tap-to-play)", () => {
     expect(
       tapPlayAction({ hasElement: true, unsupported: true, paused: false })
     ).toBe("open-post");
+  });
+  it("an ended clip restarts from 0 (Step 3.3)", () => {
+    // Ended implies paused; restart must win over plain play so the
+    // handler seeks to 0 before play().
+    expect(
+      tapPlayAction({ hasElement: true, unsupported: false, paused: true, ended: true })
+    ).toBe("restart");
+    expect(
+      tapPlayAction({ hasElement: true, unsupported: false, paused: false, ended: true })
+    ).toBe("restart");
+  });
+  it("ended never overrides the no-element / undecodable cases", () => {
+    expect(
+      tapPlayAction({ hasElement: false, unsupported: false, paused: true, ended: true })
+    ).toBe("open-post");
+    expect(
+      tapPlayAction({ hasElement: true, unsupported: true, paused: true, ended: true })
+    ).toBe("open-post");
+  });
+  it("a paused, not-ended clip still plain-plays (resume after pause)", () => {
+    expect(
+      tapPlayAction({ hasElement: true, unsupported: false, paused: true, ended: false })
+    ).toBe("play");
+  });
+});
+
+describe("isCandidateEligible (Step 3.3 resume-after-pause)", () => {
+  const base = { hasElement: true, ready: true, unplayable: false, isUserPlay: false };
+  it("a ready, playable card is eligible for autoplay", () => {
+    expect(isCandidateEligible(base)).toBe(true);
+  });
+  it("a not-ready card is not an autoplay candidate", () => {
+    expect(isCandidateEligible({ ...base, ready: false })).toBe(false);
+  });
+  it("the just-tapped card stays eligible even if ready is stale", () => {
+    // Regression: resume tap called play(), then recompute paused it
+    // again because the tapped card was missing from candidates.
+    expect(isCandidateEligible({ ...base, ready: false, isUserPlay: true })).toBe(true);
+  });
+  it("no element or undecodable is never eligible, tap or not", () => {
+    expect(isCandidateEligible({ ...base, hasElement: false, isUserPlay: true })).toBe(false);
+    expect(isCandidateEligible({ ...base, unplayable: true, isUserPlay: true })).toBe(false);
   });
 });
 

@@ -1,4 +1,4 @@
-import { Heart, MessageCircle, Play, Bookmark, MapPin, Briefcase, Clock, DollarSign, Send, Volume2, VolumeX, Share2, Settings2 } from "lucide-react";
+import { Heart, MessageCircle, Play, Pause, Bookmark, MapPin, Briefcase, Clock, DollarSign, Send, Volume2, VolumeX, Share2, Settings2 } from "lucide-react";
 import type { VideoPost } from "@/lib/models";
 import { formatJobTypeLabels } from "@/lib/posts";
 import { useProfileStore } from "@/lib/profileStore";
@@ -20,11 +20,18 @@ import { isRealThumbnail } from "@/lib/videoPoster";
 import { useSignedPosterUrl } from "@/lib/videoUrl";
 import {
   AUTOPLAY_VISIBILITY_THRESHOLD,
+  isCandidateEligible,
   isReadyToAttemptPlay,
   readAutoplayEnvironment,
   selectActiveVideo,
   tapPlayAction,
 } from "@/lib/feedAutoplay";
+import ConfirmActionDialog from "@/components/ConfirmActionDialog";
+import {
+  applyConfirmation,
+  withdrawConfirmation,
+  type ConfirmableAction,
+} from "@/lib/confirmActions";
 import { classifyPlayRejection } from "@/lib/videoPlaybackError";
 import { sharePost } from "@/lib/sharePost";
 
@@ -77,7 +84,14 @@ function recomputeFeedAutoplay() {
     return;
   }
   const candidates = [...feedVideos.entries()]
-    .filter(([, e]) => e.el && e.ready && !e.unplayable)
+    .filter(([id, e]) =>
+      isCandidateEligible({
+        hasElement: !!e.el,
+        ready: e.ready,
+        unplayable: e.unplayable,
+        isUserPlay: id === userPlayId,
+      })
+    )
     .map(([id, e]) => ({ id, ratio: e.ratio }));
   const activeId = selectActiveVideo({
     candidates,
@@ -201,7 +215,14 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
     navigate(manageJobApplicationsPath(post.id));
   };
 
-  const handleApply = async (e?: React.MouseEvent) => {
+  // Step 3.3: Apply/Withdraw ask first. The tap runs the guards
+  // (own post → job manager, signed-out → sign in), then opens the
+  // confirmation; only confirming runs the optimistic flow below.
+  // Cancelling changes nothing.
+  const [pendingConfirm, setPendingConfirm] = useState<ConfirmableAction | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
+  const handleApply = (e?: React.MouseEvent) => {
     e?.stopPropagation();
     e?.preventDefault();
     if (isOwnPost && isJobListing) {
@@ -222,24 +243,35 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
       toast.error("You can't apply to your own job");
       return;
     }
-    if (applied) {
-      setApplied(post.id, false);
-      const res = await withdrawApplication(post.id);
-      if (!res.ok) {
-        setApplied(post.id, true);
-        toast.error("Could not withdraw");
-      } else {
-        toast.success("Application withdrawn");
+    setPendingConfirm(applied ? "withdraw" : "apply");
+  };
+
+  const runConfirmedApplyAction = async () => {
+    if (!pendingConfirm || confirmBusy) return;
+    setConfirmBusy(true);
+    try {
+      if (pendingConfirm === "withdraw") {
+        setApplied(post.id, false);
+        const res = await withdrawApplication(post.id);
+        if (!res.ok) {
+          setApplied(post.id, true);
+          toast.error("Could not withdraw");
+        } else {
+          toast.success("Application withdrawn");
+        }
+        return;
       }
-      return;
-    }
-    setApplied(post.id, true);
-    const res = await applyToPost(post.id);
-    if (!res.ok) {
-      setApplied(post.id, false);
-      toast.error(res.error || "Could not apply");
-    } else {
-      toast.success("Application sent");
+      setApplied(post.id, true);
+      const res = await applyToPost(post.id);
+      if (!res.ok) {
+        setApplied(post.id, false);
+        toast.error(res.error || "Could not apply");
+      } else {
+        toast.success("Application sent");
+      }
+    } finally {
+      setConfirmBusy(false);
+      setPendingConfirm(null);
     }
   };
 
@@ -334,6 +366,7 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
       hasElement: !!v,
       unsupported: videoUnsupported,
       paused: v?.paused ?? true,
+      ended: v?.ended ?? false,
     });
     // Step 3.2: an undecodable video can't start — tapping opens the
     // post (where the same honest message shows) instead of doing nothing.
@@ -344,10 +377,26 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
       navigate(`/post/${post.id}`);
       return;
     }
-    if (action === "play") {
+    if (action === "play" || action === "restart") {
       userPausedIds.delete(post.id);
       userPlayId = post.id;
-      safePlay(v, feedVideos.get(post.id));
+      // Step 3.3: make the tap authoritative. Sync the coordinator
+      // entry to the element the user actually tapped and mark it
+      // ready, so the recompute below can never immediately re-pause
+      // a just-tapped resume because of a stale entry (SecureVideo
+      // remounts its <video> on re-sign; entry.el/ready sync via
+      // effects and can lag). An ended clip seeks back to 0 first —
+      // play() alone does not reliably restart it.
+      const entry = feedVideos.get(post.id);
+      if (entry) {
+        entry.el = v;
+        entry.ready = true;
+        entry.unplayable = false;
+      }
+      if (action === "restart") {
+        try { v.currentTime = 0; } catch { /* seek best-effort; play() still attempted */ }
+      }
+      safePlay(v, entry);
       recomputeFeedAutoplay();
     } else {
       userPausedIds.add(post.id);
@@ -412,6 +461,7 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
             onCanPlay={handleVideoReady}
             onPlay={() => setIsPlaying(true)}
             onPause={() => setIsPlaying(false)}
+            onEnded={() => setIsPlaying(false)}
             onUnsupported={() => setVideoUnsupported(true)}
           />
         ) : post.videoUrl ? (
@@ -427,18 +477,27 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
             <Play className="w-10 h-10 text-muted-foreground" />
           </div>
         )}
-        {/* Step 3.2: no play affordance on a video this browser can't decode. */}
-        {!videoUnsupported && (
-          <div
-            className={`absolute inset-0 bg-foreground/20 flex items-center justify-center transition-opacity pointer-events-none ${
-              isPlaying ? "opacity-0 group-hover:opacity-100" : "opacity-100"
+        {/* Step 3.2: no play affordance on a video this browser can't decode.
+            Step 3.3: the overlay is a real button so the tap always
+            reaches the play/pause handler (and is keyboard/screen-reader
+            reachable) instead of relying on click pass-through. */}
+        {!videoUnsupported && post.videoUrl && (
+          <button
+            type="button"
+            onClick={togglePlayPause}
+            aria-label={isPlaying ? "Pause video" : "Play video"}
+            className={`absolute inset-0 bg-foreground/20 flex items-center justify-center transition-opacity ${
+              isPlaying ? "opacity-0 group-hover:opacity-100 focus-visible:opacity-100" : "opacity-100"
             }`}
-            aria-hidden
           >
-            <div className="w-14 h-14 rounded-full bg-card/90 flex items-center justify-center">
-              <Play className="w-6 h-6 text-primary ml-0.5" />
-            </div>
-          </div>
+            <span className="w-14 h-14 rounded-full bg-card/90 flex items-center justify-center" aria-hidden>
+              {isPlaying ? (
+                <Pause className="w-6 h-6 text-primary" />
+              ) : (
+                <Play className="w-6 h-6 text-primary ml-0.5" />
+              )}
+            </span>
+          </button>
         )}
         {post.videoUrl && videoReady && !videoUnsupported && (
           <button
@@ -620,6 +679,19 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
           )}
         </div>
       </div>
+
+      {/* Step 3.3: Apply/Withdraw confirmation. */}
+      <ConfirmActionDialog
+        open={pendingConfirm !== null}
+        onOpenChange={(open) => { if (!open) setPendingConfirm(null); }}
+        copy={
+          pendingConfirm === "withdraw"
+            ? withdrawConfirmation()
+            : applyConfirmation({ jobTitle: post.jobTitle, companyName: post.userName })
+        }
+        busy={confirmBusy}
+        onConfirm={runConfirmedApplyAction}
+      />
     </div>
   );
 };
