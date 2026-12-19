@@ -21,6 +21,7 @@ import PostActionsMenu from "@/components/PostActionsMenu";
 import { isRealThumbnail } from "@/lib/videoPoster";
 import { useSignedPosterUrl } from "@/lib/videoUrl";
 import { sharePost } from "@/lib/sharePost";
+import { maskContactDetails } from "@/lib/maskContactDetails";
 import { useProfileStore } from "@/lib/profileStore";
 import ConfirmActionDialog from "@/components/ConfirmActionDialog";
 import {
@@ -722,6 +723,15 @@ const PostDetail = () => {
                 const renderComment = (c: PostComment, isReply = false) => {
                   const isMine = currentUserId === c.userId;
                   const isAuthor = c.userId === post.userId;
+                  // Step 4.3: contact details in public comments are
+                  // masked for everyone except the comment author, who
+                  // sees their own text as written. When masking hides
+                  // something, a short neutral note points people to
+                  // direct messages instead.
+                  const visibleContent = isMine
+                    ? c.content
+                    : maskContactDetails(c.content);
+                  const contactDetailsHidden = visibleContent !== c.content;
                   const replies = repliesByParent[c.id] || [];
                   return (
                     <li key={c.id} className="flex gap-2 py-2 group">
@@ -783,8 +793,14 @@ const PostDetail = () => {
                             )}
                           </div>
                           <p className="mt-1.5 text-sm text-foreground whitespace-pre-line break-words leading-relaxed">
-                            {c.content}
+                            {visibleContent}
                           </p>
+                          {contactDetailsHidden && (
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              Contact details are hidden here. Send them a direct message to
+                              share your details.
+                            </p>
+                          )}
                         </div>
                         {/* Action row */}
                         <div className="flex items-center gap-1 px-2 mt-1 text-muted-foreground">
