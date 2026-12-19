@@ -5,7 +5,9 @@ import {
   countUnseenNotifications,
   decisionNotificationFor,
   formatBadgeCount,
+  isBadgeCounted,
   isDecisionNotification,
+  markSeenLocally,
   notificationHeadline,
   notificationPath,
 } from "./notificationCopy";
@@ -64,6 +66,33 @@ describe("unseen vs unread counting", () => {
     const afterMarkAll = rows.map((r) => ({ ...r, seen: true, read: true }));
     expect(countUnseenNotifications(afterMarkAll)).toBe(0);
     expect(countUnreadNotifications(afterMarkAll)).toBe(0);
+  });
+
+  // Step 3.3b regression: Emma opened Alerts with badge 2 and it
+  // stayed. The badge predicate must count unseen only, and opening
+  // Alerts (markSeenLocally) must zero it without touching read.
+  it("isBadgeCounted is unseen + unread + non-message only", () => {
+    expect(isBadgeCounted({ type: "application_rejected", read: false, seen: false })).toBe(true);
+    expect(isBadgeCounted({ type: "application_rejected", read: false, seen: true })).toBe(false);
+    expect(isBadgeCounted({ type: "like", read: true, seen: false })).toBe(false);
+    expect(isBadgeCounted({ type: "message", read: false, seen: false })).toBe(false);
+    expect(isBadgeCounted({ type: "follow", read: false })).toBe(true);
+  });
+
+  it("markSeenLocally clears the badge on open but keeps unread highlights", () => {
+    const emmaRows = [
+      { type: "application_shortlisted", read: false, seen: false },
+      { type: "application_rejected", read: false, seen: false },
+      { type: "message", read: false, seen: false },
+    ];
+    expect(countUnseenNotifications(emmaRows)).toBe(2);
+    const afterOpen = markSeenLocally(emmaRows);
+    expect(countUnseenNotifications(afterOpen)).toBe(0);
+    expect(countUnreadNotifications(afterOpen)).toBe(2);
+    // Message rows are untouched (Messages badge is separate).
+    expect(afterOpen[2].seen).toBe(false);
+    // Original rows are not mutated.
+    expect(emmaRows[0].seen).toBe(false);
   });
 });
 

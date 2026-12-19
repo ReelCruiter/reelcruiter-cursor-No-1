@@ -85,13 +85,29 @@ export interface NotificationSeenRow {
 }
 
 /**
- * Unread-badge count: notifications that are neither read nor seen.
- * Message notifications are excluded (Messages has its own badge).
- * Rows without a `seen` value (pre-migration) count as unseen until read,
- * matching the old behaviour.
+ * Does this notification count toward the Alerts badge?
+ * Only unseen, unread, non-message notifications do. Opening Alerts
+ * marks rows seen, so the badge clears while unread highlights stay.
+ * Rows without a `seen` value (pre-migration) count as unseen until
+ * read, matching the old behaviour.
  */
+export function isBadgeCounted(row: NotificationSeenRow): boolean {
+  return row.type !== "message" && !row.read && row.seen !== true;
+}
+
+/** Unread-badge count: notifications that are neither read nor seen. */
 export function countUnseenNotifications(rows: NotificationSeenRow[]): number {
-  return rows.filter((r) => r.type !== "message" && !r.read && r.seen !== true).length;
+  return rows.filter(isBadgeCounted).length;
+}
+
+/**
+ * Opening Alerts: mark every non-message row seen (read state is
+ * untouched, so highlights remain). Pure so the badge-clearing
+ * behaviour is unit-testable: after this, countUnseenNotifications
+ * is 0 while countUnreadNotifications is unchanged.
+ */
+export function markSeenLocally<T extends NotificationSeenRow>(rows: T[]): T[] {
+  return rows.map((r) => (r.type === "message" ? r : { ...r, seen: true }));
 }
 
 /** Highlight count on the Alerts screen: everything not yet tapped/read. */

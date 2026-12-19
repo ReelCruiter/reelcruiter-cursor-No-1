@@ -110,11 +110,22 @@ const Applications = () => {
                     <span>Applied {formatRelativeTime(a.createdAt)}</span>
                   </div>
                   <div className="flex items-center gap-2 mt-3">
-                    <Button asChild size="sm" variant="secondary">
-                      <Link to={`/post/${a.postId}`}>
-                        View job <ChevronRight className="w-3.5 h-3.5 ml-1" />
-                      </Link>
-                    </Button>
+                    {/* Step 3.3b: a rejected application offers Apply
+                        again (the job page confirms, then sends a
+                        fresh application replacing the rejected one). */}
+                    {a.status === "rejected" ? (
+                      <Button asChild size="sm">
+                        <Link to={`/post/${a.postId}`}>
+                          Apply again <ChevronRight className="w-3.5 h-3.5 ml-1" />
+                        </Link>
+                      </Button>
+                    ) : (
+                      <Button asChild size="sm" variant="secondary">
+                        <Link to={`/post/${a.postId}`}>
+                          View job <ChevronRight className="w-3.5 h-3.5 ml-1" />
+                        </Link>
+                      </Button>
+                    )}
                     {a.employerId && (
                       <Button asChild size="sm" variant="outline">
                         <Link to={`/messages?to=${a.employerId}`}>

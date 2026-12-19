@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   applyConfirmation,
+  reapplyConfirmation,
   rejectConfirmation,
   requiresConfirmation,
   withdrawConfirmation,
@@ -11,6 +12,9 @@ describe("requiresConfirmation (Step 3.3 gating)", () => {
     expect(requiresConfirmation("apply")).toBe(true);
     expect(requiresConfirmation("withdraw")).toBe(true);
     expect(requiresConfirmation("reject")).toBe(true);
+  });
+  it("applying again after a rejection asks first too (Step 3.3b)", () => {
+    expect(requiresConfirmation("reapply")).toBe(true);
   });
   it("shortlist and reviewed stay one-tap (positive/reversible)", () => {
     expect(requiresConfirmation("shortlist")).toBe(false);
@@ -38,6 +42,27 @@ describe("applyConfirmation copy", () => {
     expect(
       applyConfirmation({ jobTitle: "  ", companyName: "" }).title,
     ).toBe("Apply to this job?");
+  });
+});
+
+describe("reapplyConfirmation copy (Step 3.3b)", () => {
+  it("names the job and company and explains the fresh application", () => {
+    const copy = reapplyConfirmation({
+      jobTitle: "Kitchen Assistant",
+      companyName: "TEST QA Bistro",
+    });
+    expect(copy.title).toBe("Apply again to Kitchen Assistant at TEST QA Bistro?");
+    expect(copy.description).toContain("not selected");
+    expect(copy.description).toContain("fresh application");
+    expect(copy.confirmLabel).toBe("Apply again");
+    expect(copy.cancelLabel).toBe("Cancel");
+    expect(copy.destructive).toBe(false);
+  });
+  it("falls back gracefully without a company or job", () => {
+    expect(reapplyConfirmation({ jobTitle: "Barista" }).title).toBe(
+      "Apply again to Barista?",
+    );
+    expect(reapplyConfirmation({}).title).toBe("Apply again to this job?");
   });
 });
 

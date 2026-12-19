@@ -9,10 +9,12 @@ import { Button } from "@/components/ui/button";
 import {
   countUnreadNotifications,
   isDecisionNotification,
+  markSeenLocally,
   notificationHeadline,
   notificationPath,
   type AppNotificationType,
 } from "@/lib/notificationCopy";
+import { refreshNotificationBadge } from "@/lib/notificationsCount";
 
 type NotificationType = AppNotificationType;
 
@@ -78,7 +80,7 @@ const Notifications = () => {
   // the Step 3.2 migration lands, the update simply fails and the old
   // badge behaviour continues.
   const markAllSeen = (uid: string) => {
-    setItems((prev) => prev.map((n) => (n.type === "message" ? n : { ...n, seen: true })));
+    setItems((prev) => markSeenLocally(prev));
     supabase
       .from("notifications")
       .update({ seen: true })
@@ -88,6 +90,10 @@ const Notifications = () => {
       .neq("type", "message")
       .then(({ error }) => {
         if (error) console.error(error);
+        // Step 3.3b: tell the shared badge store to re-read the count
+        // now that rows are seen, so the badge clears on open even if
+        // a realtime event is missed.
+        void refreshNotificationBadge();
       });
   };
 
@@ -165,6 +171,7 @@ const Notifications = () => {
               .eq("id", row.id)
               .then(({ error }) => {
                 if (error) console.error(error);
+                void refreshNotificationBadge();
               });
           }
           if (!actors[row.actor_id]) {
@@ -211,6 +218,8 @@ const Notifications = () => {
     ).then((ok) => {
       if (!ok) {
         setItems((prev) => prev.map((n) => (n.id === notificationId ? { ...n, read: false } : n)));
+      } else {
+        void refreshNotificationBadge();
       }
     });
   };
@@ -232,6 +241,7 @@ const Notifications = () => {
     ).then((ok) => {
       setMarkingAll(false);
       if (!ok) setItems(previous);
+      else void refreshNotificationBadge();
     });
   };
 

@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useState, useCallback, useRef, useId } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { UserMode } from "./userMode";
 import { awaitCurrentUserId } from "@/lib/authCache";
@@ -212,6 +212,10 @@ export async function openConversationWithUser(
 export function useUnreadMessageCount(_roleContext?: UserMode | null) {
   const [count, setCount] = useState(0);
   const [userId, setUserId] = useState<string | null>(null);
+  // Step 3.3b: unique channel per hook instance. The sidebar and the
+  // bottom nav both call this hook; sharing one channel name made the
+  // second subscription throw, leaving one badge without live updates.
+  const instanceId = useId().replace(/[^a-zA-Z0-9]/g, "");
 
   const refresh = useCallback(async (uid: string) => {
     const { count: c } = await supabase
@@ -235,7 +239,7 @@ export function useUnreadMessageCount(_roleContext?: UserMode | null) {
       }
       refresh(uid);
       channel = supabase
-        .channel(`unread-msgs-${uid}`)
+        .channel(`unread-msgs-${uid}-${instanceId}`)
         .on(
           "postgres_changes",
           { event: "*", schema: "public", table: "messages", filter: `recipient_id=eq.${uid}` },
@@ -256,7 +260,7 @@ export function useUnreadMessageCount(_roleContext?: UserMode | null) {
       if (channel) supabase.removeChannel(channel);
       sub.subscription.unsubscribe();
     };
-  }, [refresh]);
+  }, [refresh, instanceId]);
 
   return { count, userId };
 }
