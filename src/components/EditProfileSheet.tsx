@@ -30,6 +30,7 @@ import SecureVideo from "@/components/SecureVideo";
 import JobSeekerResumeSection from "@/components/JobSeekerResumeSection";
 import { MAX_VIDEO_BYTES, MAX_VIDEO_MB } from "@/lib/videoCompress";
 import { PROFILE_INTRO_VIDEO_GUIDANCE } from "@/lib/uploadVideoGuidance";
+import { AVAILABILITY_OPTIONS, LANGUAGE_OPTIONS } from "@/lib/searchFilters";
 import {
   CAMERA_DID_NOT_OPEN_MESSAGE,
   CAMERA_UNSUPPORTED_MESSAGE,
@@ -433,6 +434,62 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
               </section>
             );
           })()}
+
+          {/* Step 4.2: languages and availability feed the search filters */}
+          <section className="space-y-2">
+            <Label>Languages <span className="text-xs font-normal text-muted-foreground">(Optional)</span></Label>
+            <p className="text-xs text-muted-foreground">
+              {isHiring
+                ? "Languages your team works in. Candidates can filter jobs by language."
+                : "Languages you speak. Employers can filter candidates by language."}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {LANGUAGE_OPTIONS.map((lang) => {
+                const selected = profile.languages.includes(lang);
+                return (
+                  <button
+                    key={lang}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() =>
+                      updateProfile({
+                        languages: selected
+                          ? profile.languages.filter((l) => l !== lang)
+                          : [...profile.languages, lang],
+                      })
+                    }
+                    className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-all active:scale-95 ${
+                      selected
+                        ? "bg-primary text-primary-foreground border-primary"
+                        : "bg-card text-foreground border-border hover:bg-muted"
+                    }`}
+                  >
+                    {lang}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {!isHiring && (
+            <section className="space-y-2">
+              <Label>When can you start? <span className="text-xs font-normal text-muted-foreground">(Optional)</span></Label>
+              <Select
+                value={profile.availability || "not_set"}
+                onValueChange={(v) => updateProfile({ availability: v === "not_set" ? "" : v })}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Not set" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="not_set">Not set</SelectItem>
+                  {AVAILABILITY_OPTIONS.map((o) => (
+                    <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </section>
+          )}
 
           {/* Intro video (Job Seeker only) */}
           {!isHiring && (

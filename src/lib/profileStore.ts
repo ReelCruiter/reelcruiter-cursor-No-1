@@ -4,6 +4,7 @@ import {
   isMissingBioUserEditedColumn,
   isMissingBlurPhoneColumn,
   isMissingCompanyLocationColumn,
+  isMissingStep42Columns,
   OWN_PROFILE_SELECT,
 } from "@/lib/profileFields";
 import { resolveBlurPhoneSetting } from "@/lib/resumeBlurSetting";
@@ -76,6 +77,10 @@ export interface ProfileData {
   /** Step 1.3: persisted "Blur phone number on CV" preference.
    * Defaults ON; every CV upload/replace path honours it. */
   blurPhoneOnCv: boolean;
+  /** Step 4.2: languages the person speaks or works in. Empty = not set. */
+  languages: string[];
+  /** Step 4.2: when a job seeker can start. "" = not set. */
+  availability: string;
   skills: Skill[];
   education: Education[];
   certificates: Certificate[];
@@ -241,6 +246,8 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
     resumeUrl: "",
     resumeName: "",
     blurPhoneOnCv: true,
+    languages: [],
+    availability: "",
     skills: [],
     education: [],
     certificates: [],
@@ -344,6 +351,8 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
         resumeUrl: pendingSafe?.resumeUrl || dbResumeUrl,
         resumeName: pendingSafe?.resumeName || s.profile.resumeName,
         blurPhoneOnCv: resolveBlurPhoneSetting((data as any)?.blur_phone_on_cv),
+        languages: Array.isArray((data as any)?.languages) ? (data as any).languages : [],
+        availability: (data as any)?.availability || "",
         skills,
         education,
         certificates,
@@ -419,6 +428,8 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
       intro_video_url: introUrl || null,
       resume_url: resumeUrl || null,
       blur_phone_on_cv: profile.blurPhoneOnCv,
+      languages: profile.languages,
+      availability: profile.availability || null,
     };
     let { error } = await supabase
       .from("profiles")
@@ -428,7 +439,8 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
       error &&
       (isMissingCompanyLocationColumn(error) ||
         isMissingBioUserEditedColumn(error) ||
-        isMissingBlurPhoneColumn(error))
+        isMissingBlurPhoneColumn(error) ||
+        isMissingStep42Columns(error))
     ) {
       // Retry without not-yet-migrated columns so saving keeps working
       // before the migrations are applied.
@@ -436,6 +448,8 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
         company_location: _omitLocation,
         bio_user_edited: _omitBioFlag,
         blur_phone_on_cv: _omitBlurFlag,
+        languages: _omitLanguages,
+        availability: _omitAvailability,
         ...legacyPayload
       } = payload;
       ({ error } = await supabase.from("profiles").upsert(legacyPayload, { onConflict: "user_id" }));
