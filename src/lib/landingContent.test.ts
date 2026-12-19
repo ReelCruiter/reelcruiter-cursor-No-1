@@ -1,0 +1,88 @@
+import { describe, expect, it } from "vitest";
+import {
+  EXAMPLE_VIDEO_LABEL,
+  LANDING_DEMOS,
+  LANDING_FAQS,
+  LANDING_HERO,
+  LANDING_HERO_DEMO,
+  LANDING_STEPS,
+  countWords,
+  landingCopyStrings,
+  landingWordCount,
+} from "./landingContent";
+
+describe("landing content (Step 3.5)", () => {
+  it("has exactly the 4 spec FAQ questions", () => {
+    expect(LANDING_FAQS.map((f) => f.q)).toEqual([
+      "Is it free?",
+      "Do I have to record a video?",
+      "Who sees my CV?",
+      "How do I delete my account?",
+    ]);
+  });
+
+  it("FAQ answers match live product/legal facts", () => {
+    const byQ = Object.fromEntries(LANDING_FAQS.map((f) => [f.q, f.a]));
+    // Free during the pilot (monetisation plan: free pilot first).
+    expect(byQ["Is it free?"]).toMatch(/free/i);
+    expect(byQ["Is it free?"]).toMatch(/pilot/i);
+    // Video is optional; sign-up is CV-first.
+    expect(byQ["Do I have to record a video?"]).toMatch(/optional/i);
+    expect(byQ["Do I have to record a video?"]).toMatch(/CV/);
+    // Step 1.2: CV only for employers applied to; ends on withdraw/reject.
+    expect(byQ["Who sees my CV?"]).toMatch(/only employers you apply to/i);
+    expect(byQ["Who sees my CV?"]).toMatch(/withdraw/i);
+    expect(byQ["Who sees my CV?"]).toMatch(/reject/i);
+    // Step 1.4: deletion lives in Settings.
+    expect(byQ["How do I delete my account?"]).toMatch(/Settings/);
+  });
+
+  it("keeps every FAQ answer to one or two short sentences", () => {
+    for (const faq of LANDING_FAQS) {
+      expect(countWords(faq.a)).toBeLessThanOrEqual(25);
+    }
+  });
+
+  it("has the 3 spec steps in order", () => {
+    expect(LANDING_STEPS.map((s) => s.title)).toEqual([
+      "Create profile",
+      "Record video",
+      "Get replies",
+    ]);
+  });
+
+  it("has two short demo clips, each labelled as an example", () => {
+    expect(LANDING_DEMOS).toHaveLength(2);
+    expect(LANDING_DEMOS.map((d) => d.audience)).toEqual([
+      "For job seekers",
+      "For employers",
+    ]);
+    for (const demo of LANDING_DEMOS) {
+      expect(demo.durationSeconds).toBeLessThanOrEqual(30);
+      expect(demo.src).toMatch(/^\/videos\/.+\.mp4$/);
+      expect(demo.poster).toMatch(/^\/videos\/.+-poster\.jpg$/);
+    }
+    expect(EXAMPLE_VIDEO_LABEL).toBe("Example video");
+    // Hero uses the job-seeker intro example.
+    expect(LANDING_HERO_DEMO.id).toBe("job-seeker");
+  });
+
+  it("hero is one headline, one subtext line, one sign-up CTA", () => {
+    expect(countWords(LANDING_HERO.headline)).toBeLessThanOrEqual(8);
+    expect(countWords(LANDING_HERO.subtext)).toBeLessThanOrEqual(12);
+    expect(LANDING_HERO.ctaHref).toBe("/signup");
+  });
+
+  it("keeps total landing copy short (spec: cut text by at least half)", () => {
+    // The pre-3.5 page carried several hundred words of body copy
+    // (problem cards, benefit lists, testimonials, 6 FAQs).
+    expect(landingWordCount()).toBeLessThanOrEqual(160);
+  });
+
+  it("contains no invented stats or testimonial-style claims", () => {
+    const all = landingCopyStrings().join(" ");
+    expect(all).not.toMatch(/\d+\s*%/);
+    expect(all).not.toMatch(/\b(thousands|millions|hundreds of)\b/i);
+    expect(all).not.toMatch(/"/);
+  });
+});
