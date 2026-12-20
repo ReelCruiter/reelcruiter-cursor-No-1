@@ -18,6 +18,10 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 // picks rows with sent_at IS NULL AND last_error IS NULL. A failed
 // send records last_error and is then excluded forever, so stale rows
 // can never resend in a loop. There is no automatic retry by design.
+// Duplicate guard (2026-12-20): before sending, a run claims its
+// row by setting sent_at while it is still NULL. Only the run
+// whose claim update returns the row may send, so overlapping
+// drains can never email the same notification twice.
 //
 // Rules (Muhammad, 2026-12-20): email goes out ONLY for a job
 // invite, a new application and an unread message. Shortlisted,
@@ -423,6 +427,31 @@ async function processOne(
       await markDone(admin, notificationId, "message already read");
       return { sent: false, skipped: true, reason: "already read" };
     }
+  }
+
+  // Claim the row before any send decision. pg_cron drains every
+  // minute and runs can overlap; setting sent_at only while it is
+  // still NULL means exactly one run wins the row and every other
+  // run skips it, so one notification can never produce two
+  // emails. The claim sits after the not-due checks above, so a
+  // delayed message row is never claimed early. Every path below
+  // is terminal: skip paths record their note in last_error on
+  // the claimed row, failures record last_error (closed forever,
+  // as before), and success refreshes sent_at to the send time.
+  const { data: claimed, error: claimError } = await admin
+    .from("notification_email_outbox")
+    .update({ sent_at: new Date().toISOString() })
+    .eq("notification_id", notificationId)
+    .is("sent_at", null)
+    .select("notification_id")
+    .maybeSingle();
+
+  if (claimError) {
+    return { sent: false, error: claimError.message, status: 502 };
+  }
+
+  if (!claimed) {
+    return { sent: false, skipped: true, reason: "claimed by another run" };
   }
 
   const { data: profile } = await admin
