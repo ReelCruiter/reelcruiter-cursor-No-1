@@ -94,9 +94,24 @@ describe("invite copy and wiring", () => {
   it("dialog offers multi-select, already-applied and the no-jobs state", () => {
     const dialog = readFileSync("src/components/InviteToApplyDialog.tsx", "utf8");
     expect(dialog).toContain("Already applied");
-    expect(dialog).toContain("Post a job first, then you can invite candidates to apply.");
+    // No-jobs state (Muhammad, 2026-12-20): never send the
+    // employer away and risk losing the candidate. Point
+    // them to their profile and let them follow the
+    // candidate so they can find them again.
+    expect(dialog).toContain("You have no active jobs yet. Post a job from your profile");
+    expect(dialog).toContain("Go to my profile");
+    expect(dialog).toContain("Following list on your");
+    expect(dialog).not.toContain("Post a job first, then you can invite candidates to apply.");
+    expect(dialog).not.toContain('to="/upload"');
     expect(dialog).toContain("Invite sent to");
     expect(dialog).toContain("Checkbox");
+  });
+
+  it("dialog navigates only after the modal history entry is consumed", () => {
+    const dialog = readFileSync("src/components/InviteToApplyDialog.tsx", "utf8");
+    expect(dialog).toContain('closeDialog(() => navigate("/profile"))');
+    const followList = readFileSync("src/components/FollowListDialog.tsx", "utf8");
+    expect(followList).toContain("closeDialog(() => navigate(`/user/${userId}`))");
   });
 
   it("job page banner offers Decline and keeps Apply unchanged", () => {
