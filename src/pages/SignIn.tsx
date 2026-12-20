@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, Navigate } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
 import AuthLayout from "@/components/AuthLayout";
 import { Button } from "@/components/ui/button";
@@ -9,9 +9,27 @@ import { supabase } from "@/integrations/supabase/client";
 import { clearAuthStorage, useAuth } from "@/lib/authCache";
 import { formatAuthError, oauthEnabled } from "@/lib/authErrors";
 import { noteAuthLanding } from "@/lib/tabNavigation";
+import { postLoginReturnPath } from "@/lib/modeSwitch";
 import { toast } from "sonner";
 
 const POST_LOGIN_PATH = "/feed";
+const RETURN_STORAGE_KEY = "post_login_return";
+
+/**
+ * Where sign-in lands: the page the visitor was heading to
+ * (deep links keep their ?mode= parameter), else the feed.
+ * OAuth round-trips lose router state, so the return path is
+ * also kept in session storage for that leg.
+ */
+function resolveReturnPath(stateFrom: unknown): string {
+  const fromState = postLoginReturnPath(stateFrom);
+  if (fromState) return fromState;
+  try {
+    const stored = postLoginReturnPath(sessionStorage.getItem(RETURN_STORAGE_KEY));
+    if (stored) return stored;
+  } catch {}
+  return POST_LOGIN_PATH;
+}
 
 const SignIn = () => {
   const [email, setEmail] = useState("");
@@ -19,10 +37,17 @@ const SignIn = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const { ready, userId } = useAuth();
+  const location = useLocation();
+  const returnPath = resolveReturnPath(
+    (location.state as { from?: unknown } | null)?.from,
+  );
 
   if (ready && userId) {
     noteAuthLanding();
-    return <Navigate to={POST_LOGIN_PATH} replace />;
+    try {
+      sessionStorage.removeItem(RETURN_STORAGE_KEY);
+    } catch {}
+    return <Navigate to={returnPath} replace />;
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -36,7 +61,7 @@ const SignIn = () => {
         toast.error(error.message);
         return;
       }
-      window.location.replace(POST_LOGIN_PATH);
+      window.location.replace(returnPath);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Unexpected error");
     } finally {
@@ -46,9 +71,14 @@ const SignIn = () => {
 
   const handleOAuthSignIn = async (provider: "google" | "apple") => {
     await clearAuthStorage();
+    try {
+      if (returnPath !== POST_LOGIN_PATH) {
+        sessionStorage.setItem(RETURN_STORAGE_KEY, returnPath);
+      }
+    } catch {}
     const { error } = await supabase.auth.signInWithOAuth({
       provider,
-      options: { redirectTo: window.location.origin + POST_LOGIN_PATH },
+      options: { redirectTo: window.location.origin + "/signin" },
     });
     if (error) {
       const label = provider === "google" ? "Google" : "Apple";

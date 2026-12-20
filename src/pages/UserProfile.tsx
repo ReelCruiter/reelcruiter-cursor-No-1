@@ -54,6 +54,7 @@ import { useUserMode } from "@/lib/userMode";
 import {
   candidateFirstName,
   fetchEmployerInvitesForCandidate,
+  fetchInviteDialogJobs,
   fetchJobTitlesById,
   inviteCardState,
   type JobInvite,
@@ -181,6 +182,7 @@ const UserProfile = () => {
   const viewerIsHiring = viewerMode === "hiring";
   const [invites, setInvites] = useState<JobInvite[]>([]);
   const [inviteJobTitles, setInviteJobTitles] = useState<Record<string, string>>({});
+  const [otherOpenJobCount, setOtherOpenJobCount] = useState(0);
   const [inviteDialogOpen, setInviteDialogOpen] = useState(false);
 
   useEffect(() => {
@@ -263,7 +265,7 @@ const UserProfile = () => {
     ? profile?.company_name?.trim() || profile?.full_name || fallback?.userName || "Member"
     : profile?.full_name || fallback?.userName || "Member";
   const employerByline = isHiring
-    ? employerProfileByline(profile?.full_name, !!profile?.company_name?.trim())
+    ? employerProfileByline(profile?.full_name, profile?.company_name)
     : null;
   const displayAvatar = isHiring
     ? profile?.company_logo_url || profile?.avatar_url || fallback?.userAvatar || ""
@@ -304,6 +306,14 @@ const UserProfile = () => {
     const list = await fetchEmployerInvitesForCandidate(userId);
     setInvites(list);
     setInviteJobTitles(await fetchJobTitlesById(list.map((i) => i.jobId)));
+    // Jobs this candidate could still be invited to: active
+    // listings they have neither applied to nor a pending
+    // invite for. Keeps "Invite to another job" available
+    // after they applied to one job.
+    const dialogJobs = await fetchInviteDialogJobs(userId).catch(() => []);
+    setOtherOpenJobCount(
+      dialogJobs.filter((j) => !j.alreadyApplied && !j.alreadyInvited).length,
+    );
   };
   useEffect(() => {
     if (!userId || !viewerIsHiring || isSelf || isHiring) return;
@@ -526,6 +536,35 @@ const UserProfile = () => {
         {contactAccess === "unlocked" && resumeRef && (
           <ResumePdfCard url={resumeRef} fileName={resumeFileName(resumeRef)} variant="public" />
         )}
+        {/* Applied state: the CV is unlocked, and the employer
+            can still invite this candidate to another open job
+            they have not applied to (Muhammad, 2026-12-20). */}
+        {contactAccess === "unlocked" && !isHiring && viewerIsHiring && !!currentUserId && !isSelf && (() => {
+          const appliedState = inviteCardState(invites, true, inviteJobTitles, otherOpenJobCount);
+          if (appliedState.kind !== "applied" || !appliedState.canInviteAnother) return null;
+          const firstName = candidateFirstName(profile?.full_name || displayName);
+          return (
+            <section
+              className="mt-5 rounded-2xl border border-border bg-muted/40 p-5 sm:p-6"
+              aria-label="Invite to another job"
+            >
+              <h2 className="font-heading font-bold text-base text-foreground">
+                Invite {firstName} to another job
+              </h2>
+              <p className="text-sm text-muted-foreground mt-1 leading-relaxed">
+                {firstName} has applied to one of your jobs, so you can see their full
+                profile and CV. You can invite them to another open job too.
+              </p>
+              <Button
+                type="button"
+                className="mt-3"
+                onClick={() => setInviteDialogOpen(true)}
+              >
+                Invite to another job
+              </Button>
+            </section>
+          );
+        })()}
         {contactAccess === "locked" && !isHiring && (() => {
           const firstName = candidateFirstName(profile?.full_name || displayName);
           const inviteState = inviteCardState(invites, false, inviteJobTitles);
@@ -643,12 +682,15 @@ const UserProfile = () => {
           <ProfileSkillsSection skills={userSkills} />
         )}
 
-        {/* Step 4.2: languages and availability, shown only when set */}
-        <ProfileLanguagesSection
-          languages={profile?.languages}
-          availability={profile?.availability}
-          showAvailability={!isHiring}
-        />
+        {/* Step 4.2: languages and availability belong to the
+            job-seeker side; employer views never show them. */}
+        {!isHiring && (
+          <ProfileLanguagesSection
+            languages={profile?.languages}
+            availability={profile?.availability}
+            showAvailability={!isHiring}
+          />
+        )}
 
         {/* Work history (Step 3.4): title/company/dates for signed-in
             viewers. No contact details — the CV stays gated (Step 1.2). */}

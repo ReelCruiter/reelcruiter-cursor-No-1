@@ -180,14 +180,23 @@ export function employerRepresentativeLine(representativeName?: string | null): 
   return person || "Recruiting team";
 }
 
-/** Profile header byline when hiring: personal name with optional recruiting context. */
+/**
+ * Profile header byline when hiring: the person behind the
+ * company, shown under the company name. Returns null when
+ * there is no distinct company name, because the header title
+ * already falls back to the person name and repeating it as a
+ * subtitle looks broken (Muhammad, 2026-12-20).
+ */
 export function employerProfileByline(
   representativeName?: string | null,
-  hasCompanyName?: boolean,
+  companyName?: string | null,
 ): string | null {
   const person = representativeName?.trim();
   if (!person) return null;
-  return hasCompanyName ? `${person} · Recruiting` : person;
+  const company = companyName?.trim();
+  if (!company) return null;
+  if (company.toLowerCase() === person.toLowerCase()) return null;
+  return `${person} · Recruiting`;
 }
 
 export function postAuthorSubtitle(

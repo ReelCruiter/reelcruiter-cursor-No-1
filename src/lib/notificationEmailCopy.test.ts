@@ -9,7 +9,9 @@ import {
   messageEmailDecision,
   notificationEmailCopy,
   outboxRowDecision,
+  resolveActorDisplayName,
   resolveFromAddress,
+  withModeParam,
 } from "./notificationEmailCopy";
 
 const SITE = "https://reelcruiter.com";
@@ -51,7 +53,7 @@ describe("shortlisted email", () => {
     expect(copy?.body).toContain(
       "Good news: TEST QA Bistro shortlisted you for Barista. They can now see your full profile and CV. Keep an eye on your messages, they may reach out soon.",
     );
-    expect(copy?.body).toContain(`View the job: ${SITE}/post/post-1`);
+    expect(copy?.body).toContain(`View the job: ${SITE}/post/post-1?mode=seeker`);
   });
 
   it("falls back gracefully without a job title or post", () => {
@@ -62,7 +64,7 @@ describe("shortlisted email", () => {
     });
     expect(copy?.subject).toBe("You were shortlisted by TEST QA Bistro");
     expect(copy?.body).toContain("shortlisted you for a job you applied to");
-    expect(copy?.body).toContain(`View your applications: ${SITE}/applications`);
+    expect(copy?.body).toContain(`View your applications: ${SITE}/applications?mode=seeker`);
   });
 });
 
@@ -73,7 +75,7 @@ describe("not-selected email", () => {
     expect(copy?.body).toContain(
       "Thanks for applying for Barista at TEST QA Bistro. They have decided to move forward with other candidates this time. New jobs are added often, take a look at the latest roles near you.",
     );
-    expect(copy?.body).toContain(`Browse jobs: ${SITE}/feed?segment=jobs`);
+    expect(copy?.body).toContain(`Browse jobs: ${SITE}/feed?segment=jobs&mode=seeker`);
   });
 
   it("falls back gracefully without a job title", () => {
@@ -96,7 +98,7 @@ describe("invite email", () => {
     expect(copy?.body).toContain(
       "Abbas from reelcruiter.com invited you to apply for Barista on ReelCruiter. They saw your profile and would like you to apply. If you apply, they can see your full profile and CV.",
     );
-    expect(copy?.body).toContain(`View the job: ${SITE}/post/post-1`);
+    expect(copy?.body).toContain(`View the job: ${SITE}/post/post-1?mode=seeker`);
   });
 
   it("falls back to company alone, person alone, then generic", () => {
@@ -121,7 +123,7 @@ describe("invite email", () => {
   it("falls back gracefully without a job title or post", () => {
     const copy = notificationEmailCopy("invite", { ...base, jobTitle: null, postId: null });
     expect(copy?.body).toContain("invited you to apply for a job on ReelCruiter");
-    expect(copy?.body).toContain(`Browse jobs: ${SITE}/feed?segment=jobs`);
+    expect(copy?.body).toContain(`Browse jobs: ${SITE}/feed?segment=jobs&mode=seeker`);
   });
 
   it("is emailable and dash-free", () => {
@@ -144,7 +146,7 @@ describe("existing emails keep working", () => {
     const copy = notificationEmailCopy("application", base);
     expect(copy?.subject).toBe("TEST QA Bistro applied to your job on ReelCruiter");
     expect(copy?.body).toContain("applied to your job: Barista");
-    expect(copy?.body).toContain(`Review applications: ${SITE}/my-jobs`);
+    expect(copy?.body).toContain(`Review applications: ${SITE}/my-jobs?mode=hiring`);
   });
 
   it("follow email links to the actor profile", () => {
@@ -215,6 +217,64 @@ describe("15-minute message delay", () => {
   });
 });
 
+describe("actor display name", () => {
+  it("hiring actor with a company uses the company name", () => {
+    expect(
+      resolveActorDisplayName({
+        fullName: "Abbas",
+        companyName: "Cafe Central",
+        isHiring: true,
+      }),
+    ).toBe("Cafe Central");
+  });
+
+  it("hiring actor without a company uses their own name, never Someone", () => {
+    // Live proof 2026-12-20: emp2 has a full name but no
+    // company name, and the shortlisted email said "Someone".
+    expect(
+      resolveActorDisplayName({
+        fullName: "TEST QA Employer2 - Please Delete",
+        companyName: "",
+        isHiring: true,
+      }),
+    ).toBe("TEST QA Employer2 - Please Delete");
+    expect(
+      resolveActorDisplayName({ fullName: "Abbas", companyName: null, isHiring: true }),
+    ).toBe("Abbas");
+  });
+
+  it("hiring actor with neither name falls back to Someone", () => {
+    expect(
+      resolveActorDisplayName({ fullName: "  ", companyName: null, isHiring: true }),
+    ).toBe("Someone");
+    expect(resolveActorDisplayName({ isHiring: true })).toBe("Someone");
+  });
+
+  it("seeker actor uses their full name", () => {
+    expect(
+      resolveActorDisplayName({
+        fullName: "Emma Johnson",
+        companyName: "Ignored Co",
+        isHiring: false,
+      }),
+    ).toBe("Emma Johnson");
+    expect(resolveActorDisplayName({ fullName: null, isHiring: false })).toBe("Someone");
+  });
+
+  it("decision subjects use the resolved name end to end", () => {
+    const actorName = resolveActorDisplayName({
+      fullName: "TEST QA Employer2 - Please Delete",
+      companyName: "",
+      isHiring: true,
+    });
+    const copy = notificationEmailCopy("application_shortlisted", { ...base, actorName });
+    expect(copy?.subject).toBe(
+      "You were shortlisted for Barista at TEST QA Employer2 - Please Delete",
+    );
+    expect(copy?.subject).not.toContain("Someone");
+  });
+});
+
 describe("from address", () => {
   it("uses the configured sender when set", () => {
     expect(resolveFromAddress("ReelCruiter <notifications@reelcruiter.com>")).toBe(
@@ -260,7 +320,7 @@ describe("branded html", () => {
     });
     expect(copy?.html).toContain("Abbas from reelcruiter.com invited you to apply");
     expect(copy?.html).toContain("View job and apply");
-    expect(copy?.html).toContain(`href="${SITE}/post/post-1"`);
+    expect(copy?.html).toContain(`href="${SITE}/post/post-1?mode=seeker"`);
     expect(copy?.html).not.toContain(`>${SITE}/post/post-1<`);
     expect(copy?.html).toContain(
       "Your CV and contact details stay private until you choose to apply.",
@@ -315,7 +375,7 @@ describe("branded html", () => {
     expect(noMeta?.html).not.toContain("Amsterdam");
     const noJob = notificationEmailCopy("invite", { ...base, jobTitle: null, postId: null });
     expect(noJob?.html).not.toContain("#F8FAFC");
-    expect(noJob?.html).toContain(`href="${SITE}/feed?segment=jobs"`);
+    expect(noJob?.html).toContain(`href="${SITE}/feed?segment=jobs&amp;mode=seeker"`);
   });
 
   it("each type has its own call to action", () => {
@@ -330,7 +390,7 @@ describe("branded html", () => {
   it("shortlisted without a post links to applications", () => {
     const copy = notificationEmailCopy("application_shortlisted", { ...base, postId: null });
     expect(copy?.html).toContain("View your applications");
-    expect(copy?.html).toContain(`href="${SITE}/applications"`);
+    expect(copy?.html).toContain(`href="${SITE}/applications?mode=seeker"`);
   });
 });
 
@@ -412,6 +472,13 @@ describe("edge function and migration mirror this module", () => {
     expect(fn).not.toContain("You have been invited to apply on ReelCruiter");
   });
 
+  it("edge function resolves actor names with the company then person fallback", () => {
+    expect(fn).toContain("function resolveActorDisplayName(");
+    expect(fn).toContain("companyName || fullName || \"Someone\"");
+    expect(fn).toContain("const actorName = resolveActorDisplayName({");
+    expect(fn).not.toContain("actorHiring ? actorProfile?.company_name");
+  });
+
   it("edge function sends the branded html part with the real logo", () => {
     expect(fn).toContain("html: copy.html");
     expect(fn).toContain("View job and apply");
@@ -483,5 +550,53 @@ describe("edge function and migration mirror this module", () => {
     expect(superseded).not.toContain("ALTER TABLE");
     expect(superseded).not.toContain("CREATE OR REPLACE FUNCTION");
     expect(superseded).not.toContain("cron.schedule");
+  });
+});
+
+describe("email deep-link mode parameters", () => {
+  it("withModeParam appends with ? or & as needed", () => {
+    expect(withModeParam("https://reelcruiter.com/post/1", "seeker")).toBe(
+      "https://reelcruiter.com/post/1?mode=seeker",
+    );
+    expect(withModeParam("https://reelcruiter.com/feed?segment=jobs", "seeker")).toBe(
+      "https://reelcruiter.com/feed?segment=jobs&mode=seeker",
+    );
+    expect(withModeParam("https://reelcruiter.com/my-jobs", "hiring")).toBe(
+      "https://reelcruiter.com/my-jobs?mode=hiring",
+    );
+  });
+
+  it("candidate-facing emails open the job-seeker side", () => {
+    for (const type of ["invite", "application_shortlisted", "application_rejected"]) {
+      const copy = notificationEmailCopy(type, base);
+      expect(copy?.body).toContain("mode=seeker");
+      expect(copy?.html).toContain("mode=seeker");
+      expect(copy?.body).not.toContain("mode=hiring");
+    }
+  });
+
+  it("new-application emails open the employer side", () => {
+    const copy = notificationEmailCopy("application", base);
+    expect(copy?.body).toContain(`${SITE}/my-jobs?mode=hiring`);
+    expect(copy?.html).toContain(`href="${SITE}/my-jobs?mode=hiring"`);
+  });
+
+  it("message emails carry no mode parameter", () => {
+    const copy = notificationEmailCopy("message", { ...base, preview: "Hello" });
+    expect(copy?.body).toContain(`${SITE}/messages`);
+    expect(copy?.body).not.toContain("mode=");
+    expect(copy?.html).not.toContain("mode=");
+  });
+
+  it("the edge function mirrors the mode parameters", () => {
+    const fn = readFileSync(
+      "supabase/functions/process-notification-email/index.ts",
+      "utf8",
+    );
+    expect(fn).toContain("function withModeParam");
+    expect(fn).toContain('withModeParam(`${SITE_URL}/post/${postId}`, "seeker")');
+    expect(fn).toContain('withModeParam(`${SITE_URL}/my-jobs`, "hiring")');
+    expect(fn).toContain("seekerJobUrl ?? seekerJobsUrl");
+    expect(fn).toContain("hiringJobsUrl");
   });
 });

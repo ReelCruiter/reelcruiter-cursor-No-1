@@ -179,7 +179,7 @@ const Profile = () => {
       undefined,
   });
   const employerByline = isHiring
-    ? employerProfileByline(profile.name, !!profile.companyName?.trim())
+    ? employerProfileByline(profile.name, profile.companyName)
     : null;
   const displayLocation = profileLocationForMode(profile, isHiring ? "hiring" : "job_seeker");
   const locationLabel = [displayLocation.city, displayLocation.country].filter(Boolean).join(", ");
@@ -451,15 +451,6 @@ const Profile = () => {
               <EmptyHint text="Add your company name and description from Edit Profile." />
             )}
           </Section>
-        )}
-
-        {isHiring && (
-          <ProfileLanguagesSection
-            languages={profile.languages}
-            availability={profile.availability}
-            showAvailability={false}
-            onEdit={() => setEditing(true)}
-          />
         )}
 
         {/* ===== Videos tabs ===== */}

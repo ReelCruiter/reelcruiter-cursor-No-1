@@ -2,6 +2,8 @@ import { useEffect } from "react";
 import { create } from "zustand";
 import { supabase } from "@/integrations/supabase/client";
 import { awaitCurrentUserId } from "@/lib/authCache";
+import { fetchActiveMode, onModeChange } from "@/lib/userMode";
+import { countBadgeNotifications } from "@/lib/modeSwitch";
 
 /**
  * Real-time Alerts badge count for the current user.
@@ -38,23 +40,28 @@ export const useNotificationBadgeStore = create<NotificationBadgeState>(() => ({
 }));
 
 async function fetchBadgeCount(uid: string): Promise<number> {
-  const unseen = await supabase
+  // Mode-separated Alerts (Muhammad, 2026-12-20): the badge
+  // counts only unseen notifications visible on the current
+  // side. The other side's unread items stay unread until he
+  // switches there. Rows are counted with the shared helper
+  // so the badge and the Alerts list always agree.
+  const mode = await fetchActiveMode();
+  const withSeen = await supabase
     .from("notifications")
-    .select("id", { count: "exact", head: true })
-    .eq("recipient_id", uid)
-    .eq("read", false)
-    .eq("seen", false)
-    .neq("type", "message");
-  if (!unseen.error) return unseen.count ?? 0;
-  // Pre-migration fallback: no `seen` column yet — count unread,
-  // which is exactly the old badge behaviour.
-  const unread = await supabase
-    .from("notifications")
-    .select("id", { count: "exact", head: true })
+    .select("id, type, read, seen, role_context")
     .eq("recipient_id", uid)
     .eq("read", false)
     .neq("type", "message");
-  return unread.count ?? 0;
+  if (!withSeen.error) return countBadgeNotifications(withSeen.data ?? [], mode);
+  // Pre-migration fallback: no `seen` column yet — count unread
+  // visible in mode, the old badge behaviour scoped per side.
+  const withoutSeen = await supabase
+    .from("notifications")
+    .select("id, type, read, role_context")
+    .eq("recipient_id", uid)
+    .eq("read", false)
+    .neq("type", "message");
+  return countBadgeNotifications(withoutSeen.data ?? [], mode);
 }
 
 /** Re-read the badge count from the database for the signed-in user. */
@@ -99,6 +106,16 @@ export function startNotificationBadge() {
   };
   window.addEventListener("focus", onFocus);
   document.addEventListener("visibilitychange", onVisibility);
+
+  // Switching sides recomputes the badge for the new side.
+  // Guard on actual change: fetchActiveMode notifies listeners
+  // on every read, and an unguarded refresh would loop.
+  let lastMode: string | null = null;
+  onModeChange((m) => {
+    if (m === lastMode) return;
+    lastMode = m;
+    void refreshNotificationBadge();
+  });
 
   void awaitCurrentUserId().then((uid) => subscribeFor(uid));
 

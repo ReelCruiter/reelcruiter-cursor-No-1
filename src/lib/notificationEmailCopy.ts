@@ -88,6 +88,35 @@ export function resolveFromAddress(configured: string | undefined | null): strin
   return value ? value : "ReelCruiter <notifications@reelcruiter.com>";
 }
 
+/**
+ * Display name for the actor in notification emails. Hiring
+ * actors read as their company when one is set, then their
+ * own name, so an employer without a company name never shows
+ * as "Someone" while a real name exists (Muhammad, 2026-12-20:
+ * "You were shortlisted for Abs at Someone"). Mirrored in the
+ * edge function.
+ */
+export function resolveActorDisplayName(input: {
+  fullName?: string | null;
+  companyName?: string | null;
+  isHiring?: boolean;
+}): string {
+  const fullName = input.fullName?.trim() || null;
+  const companyName = input.companyName?.trim() || null;
+  if (input.isHiring) return companyName || fullName || "Someone";
+  return fullName || "Someone";
+}
+
+/**
+ * Append the deep-link mode parameter to an email URL so the
+ * app opens on the side the link belongs to (Muhammad,
+ * 2026-12-20): seeker links open the job-seeker side, hiring
+ * links open the employer side. Mirrored in the edge function.
+ */
+export function withModeParam(url: string, mode: "seeker" | "hiring"): string {
+  return url.includes("?") ? `${url}&mode=${mode}` : `${url}?mode=${mode}`;
+}
+
 export type OutboxRowDecision = "process" | "already_sent" | "previously_failed" | "not_due";
 
 /**
@@ -234,6 +263,14 @@ export function notificationEmailCopy(
   const actor = escapeHtml(actorName);
   const job = jobTitle ? escapeHtml(jobTitle) : null;
   const jobCard = jobCardFor(ctx, jobTitle);
+  // Deep-link mode context: candidate-facing links open the
+  // job-seeker side, employer links open the employer side.
+  const seekerJobUrl = ctx.postId
+    ? withModeParam(`${siteUrl}/post/${ctx.postId}`, "seeker")
+    : null;
+  const seekerJobsUrl = withModeParam(`${siteUrl}/feed?segment=jobs`, "seeker");
+  const seekerApplicationsUrl = withModeParam(`${siteUrl}/applications`, "seeker");
+  const hiringJobsUrl = withModeParam(`${siteUrl}/my-jobs`, "hiring");
 
   switch (type) {
     case "message":
@@ -262,7 +299,7 @@ export function notificationEmailCopy(
         body: withFooter(siteUrl, [
           `${actorName} applied to your job${jobTitle ? `: ${jobTitle}` : ""}.`,
           preview ? `Note: "${preview}"` : "",
-          `Review applications: ${siteUrl}/my-jobs`,
+          `Review applications: ${hiringJobsUrl}`,
         ]),
         html: emailHtmlTemplate({
           siteUrl,
@@ -278,7 +315,7 @@ export function notificationEmailCopy(
           quote: preview ? escapeHtml(preview) : null,
           jobCard,
           ctaLabel: "Review applications",
-          ctaUrl: `${siteUrl}/my-jobs`,
+          ctaUrl: hiringJobsUrl,
         }),
       };
     case "follow":
@@ -309,8 +346,8 @@ export function notificationEmailCopy(
             ? `Good news: ${actorName} shortlisted you for ${jobTitle}. They can now see your full profile and CV. Keep an eye on your messages, they may reach out soon.`
             : `Good news: ${actorName} shortlisted you for a job you applied to. They can now see your full profile and CV. Keep an eye on your messages, they may reach out soon.`,
           ctx.postId
-            ? `View the job: ${siteUrl}/post/${ctx.postId}`
-            : `View your applications: ${siteUrl}/applications`,
+            ? `View the job: ${seekerJobUrl}`
+            : `View your applications: ${seekerApplicationsUrl}`,
         ]),
         html: emailHtmlTemplate({
           siteUrl,
@@ -327,7 +364,7 @@ export function notificationEmailCopy(
           ],
           jobCard,
           ctaLabel: ctx.postId ? "View job" : "View your applications",
-          ctaUrl: ctx.postId ? `${siteUrl}/post/${ctx.postId}` : `${siteUrl}/applications`,
+          ctaUrl: seekerJobUrl ?? seekerApplicationsUrl,
         }),
       };
     case "application_rejected":
@@ -339,7 +376,7 @@ export function notificationEmailCopy(
           jobTitle
             ? `Thanks for applying for ${jobTitle} at ${actorName}. They have decided to move forward with other candidates this time. New jobs are added often, take a look at the latest roles near you.`
             : `Thanks for applying with ${actorName}. They have decided to move forward with other candidates this time. New jobs are added often, take a look at the latest roles near you.`,
-          `Browse jobs: ${siteUrl}/feed?segment=jobs`,
+          `Browse jobs: ${seekerJobsUrl}`,
         ]),
         html: emailHtmlTemplate({
           siteUrl,
@@ -355,7 +392,7 @@ export function notificationEmailCopy(
               : `Thanks for applying with ${actor}. They have decided to move forward with other candidates this time. New jobs are added often, take a look at the latest roles near you.`,
           ],
           ctaLabel: "Browse jobs",
-          ctaUrl: `${siteUrl}/feed?segment=jobs`,
+          ctaUrl: seekerJobsUrl,
         }),
       };
     case "invite": {
@@ -379,8 +416,8 @@ export function notificationEmailCopy(
         body: withFooter(siteUrl, [
           `${opening} They saw your profile and would like you to apply. If you apply, they can see your full profile and CV.`,
           ctx.postId
-            ? `View the job: ${siteUrl}/post/${ctx.postId}`
-            : `Browse jobs: ${siteUrl}/feed?segment=jobs`,
+            ? `View the job: ${seekerJobUrl}`
+            : `Browse jobs: ${seekerJobsUrl}`,
         ]),
         html: emailHtmlTemplate({
           siteUrl,
@@ -397,7 +434,7 @@ export function notificationEmailCopy(
           ],
           jobCard,
           ctaLabel: "View job and apply",
-          ctaUrl: ctx.postId ? `${siteUrl}/post/${ctx.postId}` : `${siteUrl}/feed?segment=jobs`,
+          ctaUrl: seekerJobUrl ?? seekerJobsUrl,
           note: "Not interested? You can ignore this invite. Nothing is shared with the employer unless you apply.",
         }),
       };
