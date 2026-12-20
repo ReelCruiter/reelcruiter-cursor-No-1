@@ -2,8 +2,6 @@ import { useRef, useState } from "react";
 import { FileText, Upload as UploadIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import {
   uploadResumeFile,
   type UploadResumeOutcome,
@@ -26,18 +24,7 @@ const ResumeUploadBlock = ({
 }: ResumeUploadBlockProps) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
-  // Step 1.3: the blur toggle is a persisted profile preference (default
-  // ON), not throwaway component state that reset on reload.
-  const blurPhoneOnCv = useProfileStore((s) => s.profile.blurPhoneOnCv);
   const hasResume = useProfileStore((s) => Boolean(s.profile.resumeUrl));
-  const updateProfile = useProfileStore((s) => s.updateProfile);
-  const saveProfileToDb = useProfileStore((s) => s.saveProfileToDb);
-
-  const onToggleBlur = (next: boolean) => {
-    updateProfile({ blurPhoneOnCv: next });
-    // Persist right away; the upload's own save also carries it.
-    void saveProfileToDb();
-  };
 
   const onFile = async (f: File | null) => {
     if (!f) return;
@@ -67,20 +54,13 @@ const ResumeUploadBlock = ({
         <p className="text-xs text-muted-foreground">{cvHelperCopy(hasResume)}</p>
       )}
 
-      <div className="flex items-start justify-between gap-3 rounded-lg border border-border bg-muted/30 px-3 py-3">
-        <div className="space-y-1">
-          <Label htmlFor="hide-phone-cv-block" className="text-sm font-medium leading-snug">
-            Blur phone number on CV
-          </Label>
-          <p className="text-xs text-muted-foreground">
-            Hides phone numbers in the saved PDF before recruiters can download it.
-          </p>
-        </div>
-        <Switch
-          id="hide-phone-cv-block"
-          checked={blurPhoneOnCv}
-          onCheckedChange={onToggleBlur}
-        />
+      <div className="rounded-lg border border-border bg-muted/30 px-3 py-3">
+        <p className="text-sm font-medium leading-snug">Your contact details stay hidden</p>
+        <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+          Signed-in employers can read your CV with your phone and email hidden.
+          When you apply to their job, they can see the full CV including your
+          contact details.
+        </p>
       </div>
 
       <Button

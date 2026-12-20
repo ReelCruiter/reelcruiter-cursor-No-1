@@ -28,6 +28,8 @@ const PHONE_RE =
 const LABELED_PHONE_RE =
   /(?:phone|tel(?:ephone)?|mobile|cell|whatsapp|m(?:ob)?\.?)\s*[:\s]+([+\d\s().-]{8,})/gi;
 
+const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+
 const RENDER_SCALE = 2;
 const BLUR_RADIUS = 8;
 
@@ -186,6 +188,74 @@ export function findPhoneBoxesInLine(line: TextLine): ViewportBox[] {
   return boxes;
 }
 
+/** True when a text line carries a phone number or an email address. */
+export function lineHasContactDetails(line: TextLine): boolean {
+  if (findPhoneBoxesInLine(line).length > 0) return true;
+  EMAIL_RE.lastIndex = 0;
+  return EMAIL_RE.test(line.text);
+}
+
+/**
+ * Boxes for the pre-application CV preview: any line that carries a
+ * phone number or an email address is blurred as a whole line, so an
+ * address or other contact detail sitting on the same line is hidden
+ * too (Muhammad, 2026-12-20: show the CV, hide only the contact line).
+ */
+export function findContactBoxesInLine(line: TextLine): ViewportBox[] {
+  if (!lineHasContactDetails(line)) return [];
+  if (line.segments.length === 0) return [];
+  const x = Math.min(...line.segments.map((s) => s.x));
+  const y = Math.min(...line.segments.map((s) => s.y));
+  const right = Math.max(...line.segments.map((s) => s.x + s.width));
+  const bottom = Math.max(...line.segments.map((s) => s.y + s.height));
+  return [{ x, y, width: right - x, height: bottom - y }];
+}
+
+async function findContactBoxesOnPage(
+  page: import("pdfjs-dist").PDFPageProxy,
+  viewport: import("pdfjs-dist").PageViewport,
+  pdfjs: typeof import("pdfjs-dist")
+): Promise<ViewportBox[]> {
+  const content = await page.getTextContent();
+  const lines = groupItemsIntoLines(content.items as PdfTextItem[], viewport, pdfjs);
+  const boxes: ViewportBox[] = [];
+  for (const line of lines) {
+    boxes.push(...findContactBoxesInLine(line));
+  }
+  return mergeBoxes(boxes);
+}
+
+export interface PdfContactScan {
+  /** The PDF has a readable text layer at all. */
+  hasText: boolean;
+  /** A phone number or email address was found in the text. */
+  hasContact: boolean;
+}
+
+/**
+ * Scan a CV for contact details without modifying it. Image-only PDFs
+ * (scans, or copies blurred by the old phone-only flow) report
+ * hasText false: their contact details cannot be verified or hidden,
+ * so callers must not treat them as safe preview copies.
+ */
+export async function pdfContactScan(file: File): Promise<PdfContactScan> {
+  const pdfjs = await getPdfJs();
+  const data = await file.arrayBuffer();
+  const pdf = await pdfjs.getDocument({ data }).promise;
+  let hasText = false;
+  let hasContact = false;
+  for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+    const page = await pdf.getPage(pageNum);
+    const viewport = page.getViewport({ scale: 1 });
+    const content = await page.getTextContent();
+    const lines = groupItemsIntoLines(content.items as PdfTextItem[], viewport, pdfjs);
+    if (lines.some((l) => l.text.trim().length > 0)) hasText = true;
+    if (lines.some((l) => lineHasContactDetails(l))) hasContact = true;
+    if (hasText && hasContact) break;
+  }
+  return { hasText, hasContact };
+}
+
 async function findPhoneBoxesOnPage(
   page: import("pdfjs-dist").PDFPageProxy,
   viewport: import("pdfjs-dist").PageViewport,
@@ -236,6 +306,26 @@ function blurRect(
  * Renders each PDF page, blurs detected phone numbers, and returns a new PDF file.
  */
 export async function blurPhoneNumbersInPdf(file: File): Promise<File> {
+  return blurPdfWithBoxes(file, findPhoneBoxesOnPage);
+}
+
+/**
+ * Renders each PDF page, blurs every contact line (phone, email, and
+ * anything else on that line), and returns a new PDF file. This is the
+ * preview copy signed-in viewers read before the candidate applies.
+ */
+export async function blurContactDetailsInPdf(file: File): Promise<File> {
+  return blurPdfWithBoxes(file, findContactBoxesOnPage);
+}
+
+async function blurPdfWithBoxes(
+  file: File,
+  findBoxes: (
+    page: import("pdfjs-dist").PDFPageProxy,
+    viewport: import("pdfjs-dist").PageViewport,
+    pdfjs: typeof import("pdfjs-dist")
+  ) => Promise<ViewportBox[]>
+): Promise<File> {
   const pdfjs = await getPdfJs();
   const { PDFDocument } = await import("pdf-lib");
   const data = await file.arrayBuffer();
@@ -255,7 +345,7 @@ export async function blurPhoneNumbersInPdf(file: File): Promise<File> {
 
     await page.render({ canvasContext: ctx, viewport: renderViewport }).promise;
 
-    const phoneBoxes = await findPhoneBoxesOnPage(page, renderViewport, pdfjs);
+    const phoneBoxes = await findBoxes(page, renderViewport, pdfjs);
     for (const box of phoneBoxes) {
       blurRect(ctx, box.x, box.y, box.width, box.height);
     }

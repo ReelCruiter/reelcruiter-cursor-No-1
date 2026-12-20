@@ -406,7 +406,7 @@ function filesSection(input: ReadableExportInput): string {
 function aboutDataSection(): string {
   return section(
     "What we store and why",
-    `<p>ReelCruiter stores the information in this file so employers and job seekers can find each other, apply, and talk. Your CV and contact details stay private until you apply to a job. We never sell your data.</p>
+    `<p>ReelCruiter stores the information in this file so employers and job seekers can find each other, apply, and talk. Signed-in employers can read your CV with your phone and email hidden; your full CV opens for an employer when you apply to their job. We never sell your data.</p>
      <p>Questions about your data, or want something corrected or deleted? Email us at <a href="mailto:support@reelcruiter.com">support@reelcruiter.com</a>.</p>`
   );
 }

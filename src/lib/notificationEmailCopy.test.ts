@@ -78,7 +78,7 @@ describe("invite email", () => {
     // (Muhammad, 2026-12-20).
     expect(copy?.subject).toBe("Abbas from reelcruiter.com invited you to apply on ReelCruiter");
     expect(copy?.body).toContain(
-      "Abbas from reelcruiter.com invited you to apply for Barista on ReelCruiter. They saw your profile and would like you to apply. If you apply, they can see your full profile and CV.",
+      "Abbas from reelcruiter.com invited you to apply for Barista on ReelCruiter. They saw your profile and would like you to apply. Your phone number and email address stay private until you choose to apply. If you apply, they can see them on your full CV.",
     );
     expect(copy?.body).toContain(`View the job: ${SITE}/post/post-1?mode=seeker`);
   });
@@ -298,7 +298,7 @@ describe("branded html", () => {
     expect(copy?.html).toContain(`href="${SITE}/post/post-1?mode=seeker"`);
     expect(copy?.html).not.toContain(`>${SITE}/post/post-1<`);
     expect(copy?.html).toContain(
-      "Your CV and contact details stay private until you choose to apply.",
+      "Your phone number and email address stay private until you choose to apply.",
     );
     expect(copy?.html).toContain(
       "Not interested? You can ignore this invite. Nothing is shared with the employer unless you apply.",
@@ -472,7 +472,7 @@ describe("edge function and migration mirror this module", () => {
     expect(fn).toContain("reelcruiter-logo.png");
     expect(fn).toContain('alt="ReelCruiter"');
     expect(fn).toContain(
-      "Your CV and contact details stay private until you choose to apply.",
+      "Your phone number and email address stay private until you choose to apply.",
     );
   });
 

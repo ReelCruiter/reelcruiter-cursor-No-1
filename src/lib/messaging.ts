@@ -7,7 +7,7 @@ import {
   getBlockStatus,
   type BlockStatus,
 } from "@/lib/safety";
-import { canUseEmployerFeature } from "@/lib/entitlements";
+import { canUseEmployerFeature, employerChatReplyAllowed } from "@/lib/entitlements";
 import { recordEmployerUsage } from "@/lib/employerUsage";
 import { hasActiveApplication } from "@/lib/profileFields";
 
@@ -479,6 +479,31 @@ export function useConversationMessages(
   const [loading, setLoading] = useState(false);
   const [blocked, setBlocked] = useState<BlockStatus>("none");
   const seenIds = useRef<Set<string>>(new Set());
+  // Paid-era chat gate (silent while the paywall is off): an employer
+  // sender needs chatReply to send, including replies to applicants.
+  // Job seekers always send free. Reading is never gated.
+  const senderIsEmployerRef = useRef(false);
+  useEffect(() => {
+    if (!currentUserId) return;
+    let cancelled = false;
+    void supabase
+      .from("profiles")
+      .select("active_mode")
+      .eq("user_id", currentUserId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!cancelled) {
+          senderIsEmployerRef.current = data?.active_mode === "hiring";
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUserId]);
+  const replyGateError = (): string | null =>
+    employerChatReplyAllowed(senderIsEmployerRef.current)
+      ? null
+      : "Sending is not available right now.";
 
   const checkBlocked = useCallback(async () => {
     if (!otherUserId) {
@@ -599,6 +624,9 @@ export function useConversationMessages(
         return { error: "Messaging is disabled for this conversation" };
       }
 
+      const gateError = replyGateError();
+      if (gateError) return { error: gateError };
+
       const tempId = `tmp-${Date.now()}-${Math.random()}`;
       const optimistic: ChatMessage = {
         id: tempId,
@@ -654,6 +682,9 @@ export function useConversationMessages(
         setBlocked(blockStatus);
         return { error: "Messaging is disabled for this conversation" };
       }
+
+      const gateError = replyGateError();
+      if (gateError) return { error: gateError };
 
       const MAX = 20 * 1024 * 1024;
       if (file.size > MAX) return { error: "Max file size is 20MB" };

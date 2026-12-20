@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
   experiences: [] as unknown[],
   skills: [] as unknown[],
   hasResume: false as boolean | Error,
-  contactAccess: false,
+  cvView: { kind: "locked" } as { kind: string; ref?: string },
 }));
 
 vi.mock("react-router-dom", () => ({
@@ -77,12 +77,11 @@ vi.mock("@/lib/userMode", () => ({
 vi.mock("@/lib/profileFields", () => ({
   PUBLIC_PROFILE_SELECT: "full_name",
   fetchProfileRow: vi.fn(async () => ({ data: mocks.profileRow, error: null })),
-  fetchCandidateContactAccess: vi.fn(async () => mocks.contactAccess),
+  fetchCandidateCvView: vi.fn(async () => mocks.cvView),
   fetchCandidateHasResume: vi.fn(async () => {
     if (mocks.hasResume instanceof Error) throw mocks.hasResume;
     return mocks.hasResume;
   }),
-  fetchCandidateResumeRef: vi.fn(async () => ""),
 }));
 
 vi.mock("@/lib/posts", () => ({
@@ -191,7 +190,7 @@ beforeEach(() => {
   ];
   mocks.skills = [{ id: "s1", name: "Espresso" }];
   mocks.hasResume = true;
-  mocks.contactAccess = false;
+  mocks.cvView = { kind: "locked" };
 });
 
 /**
@@ -205,7 +204,10 @@ describe("UserProfile public candidate profile", () => {
   it("renders a candidate profile for a hiring viewer", async () => {
     render(<UserProfile />);
     expect(await screen.findByText("Ali Hassan")).toBeInTheDocument();
-    expect(await screen.findByText("Full profile is private")).toBeInTheDocument();
+    expect(await screen.findByText("See their full CV")).toBeInTheDocument();
+    expect(
+      screen.getByText(/to apply to see their full CV, including/),
+    ).toBeInTheDocument();
   });
 
   it("renders when the resume RPC throws", async () => {

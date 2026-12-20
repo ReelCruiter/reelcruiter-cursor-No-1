@@ -22,7 +22,7 @@ export default function Privacy() {
       <H>What we collect, and why</H>
       <ul className="list-disc pl-5 space-y-1">
         <li><strong>Account data:</strong> name, email, password (hashed), role (job seeker / employer), and your confirmation that you are 18 or older. <em>Purpose:</em> create and secure your account. <em>Basis:</em> performance of our contract with you.</li>
-        <li><strong>Profile data:</strong> bio, skills, experience, location, CV, intro video/text/audio, and contact details you choose to add. <em>Purpose:</em> show your profile to employers as described below, and let you apply for jobs. <em>Basis:</em> contract; your consent where a setting controls visibility.</li>
+        <li><strong>Profile data:</strong> bio, skills, experience, location, CV, intro video/text/audio, and contact details you choose to add. <em>Purpose:</em> show your profile to employers as described below, and let you apply for jobs. <em>Basis:</em> contract.</li>
         <li><strong>Application data:</strong> jobs you apply to, messages with employers, application status (applied / reviewed / shortlisted / rejected / withdrawn). <em>Purpose:</em> run the hiring process you took part in. <em>Basis:</em> contract.</li>
         <li><strong>Employer data:</strong> company name, website, job posts and job videos. <em>Purpose:</em> publish jobs and manage applications. <em>Basis:</em> contract.</li>
         <li><strong>Technical data:</strong> device/browser information, IP address, and logs needed for security and to keep the service working. <em>Basis:</em> legitimate interests (security and reliability).</li>
@@ -36,9 +36,9 @@ export default function Privacy() {
       <H>Who can see what</H>
       <ul className="list-disc pl-5 space-y-1">
         <li>Your <strong>date of birth is never shown to employers</strong>. We do not store your date of birth at all. It is only used to confirm you are 18 or older when you sign up.</li>
-        <li>Your <strong>CV</strong> (which contains the contact details you put in it) is private by default. Only you and employers you have an active application with can open it, through short-lived signed links. If you withdraw an application, or the employer rejects it, that employer's access ends.</li>
-        <li>Your public profile (name, bio, skills, experience, location area and videos) is visible to other signed-in users so employers can discover you. Your CV and contact details are never part of that public profile.</li>
-        <li>Employers see the applications sent to their own jobs. They cannot browse or download CVs of candidates who never applied to them.</li>
+        <li>Your <strong>CV</strong> can be read by signed-in users in a preview copy with your phone number and email address hidden. The full CV, including your contact details, opens automatically for an employer you have an active application with, from the moment you apply to their job. If you withdraw an application, or the employer rejects it, that employer's access to the full CV ends and they return to the preview copy. CVs open through short-lived signed links, and signed-out visitors cannot open any CV.</li>
+        <li>Your public profile (name, bio, skills, experience, location area and videos) is visible to other signed-in users so employers can discover you. Your contact details are never part of that public profile: they stay hidden in the CV preview until you apply.</li>
+        <li>Employers see the applications sent to their own jobs. For candidates who have not applied to them, employers can only read the CV preview with contact details hidden.</li>
       </ul>
 
       <H>Who processes data for us</H>
