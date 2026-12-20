@@ -548,6 +548,30 @@ const UserProfile = () => {
             </p>
           </>
         )}
+        {cvView.kind === "locked" && hasResume && !isHiring && (
+          <section
+            className="mt-5 rounded-2xl border border-border bg-muted/40 p-5 sm:p-6"
+            aria-label="CV preview not available yet"
+          >
+            <div className="flex items-start gap-4">
+              <div className="w-12 h-12 rounded-2xl bg-muted flex items-center justify-center shrink-0">
+                <Lock className="w-6 h-6 text-muted-foreground" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="font-heading font-bold text-base text-foreground">
+                  CV preview not available yet
+                </h2>
+                <p className="text-sm text-muted-foreground mt-1 leading-relaxed">
+                  {candidateFirstName(profile?.full_name || displayName)} has a CV
+                  on Reelcruiter, but the preview copy is not ready yet.{" "}
+                  {viewerIsHiring
+                    ? "Invite them to apply to see their full CV, including phone and email."
+                    : "Employers see the full CV, including phone and email, after the candidate applies to their job."}
+                </p>
+              </div>
+            </div>
+          </section>
+        )}
         {cvView.kind === "signin" && hasResume && !isHiring && (
           <section
             className="mt-5 rounded-2xl border border-border bg-muted/40 p-5 sm:p-6"
@@ -663,8 +687,9 @@ const UserProfile = () => {
                           See their full CV
                         </h2>
                         <p className="text-sm text-muted-foreground mt-1 leading-relaxed">
-                          Invite {firstName} to apply to see their full CV, including
-                          phone and email. Or message them directly here.
+                          {cvView.kind === "none"
+                            ? `Invite ${firstName} to apply for one of your jobs. Or message them directly here.`
+                            : `Invite ${firstName} to apply to see their full CV, including phone and email. Or message them directly here.`}
                         </p>
                         <Button
                           type="button"
