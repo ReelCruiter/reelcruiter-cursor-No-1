@@ -44,8 +44,10 @@ import {
   fetchProfileRow,
   PUBLIC_PROFILE_SELECT,
   fetchCandidateContactAccess,
+  fetchCandidateHasResume,
   fetchCandidateResumeRef,
 } from "@/lib/profileFields";
+import { profileViewForOtherViewer } from "@/lib/profileView";
 import { fetchUserPosts, brandPostForEmployer, employerProfileByline } from "@/lib/posts";
 import InviteToApplyDialog from "@/components/InviteToApplyDialog";
 import { useUserMode } from "@/lib/userMode";
@@ -169,6 +171,9 @@ const UserProfile = () => {
   // locked card never flashes for someone who actually has access.
   const [contactAccess, setContactAccess] = useState<"loading" | "locked" | "unlocked">("loading");
   const [resumeRef, setResumeRef] = useState<string>("");
+  // Candidate signal for the public view: a stored CV exists
+  // (boolean only, the path itself stays gated by Step 1.2).
+  const [hasResume, setHasResume] = useState(false);
   // Invite to apply: a hiring viewer without contact access can
   // invite this candidate to apply to their jobs, which is the
   // only way the full profile unlocks.
@@ -189,15 +194,17 @@ const UserProfile = () => {
     let cancelled = false;
     (async () => {
       setLoadingProfile(true);
-      const [{ data: prof, error: profErr }, posts, exps, skillsRes] = await Promise.all([
+      const [{ data: prof, error: profErr }, posts, exps, skillsRes, resumeExists] = await Promise.all([
         fetchProfileRow(userId, PUBLIC_PROFILE_SELECT),
         fetchUserPosts(userId),
         fetchUserExperiences(userId),
         supabase.from("user_skills").select("id, name").eq("user_id", userId).order("created_at", { ascending: true }),
+        fetchCandidateHasResume(userId),
       ]);
       if (cancelled) return;
       if (profErr) console.error("UserProfile profile fetch error", profErr);
 
+      setHasResume(resumeExists);
       setProfile(prof ?? null);
       setUserPosts(posts);
       setUserExperiences(exps);
@@ -214,9 +221,35 @@ const UserProfile = () => {
 
   const fallback = userPosts[0];
   const role = profile?.role || (fallback?.tag === "hiring" ? "hiring" : "job_seeker");
-  const isHiring = isHiringProfile(
-    profile ? { active_mode: profile.active_mode, role: profile.role ?? role } : { role }
-  );
+  const kindOf = (p: VideoPost) =>
+    p.postKind || (p.tag === "hiring" ? "hiring" : "community");
+  const openToWorkPosts = userPosts.filter((p) => kindOf(p) === "open_to_work");
+  // Step 3.4: expired jobs stay visible with an Expired state; filled
+  // and paused jobs stay hidden from the public profile.
+  const hiringPosts = userPosts.filter((p) => {
+    if (kindOf(p) !== "hiring") return false;
+    const status = jobListingStatus(p);
+    return status === "active" || status === "expired";
+  });
+  // The owner's own view still follows their active mode. For
+  // everyone else the view follows candidate/recruiter signals,
+  // so a dual-mode candidate stays a candidate (and invitable)
+  // even while their account sits in hiring mode.
+  const isHiring = isSelf
+    ? isHiringProfile(
+        profile ? { active_mode: profile.active_mode, role: profile.role ?? role } : { role }
+      )
+    : profileViewForOtherViewer(
+        {
+          role: profile?.role ?? role,
+          activeMode: profile?.active_mode,
+          hasOpenToWorkPost: openToWorkPosts.length > 0,
+          hasResume,
+          hasHiringPosts: hiringPosts.length > 0,
+          hasActiveApplicationWithViewer: contactAccess === "unlocked",
+        },
+        !currentUserId ? "signed_out" : viewerIsHiring ? "hiring" : "seeker",
+      ) === "employer";
   const displayName = isHiring
     ? profile?.company_name?.trim() || profile?.full_name || fallback?.userName || "Member"
     : profile?.full_name || fallback?.userName || "Member";
@@ -277,18 +310,8 @@ const UserProfile = () => {
     ? "bg-hiring text-hiring-foreground"
     : "bg-accent text-accent-foreground";
 
-  const kindOf = (p: VideoPost) =>
-    p.postKind || (p.tag === "hiring" ? "hiring" : "community");
   // Batched stats + posters for every card on this page.
   const { statsById, posterById } = usePostCardData(userPosts);
-  const openToWorkPosts = userPosts.filter((p) => kindOf(p) === "open_to_work");
-  // Step 3.4: expired jobs stay visible with an Expired state; filled
-  // and paused jobs stay hidden from the public profile.
-  const hiringPosts = userPosts.filter((p) => {
-    if (kindOf(p) !== "hiring") return false;
-    const status = jobListingStatus(p);
-    return status === "active" || status === "expired";
-  });
   const roles = rolesWeHireFor(
     hiringPosts.map((p) => ({
       category: p.category,

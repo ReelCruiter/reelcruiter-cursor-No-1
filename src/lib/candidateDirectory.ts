@@ -112,13 +112,44 @@ async function runCandidateQuery(
   };
 }
 
+/**
+ * PostgREST OR filter for "is a candidate": seeker role, a
+ * stored CV, or an Open to Work post. The owner's active_mode
+ * is deliberately NOT a condition: a dual-mode candidate who
+ * switched to hiring mode must stay in the directory (their
+ * profile renders as a candidate to employers too, see
+ * profileView.ts). The resume_url clause filters on presence
+ * only; the column is never selected, so no CV path travels.
+ */
+export function candidateSignalFilter(openToWorkAuthorIds: readonly string[]): string {
+  const clauses = ["role.eq.job_seeker", "resume_url.not.is.null"];
+  const ids = [...new Set(openToWorkAuthorIds)].filter(Boolean);
+  if (ids.length > 0) {
+    clauses.push(`user_id.in.(${ids.map((id) => `"${id}"`).join(",")})`);
+  }
+  return clauses.join(",");
+}
+
+/** Authors of visible Open to Work posts (a candidate signal). */
+async function fetchOpenToWorkAuthorIds(): Promise<string[]> {
+  const { data, error } = await supabase
+    .from("posts")
+    .select("user_id")
+    .eq("post_kind", "open_to_work")
+    .eq("hidden_from_feed", false)
+    .limit(1000);
+  if (error || !data) return [];
+  return (data as { user_id: string }[]).map((r) => r.user_id);
+}
+
 /** One browse page of 10 with the exact directory total. */
 export async function fetchCandidatePage(offset: number): Promise<CandidatePageResult> {
+  const filter = candidateSignalFilter(await fetchOpenToWorkAuthorIds());
   return runCandidateQuery((select) =>
     supabase
       .from("profiles")
       .select(select, { count: "exact" })
-      .eq("active_mode", "job_seeker")
+      .or(filter)
       .order("updated_at", { ascending: false })
       .range(offset, offset + CANDIDATE_PAGE_SIZE - 1),
   );
@@ -131,11 +162,12 @@ export interface CandidateScanResult extends CandidatePageResult {
 
 /** The capped scan behind search/filter mode (PR #39 semantics). */
 export async function fetchCandidateScan(): Promise<CandidateScanResult> {
+  const filter = candidateSignalFilter(await fetchOpenToWorkAuthorIds());
   const result = await runCandidateQuery((select) =>
     supabase
       .from("profiles")
       .select(select, { count: "exact" })
-      .eq("active_mode", "job_seeker")
+      .or(filter)
       .order("updated_at", { ascending: false })
       .limit(CANDIDATE_SCAN_CAP),
   );
