@@ -35,6 +35,7 @@ import { chatMessageDisplay } from "@/lib/maskContactDetails";
 import { initialsForName } from "@/lib/avatarDisplay";
 import { resolveAvatarUrl } from "@/lib/avatarImage";
 import { chatContactUnlocked } from "@/lib/entitlements";
+import { MESSAGES_PANEL_HEIGHT_CLASS, newThreadHintFor } from "@/lib/messagesLayout";
 import { unblockUser } from "@/lib/safety";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -159,6 +160,7 @@ const Messages = () => {
         otherUserAvatar: hiringSide
           ? profile?.company_logo_url || profile?.avatar_url || null
           : profile?.avatar_url || null,
+        otherUserIsHiring: hiringSide,
         lastMessage: conv.last_message,
         lastMessageAt: conv.last_message_at,
         unreadCount: 0,
@@ -333,14 +335,12 @@ const Messages = () => {
     ? "Message candidates from their profile to start a conversation."
     : "Tap Message on a job or profile to start chatting.";
 
-  const newThreadHint = isHiring
-    ? "Send a message to follow up with this candidate."
-    : "Send a message to introduce yourself or ask a question.";
+  const newThreadHint = newThreadHintFor(selected?.otherUserIsHiring);
 
   return (
     <Layout>
       <div className="container py-4 sm:py-8 max-w-6xl">
-        <div className="bg-card/60 backdrop-blur-sm rounded-3xl card-shadow overflow-hidden flex h-[calc(100dvh-7rem-var(--app-topbar-h,0px))] sm:h-[680px] border border-border/50">
+        <div className={`bg-card/60 backdrop-blur-sm rounded-3xl card-shadow overflow-hidden flex ${MESSAGES_PANEL_HEIGHT_CLASS} border border-border/50`}>
           {/* Conversation List */}
           <div
             className={`flex-shrink-0 flex-col bg-background/30 border-border/60 ${

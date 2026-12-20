@@ -102,9 +102,12 @@ vi.mock("@/lib/jobInvites", () => ({
     invites: { status: string; jobId: string }[],
     hasContactAccess: boolean,
     jobTitleById: Record<string, string>,
+    otherOpenJobCount = 0,
   ) => {
-    if (hasContactAccess) return { kind: "applied" };
-    if (invites.some((i) => i.status === "applied")) return { kind: "applied" };
+    if (hasContactAccess)
+      return { kind: "applied", canInviteAnother: otherOpenJobCount > 0 };
+    if (invites.some((i) => i.status === "applied"))
+      return { kind: "applied", canInviteAnother: otherOpenJobCount > 0 };
     const sent = invites.filter((i) => i.status === "sent");
     if (sent.length > 0)
       return { kind: "sent", jobTitles: sent.map((i) => jobTitleById[i.jobId]?.trim() || "your job") };
@@ -112,6 +115,7 @@ vi.mock("@/lib/jobInvites", () => ({
     return { kind: "none" };
   },
   fetchEmployerInvitesForCandidate: vi.fn(async () => []),
+  fetchInviteDialogJobs: vi.fn(async () => []),
   fetchJobTitlesById: vi.fn(async () => ({})),
 }));
 

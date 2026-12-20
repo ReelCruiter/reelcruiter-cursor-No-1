@@ -29,13 +29,51 @@ describe("inviteCardState", () => {
     expect(inviteCardState([], false, titles)).toEqual({ kind: "none" });
   });
 
-  it("contact access means applied: no invite card", () => {
-    expect(inviteCardState([], true, titles)).toEqual({ kind: "applied" });
-    expect(inviteCardState([invite("sent")], true, titles)).toEqual({ kind: "applied" });
+  it("contact access means applied, with no other open jobs by default", () => {
+    expect(inviteCardState([], true, titles)).toEqual({
+      kind: "applied",
+      canInviteAnother: false,
+    });
+    expect(inviteCardState([invite("sent")], true, titles)).toEqual({
+      kind: "applied",
+      canInviteAnother: false,
+    });
   });
 
   it("an applied invite hides the card even without the access flag", () => {
-    expect(inviteCardState([invite("applied")], false, titles)).toEqual({ kind: "applied" });
+    expect(inviteCardState([invite("applied")], false, titles)).toEqual({
+      kind: "applied",
+      canInviteAnother: false,
+    });
+  });
+
+  it("applied with other open jobs offers invite to another job", () => {
+    expect(inviteCardState([], true, titles, 2)).toEqual({
+      kind: "applied",
+      canInviteAnother: true,
+    });
+    expect(inviteCardState([invite("applied")], false, titles, 1)).toEqual({
+      kind: "applied",
+      canInviteAnother: true,
+    });
+  });
+
+  it("applied with no other open jobs offers no invite action", () => {
+    expect(inviteCardState([], true, titles, 0)).toEqual({
+      kind: "applied",
+      canInviteAnother: false,
+    });
+  });
+
+  it("other open jobs do not change the none, sent or declined states", () => {
+    expect(inviteCardState([], false, titles, 3)).toEqual({ kind: "none" });
+    expect(inviteCardState([invite("sent")], false, titles, 3)).toEqual({
+      kind: "sent",
+      jobTitles: ["Barista"],
+    });
+    expect(inviteCardState([invite("declined")], false, titles, 3)).toEqual({
+      kind: "declined",
+    });
   });
 
   it("sent invites name their jobs", () => {
@@ -86,6 +124,8 @@ describe("invite copy and wiring", () => {
     );
     expect(page).toContain("Invite to apply");
     expect(page).toContain("Invite to another job");
+    expect(page).toContain("has applied to one of your jobs, so you can see their full");
+    expect(page).toContain("canInviteAnother");
     expect(page).toContain("Invite declined");
     expect(page).toContain("Waiting for");
     expect(page).not.toMatch(/Full profile is private[^<]*[—–]/);

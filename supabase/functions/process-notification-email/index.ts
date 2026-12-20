@@ -67,6 +67,21 @@ function resolveFromAddress(): string {
   return configured ? configured : "ReelCruiter <notifications@reelcruiter.com>";
 }
 
+// Mirrors resolveActorDisplayName in src/lib/notificationEmailCopy.ts:
+// hiring actors read as their company, then their own name, so an
+// employer without a company name never shows as "Someone" while a
+// real name exists.
+function resolveActorDisplayName(input: {
+  fullName?: string | null;
+  companyName?: string | null;
+  isHiring?: boolean;
+}): string {
+  const fullName = input.fullName?.trim() || null;
+  const companyName = input.companyName?.trim() || null;
+  if (input.isHiring) return companyName || fullName || "Someone";
+  return fullName || "Someone";
+}
+
 function withFooter(lines: string[]): string {
   return [...lines.filter(Boolean), "", emailFooter()].join("\n");
 }
@@ -198,6 +213,13 @@ function inviterLabel(
   return person ?? company;
 }
 
+// Mirrors withModeParam in src/lib/notificationEmailCopy.ts:
+// email links carry the side they belong to so the app opens
+// in job-seeker or employer view as appropriate.
+function withModeParam(url: string, mode: "seeker" | "hiring"): string {
+  return url.includes("?") ? `${url}&mode=${mode}` : `${url}?mode=${mode}`;
+}
+
 function emailCopy(
   type: string,
   actorName: string,
@@ -213,6 +235,12 @@ function emailCopy(
 ) {
   const actor = escapeHtml(actorName);
   const job = jobTitle ? escapeHtml(jobTitle) : null;
+  const seekerJobUrl = postId
+    ? withModeParam(`${SITE_URL}/post/${postId}`, "seeker")
+    : null;
+  const seekerJobsUrl = withModeParam(`${SITE_URL}/feed?segment=jobs`, "seeker");
+  const seekerApplicationsUrl = withModeParam(`${SITE_URL}/applications`, "seeker");
+  const hiringJobsUrl = withModeParam(`${SITE_URL}/my-jobs`, "hiring");
   const jobMeta = [jobLocation, jobType, payLabel]
     .map((value) => value?.trim())
     .filter(Boolean)
@@ -246,7 +274,7 @@ function emailCopy(
         body: withFooter([
           `${actorName} applied to your job${jobTitle ? `: ${jobTitle}` : ""}.`,
           preview ? `Note: "${preview}"` : "",
-          `Review applications: ${SITE_URL}/my-jobs`,
+          `Review applications: ${hiringJobsUrl}`,
         ]),
         html: emailHtmlTemplate({
           preheader: job
@@ -261,7 +289,7 @@ function emailCopy(
           quote: preview ? escapeHtml(preview) : null,
           jobCard,
           ctaLabel: "Review applications",
-          ctaUrl: `${SITE_URL}/my-jobs`,
+          ctaUrl: hiringJobsUrl,
         }),
       };
     case "follow":
@@ -291,8 +319,8 @@ function emailCopy(
             ? `Good news: ${actorName} shortlisted you for ${jobTitle}. They can now see your full profile and CV. Keep an eye on your messages, they may reach out soon.`
             : `Good news: ${actorName} shortlisted you for a job you applied to. They can now see your full profile and CV. Keep an eye on your messages, they may reach out soon.`,
           postId
-            ? `View the job: ${SITE_URL}/post/${postId}`
-            : `View your applications: ${SITE_URL}/applications`,
+            ? `View the job: ${seekerJobUrl}`
+            : `View your applications: ${seekerApplicationsUrl}`,
         ]),
         html: emailHtmlTemplate({
           preheader: job
@@ -308,7 +336,7 @@ function emailCopy(
           ],
           jobCard,
           ctaLabel: postId ? "View job" : "View your applications",
-          ctaUrl: postId ? `${SITE_URL}/post/${postId}` : `${SITE_URL}/applications`,
+          ctaUrl: seekerJobUrl ?? seekerApplicationsUrl,
         }),
       };
     case "application_rejected":
@@ -320,7 +348,7 @@ function emailCopy(
           jobTitle
             ? `Thanks for applying for ${jobTitle} at ${actorName}. They have decided to move forward with other candidates this time. New jobs are added often, take a look at the latest roles near you.`
             : `Thanks for applying with ${actorName}. They have decided to move forward with other candidates this time. New jobs are added often, take a look at the latest roles near you.`,
-          `Browse jobs: ${SITE_URL}/feed?segment=jobs`,
+          `Browse jobs: ${seekerJobsUrl}`,
         ]),
         html: emailHtmlTemplate({
           preheader: job
@@ -335,7 +363,7 @@ function emailCopy(
               : `Thanks for applying with ${actor}. They have decided to move forward with other candidates this time. New jobs are added often, take a look at the latest roles near you.`,
           ],
           ctaLabel: "Browse jobs",
-          ctaUrl: `${SITE_URL}/feed?segment=jobs`,
+          ctaUrl: seekerJobsUrl,
         }),
       };
     case "invite": {
@@ -357,8 +385,8 @@ function emailCopy(
         body: withFooter([
           `${opening} They saw your profile and would like you to apply. If you apply, they can see your full profile and CV.`,
           postId
-            ? `View the job: ${SITE_URL}/post/${postId}`
-            : `Browse jobs: ${SITE_URL}/feed?segment=jobs`,
+            ? `View the job: ${seekerJobUrl}`
+            : `Browse jobs: ${seekerJobsUrl}`,
         ]),
         html: emailHtmlTemplate({
           preheader: labelHtml
@@ -374,7 +402,7 @@ function emailCopy(
           ],
           jobCard,
           ctaLabel: "View job and apply",
-          ctaUrl: postId ? `${SITE_URL}/post/${postId}` : `${SITE_URL}/feed?segment=jobs`,
+          ctaUrl: seekerJobUrl ?? seekerJobsUrl,
           note: "Not interested? You can ignore this invite. Nothing is shared with the employer unless you apply.",
         }),
       };
@@ -500,9 +528,11 @@ async function processOne(
     .maybeSingle();
 
   const actorHiring = actorProfile?.active_mode === "hiring";
-  const actorName =
-    (actorHiring ? actorProfile?.company_name : actorProfile?.full_name)?.trim() ||
-    "Someone";
+  const actorName = resolveActorDisplayName({
+    fullName: actorProfile?.full_name,
+    companyName: actorProfile?.company_name,
+    isHiring: actorHiring,
+  });
 
   let jobTitle: string | null = null;
   let jobLocation: string | null = null;

@@ -78,6 +78,8 @@ export interface ConversationListItem {
   otherUserId: string;
   otherUserName: string;
   otherUserAvatar: string | null;
+  /** True when the counterpart is on the hiring side. */
+  otherUserIsHiring: boolean;
   lastMessage: string | null;
   lastMessageAt: string;
   unreadCount: number;
@@ -395,6 +397,7 @@ export function useConversations() {
         otherUserId: otherId,
         otherUserName: displayName,
         otherUserAvatar: displayAvatar,
+        otherUserIsHiring: isHiringSide,
         lastMessage: c.last_message,
         lastMessageAt: c.last_message_at,
         unreadCount: unreadMap.get(c.id) ?? 0,

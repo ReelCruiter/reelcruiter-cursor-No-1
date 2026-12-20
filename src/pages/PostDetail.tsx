@@ -2,7 +2,7 @@ import Layout from "@/components/Layout";
 import { useAuth } from "@/lib/authCache";
 import type { VideoPost } from "@/lib/models";
 import { formatJobTypeLabels, fetchPostById, dbRowToVideoPost, isEmployerPost } from "@/lib/posts";
-import { useParams, Link, useNavigate } from "react-router-dom";
+import { useParams, Link, useNavigate, useLocation } from "react-router-dom";
 import { Heart, MessageCircle, Bookmark, MapPin, Briefcase, Clock, Euro, Send, ArrowLeft, Play, Share2, Trash2, MoreHorizontal, ThumbsUp, Smile, Image as ImageIcon, ChevronDown, Users, Settings2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import UserAvatar from "@/components/UserAvatar";
@@ -25,6 +25,8 @@ import { useSignedPosterUrl } from "@/lib/videoUrl";
 import { sharePost } from "@/lib/sharePost";
 import { maskContactDetails } from "@/lib/maskContactDetails";
 import { useProfileStore } from "@/lib/profileStore";
+import { useUserMode } from "@/lib/userMode";
+import { modeSwitchToast, shouldAutoSwitchForPendingInvite } from "@/lib/modeSwitch";
 import { useAccountDisplay } from "@/lib/useAccountDisplay";
 import ConfirmActionDialog from "@/components/ConfirmActionDialog";
 import {
@@ -41,6 +43,10 @@ const formatRelativeTime = (iso: string): string => {
 const PostDetail = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
+  const { mode: activeMode, switchMode } = useUserMode();
+  const loadProfileFromDb = useProfileStore((s) => s.loadProfileFromDb);
+  const loadPostsFromDb = useProfileStore((s) => s.loadPostsFromDb);
   const posts = useProfileStore((s) => s.posts);
   const cachedPost = posts.find((p) => p.id === id);
   const [fetchedPost, setFetchedPost] = useState<VideoPost | null>(null);
@@ -126,6 +132,33 @@ const PostDetail = () => {
       cancelled = true;
     };
   }, [id, currentUserId, isOwnPost, applied]);
+
+  // Mode safety (Muhammad, 2026-12-20): an invited candidate
+  // belongs on the job-seeker side of this page, so the invite
+  // banner and Apply work in seeker context even when the
+  // employer side was used last. The job owner never switches.
+  const switchToSeekerSide = async (): Promise<boolean> => {
+    const { error } = await switchMode("job_seeker");
+    if (error) {
+      toast.error(error);
+      return false;
+    }
+    toast.success(modeSwitchToast("job_seeker"));
+    await Promise.all([loadProfileFromDb(), loadPostsFromDb()]);
+    return true;
+  };
+  useEffect(() => {
+    if (
+      shouldAutoSwitchForPendingInvite({
+        hasPendingInvite,
+        isOwnPost,
+        activeMode,
+      })
+    ) {
+      void switchToSeekerSide();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasPendingInvite, isOwnPost, activeMode]);
   const handleDeclineInvite = async () => {
     if (!id || decliningInvite) return;
     setDecliningInvite(true);
@@ -204,7 +237,7 @@ const PostDetail = () => {
   const [pendingConfirm, setPendingConfirm] = useState<ConfirmableAction | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
 
-  const handleApply = () => {
+  const handleApply = async () => {
     if (!id || !post) return;
     if (isOwnPost && isJobListing) {
       navigate(manageJobApplicationsPath(id));
@@ -212,12 +245,21 @@ const PostDetail = () => {
     }
     if (!currentUserId) {
       toast.error("Sign in to apply");
-      navigate("/signin");
+      navigate("/signin", {
+        state: { from: `${location.pathname}${location.search}` },
+      });
       return;
     }
     if (isExpired && applyState.action !== "withdraw") {
       toast.error("This job has expired and is no longer accepting applications");
       return;
+    }
+    // Final guard: never run the apply flow from a hiring-mode
+    // UI state. Switch to the job-seeker side first, then
+    // continue with the normal confirmation.
+    if (activeMode === "hiring") {
+      const switched = await switchToSeekerSide();
+      if (!switched) return;
     }
     setPendingConfirm(applyState.action);
   };

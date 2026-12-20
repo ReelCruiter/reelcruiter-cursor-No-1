@@ -47,6 +47,14 @@ const writeCached = (m: UserMode | null) => {
   listeners.forEach((fn) => fn(m));
 };
 
+/** Subscribe to active-mode changes (badge scoping, etc.). */
+export function onModeChange(fn: (m: UserMode | null) => void): () => void {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+}
+
 export async function fetchActiveMode(): Promise<UserMode | null> {
   const userId = await awaitCurrentUserId();
   if (!userId) return null;

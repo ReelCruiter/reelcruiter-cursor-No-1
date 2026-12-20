@@ -259,7 +259,11 @@ describe("Notifications page wiring (Step 4.2b)", () => {
   const page = readFileSync("src/pages/Notifications.tsx", "utf8");
 
   it("opening the page marks notifications read, not only seen", () => {
-    expect(page).toContain("markAllReadOnOpen(uid, rows)");
+    // Mode-separated Alerts: opening marks the current side's
+    // visible notifications read (markVisibleRead), never the
+    // hidden other-side ones.
+    expect(page).toContain("markVisibleRead(rows, activeModeRef.current)");
+    expect(page).toContain("notificationVisibleInMode(r, mode)");
     expect(page).not.toContain("markSeenLocally");
     // The read state is persisted, with local revert on failure.
     expect(page).toContain('if (!ok) {\n        setItems(loaded);');
@@ -282,7 +286,10 @@ describe("Notifications page wiring (Step 4.2b)", () => {
 
   it("notifications arriving while the page is open count as new and persist read", () => {
     expect(page).toContain("setArrivedUnread((prev) => new Set(prev).add(row.id))");
-    expect(page).toContain("setItems((prev) => [row, ...prev])");
+    expect(page).toContain("const next = [row, ...prev];");
+    // Mode-separated Alerts: only arrivals visible on the
+    // current side are marked read at once.
+    expect(page).toContain("notificationVisibleInMode(row, activeModeRef.current)");
   });
 });
 

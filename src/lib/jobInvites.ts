@@ -84,28 +84,40 @@ export type InviteCardState =
   | { kind: "none" }
   | { kind: "sent"; jobTitles: string[] }
   | { kind: "declined" }
-  | { kind: "applied" };
+  | { kind: "applied"; canInviteAnother: boolean };
 
 /**
  * Which invite card an employer sees on a locked candidate
  * profile. Pure: unit-tested.
  *
- * - applied: the candidate applied (contact access is open), so
- *   no invite card at all; the unlocked CV view shows instead.
+ * - applied: the candidate applied (contact access is open),
+ *   so the unlocked CV view shows instead of the locked card.
+ *   When the employer still has open jobs this candidate has
+ *   not applied to, a compact "Invite to another job" action
+ *   stays available under the CV view (Muhammad, 2026-12-20:
+ *   applying to one job must not remove every invite path).
  * - sent: at least one invite is waiting. The card names the
  *   jobs and offers inviting to another job.
  * - declined: every invite was declined and none is waiting.
  *   The card offers a plain re-invite.
  * - none: no invites yet. The card explains the privacy rule
  *   and offers the first invite.
+ *
+ * otherOpenJobCount counts the employer's active jobs this
+ * candidate has neither applied to nor a pending invite for.
  */
 export function inviteCardState(
   invites: readonly JobInvite[],
   hasContactAccess: boolean,
   jobTitleById: Readonly<Record<string, string>>,
+  otherOpenJobCount = 0,
 ): InviteCardState {
-  if (hasContactAccess) return { kind: "applied" };
-  if (invites.some((i) => i.status === "applied")) return { kind: "applied" };
+  const applied: InviteCardState = {
+    kind: "applied",
+    canInviteAnother: otherOpenJobCount > 0,
+  };
+  if (hasContactAccess) return applied;
+  if (invites.some((i) => i.status === "applied")) return applied;
   const sent = invites.filter((i) => i.status === "sent");
   if (sent.length > 0) {
     return {

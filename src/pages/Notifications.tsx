@@ -1,7 +1,7 @@
 import Layout from "@/components/Layout";
 import { awaitCurrentUserId } from "@/lib/authCache";
 import UserAvatar from "@/components/UserAvatar";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Bell, UserPlus, Heart, MessageCircle, MessageSquare, Loader2, Briefcase, Star, X, MailPlus } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -18,6 +18,8 @@ import { declineInviteForJob, fetchPendingInviteJobIds } from "@/lib/jobInvites"
 import { toast } from "sonner";
 import { titleCaseName } from "@/lib/avatarDisplay";
 import { dedupeNotifications, notificationsHeaderText } from "@/lib/notificationDisplay";
+import { useUserMode, type UserMode } from "@/lib/userMode";
+import { notificationVisibleInMode } from "@/lib/modeSwitch";
 
 type NotificationType = AppNotificationType;
 
@@ -87,6 +89,14 @@ const Notifications = () => {
   // jobs offer a Decline button right in Alerts.
   const [pendingInviteJobs, setPendingInviteJobs] = useState<Set<string>>(new Set());
   const [decliningJob, setDecliningJob] = useState<string | null>(null);
+  // Mode-separated Alerts (Muhammad, 2026-12-20): this page
+  // shows and marks read only the current side's
+  // notifications. Refs keep realtime and load callbacks on
+  // the latest side without resubscribing.
+  const { mode: activeMode } = useUserMode();
+  const activeModeRef = useRef<UserMode | null>(activeMode);
+  activeModeRef.current = activeMode;
+  const itemsRef = useRef<NotificationRow[]>([]);
 
   const declineInvite = async (jobId: string) => {
     if (decliningJob) return;
@@ -121,17 +131,20 @@ const Notifications = () => {
   // marked seen: the badge cleared while the header still said unread.
   // If the update fails, local state reverts so the header and the
   // "Mark all as read" button stay honest.
-  const markAllReadOnOpen = (uid: string, loaded: NotificationRow[]) => {
-    setArrivedUnread(
-      new Set(loaded.filter((r) => r.type !== "message" && !r.read).map((r) => r.id)),
+  //
+  // Mode-separated Alerts: only notifications visible on the
+  // current side are marked. The other side's unread items
+  // stay unread until he switches there. Switching sides on
+  // this page runs the same marking for the new side.
+  const markVisibleRead = (loaded: NotificationRow[], mode: UserMode | null) => {
+    const visibleUnread = loaded.filter(
+      (r) => r.type !== "message" && !r.read && notificationVisibleInMode(r, mode),
     );
+    setArrivedUnread(new Set(visibleUnread.map((r) => r.id)));
+    if (visibleUnread.length === 0) return;
+    const ids = visibleUnread.map((r) => r.id);
     void persistRead((patch) =>
-      supabase
-        .from("notifications")
-        .update(patch)
-        .eq("recipient_id", uid)
-        .eq("read", false)
-        .neq("type", "message"),
+      supabase.from("notifications").update(patch).in("id", ids),
     ).then((ok) => {
       if (!ok) {
         setItems(loaded);
@@ -165,7 +178,8 @@ const Notifications = () => {
     }
     const rows = (data ?? []) as NotificationRow[];
     setItems(rows);
-    markAllReadOnOpen(uid, rows);
+    itemsRef.current = rows;
+    markVisibleRead(rows, activeModeRef.current);
     void fetchPendingInviteJobIds().then(setPendingInviteJobs);
 
     const actorIds = Array.from(new Set(rows.map((r) => r.actor_id)));
@@ -198,6 +212,16 @@ const Notifications = () => {
     load();
   }, []);
 
+  // Switching sides while on Alerts refreshes the list to the
+  // new side and marks that side's visible items read, the
+  // same as opening Alerts on that side. The list itself
+  // re-derives from activeMode at render.
+  useEffect(() => {
+    if (!userId) return;
+    markVisibleRead(itemsRef.current, activeMode);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeMode, userId]);
+
   // Realtime: prepend new notifications
   useEffect(() => {
     if (!userId) return;
@@ -210,12 +234,21 @@ const Notifications = () => {
           const row = payload.new as NotificationRow;
           // A notification arriving while Alerts is open is read at
           // once (Step 4.2b), so the badge and header stay at zero.
+          // Mode-separated Alerts: only arrivals visible on the
+          // current side are marked; other-side arrivals stay
+          // unread for their own side.
           const isMessage = row.type === "message";
-          if (!isMessage) {
+          const visibleHere =
+            !isMessage && notificationVisibleInMode(row, activeModeRef.current);
+          if (visibleHere) {
             setArrivedUnread((prev) => new Set(prev).add(row.id));
           }
-          setItems((prev) => [row, ...prev]);
-          if (!isMessage) {
+          setItems((prev) => {
+            const next = [row, ...prev];
+            itemsRef.current = next;
+            return next;
+          });
+          if (visibleHere) {
             void persistRead((patch) =>
               supabase.from("notifications").update(patch).eq("id", row.id),
             ).then(() => {
@@ -245,7 +278,11 @@ const Notifications = () => {
   }, [userId, actors, jobs]);
 
   const markNotificationRead = (notificationId: string) => {
-    setItems((prev) => prev.map((n) => (n.id === notificationId ? { ...n, read: true, seen: true } : n)));
+    setItems((prev) => {
+      const next = prev.map((n) => (n.id === notificationId ? { ...n, read: true, seen: true } : n));
+      itemsRef.current = next;
+      return next;
+    });
     void persistRead((patch) =>
       supabase
         .from("notifications")
@@ -265,16 +302,24 @@ const Notifications = () => {
     if (!userId || markingAll) return;
     setMarkingAll(true);
     const previous = items;
-    setItems((prev) =>
-      prev.map((n) => (n.type === "message" ? n : { ...n, read: true, seen: true }))
+    // Mode-separated Alerts: "Mark all as read" covers only
+    // the current side's visible notifications.
+    const visibleIds = new Set(
+      items
+        .filter((n) => n.type !== "message" && notificationVisibleInMode(n, activeMode))
+        .map((n) => n.id),
     );
+    setItems((prev) => {
+      const next = prev.map((n) => (visibleIds.has(n.id) ? { ...n, read: true, seen: true } : n));
+      itemsRef.current = next;
+      return next;
+    });
     void persistRead((patch) =>
       supabase
         .from("notifications")
         .update(patch)
-        .eq("recipient_id", userId)
-        .eq("read", false)
-        .neq("type", "message"),
+        .in("id", Array.from(visibleIds))
+        .eq("read", false),
     ).then((ok) => {
       setMarkingAll(false);
       if (!ok) setItems(previous);
@@ -283,9 +328,11 @@ const Notifications = () => {
   };
 
   // Notifications tab excludes messages (handled in Messages tab).
-  // All other activity (follows, likes, comments, applications and
-  // application decisions) is shown together.
-  const visible = dedupeNotifications(items.filter((n) => n.type !== "message"));
+  // Mode-separated Alerts: only the current side's
+  // notifications show; neutral events show on both sides.
+  const visible = dedupeNotifications(
+    items.filter((n) => n.type !== "message" && notificationVisibleInMode(n, activeMode)),
+  );
   const unread = countUnreadNotifications(visible);
   const newThisVisit = visible.filter((n) => arrivedUnread.has(n.id) && !n.read).length;
   const headerText = notificationsHeaderText({

@@ -19,14 +19,32 @@ type NotificationRow = {
     | "comment"
     | "application"
     | "application_shortlisted"
-    | "application_rejected";
+    | "application_rejected"
+    | "invite";
   post_id: string | null;
   message: string | null;
+  role_context: string | null;
 };
 
 function absoluteUrl(path: string) {
   if (path.startsWith("http")) return path;
   return `${SITE_URL.replace(/\/$/, "")}${path.startsWith("/") ? path : `/${path}`}`;
+}
+
+// Push is device level like email, so push links carry the
+// side they belong to (Muhammad, 2026-12-20): tapping one
+// opens the app on the related side via the ?mode= deep link.
+// Mirrors withModeParam in src/lib/notificationEmailCopy.ts.
+function withModeParam(url: string, mode: "seeker" | "hiring"): string {
+  return url.includes("?") ? `${url}&mode=${mode}` : `${url}?mode=${mode}`;
+}
+
+function modeParamForRoleContext(
+  roleContext: string | null,
+): "seeker" | "hiring" | null {
+  if (roleContext === "hiring") return "hiring";
+  if (roleContext === "job_seeker") return "seeker";
+  return null;
 }
 
 function pushCopy(
@@ -82,6 +100,14 @@ function pushCopy(
           : `${actorName} decided not to move forward this time`,
         url: "/applications",
       };
+    case "invite":
+      return {
+        title: "Job invite",
+        body: preview
+          ? `${actorName} invited you to apply for ${preview}`
+          : `${actorName} invited you to apply for a job`,
+        url: "/notifications",
+      };
     default:
       return {
         title: "Reelcruiter",
@@ -125,7 +151,7 @@ Deno.serve(async (req) => {
 
     const { data: notification, error: notifError } = await admin
       .from("notifications")
-      .select("id, recipient_id, actor_id, type, post_id, message, created_at")
+      .select("id, recipient_id, actor_id, type, post_id, message, created_at, role_context")
       .eq("id", notificationId)
       .maybeSingle();
 
@@ -180,11 +206,19 @@ Deno.serve(async (req) => {
       row.type === "application_rejected"
     ) {
       url = "/applications";
+    } else if (row.type === "invite" && row.post_id) {
+      url = `/post/${row.post_id}`;
     } else if ((row.type === "like" || row.type === "comment") && row.post_id) {
       url = `/post/${row.post_id}`;
     } else if (row.type === "follow") {
       url = `/user/${row.actor_id}`;
     }
+
+    // Land on the side this notification belongs to. Message
+    // pushes stay neutral, like message emails.
+    const modeParam =
+      row.type === "message" ? null : modeParamForRoleContext(row.role_context);
+    if (modeParam) url = withModeParam(url, modeParam);
 
     const copy = pushCopy(row.type, actorName, row.message);
     const payload = JSON.stringify({

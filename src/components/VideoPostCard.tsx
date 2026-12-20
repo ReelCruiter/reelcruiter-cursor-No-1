@@ -17,6 +17,8 @@ import { displayPay } from "@/lib/jobPay";
 import { jobListingStatus } from "@/lib/applications";
 import { postKindOf, postBadge } from "@/lib/feedCards";
 import { useAuth } from "@/lib/authCache";
+import { useUserMode } from "@/lib/userMode";
+import { modeSwitchToast } from "@/lib/modeSwitch";
 import { isEmployerPost } from "@/lib/posts";
 import { formatRelativeTime } from "@/lib/time";
 import { toast } from "sonner";
@@ -167,6 +169,9 @@ const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPos
   // over later prop refreshes for this card.
   const likeTouchedRef = useRef(false);
   const { userId: currentUserId } = useAuth();
+  const { mode: activeMode, switchMode } = useUserMode();
+  const loadProfileFromDb = useProfileStore((s) => s.loadProfileFromDb);
+  const loadPostsFromDb = useProfileStore((s) => s.loadPostsFromDb);
   // Step 3.1: Applied state comes from the shared store so every copy of
   // this job (feed, recommended, post page) always agrees.
   // Step 3.3b: status-aware — a rejected application shows
@@ -270,7 +275,7 @@ const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPos
   const [pendingConfirm, setPendingConfirm] = useState<ConfirmableAction | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
 
-  const handleApply = (e?: React.MouseEvent) => {
+  const handleApply = async (e?: React.MouseEvent) => {
     e?.stopPropagation();
     e?.preventDefault();
     if (isOwnPost && isJobListing) {
@@ -284,7 +289,9 @@ const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPos
     }
     if (!currentUserId) {
       toast.error("Sign in to apply");
-      navigate("/signin");
+      navigate("/signin", {
+        state: { from: `/post/${post.id}` },
+      });
       return;
     }
     if (post.userId === currentUserId) {
@@ -295,6 +302,18 @@ const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPos
     if (isExpired && applyState.action !== "withdraw") {
       toast.error("This job has expired and is no longer accepting applications");
       return;
+    }
+    // Mode guard: never run the apply flow from a hiring-mode
+    // UI state. Switch to the job-seeker side first, then
+    // continue with the normal confirmation.
+    if (activeMode === "hiring") {
+      const { error } = await switchMode("job_seeker");
+      if (error) {
+        toast.error(error);
+        return;
+      }
+      toast.success(modeSwitchToast("job_seeker"));
+      await Promise.all([loadProfileFromDb(), loadPostsFromDb()]);
     }
     setPendingConfirm(applyState.action);
   };

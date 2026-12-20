@@ -9,6 +9,7 @@ import {
   handleTabPopState,
   registerTabNavigator,
 } from "@/lib/tabNavigation";
+import { useModeDeepLink } from "@/lib/useModeDeepLink";
 
 /**
  * Native-style back for the tab shell (see lib/tabBack.ts):
@@ -38,6 +39,7 @@ function useTabRootBackGuard() {
 
 const Layout = ({ children }: { children: React.ReactNode }) => {
   useTabRootBackGuard();
+  useModeDeepLink();
   return (
     <div className="min-h-screen bg-background flex">
       <AppSidebar />
