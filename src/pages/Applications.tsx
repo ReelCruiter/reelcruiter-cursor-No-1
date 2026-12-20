@@ -59,7 +59,7 @@ const Applications = () => {
               When you tap “Apply Now” on a job, it'll show up here.
             </p>
             <Button asChild className="mt-4" size="sm">
-              <Link to="/feed">Browse jobs</Link>
+              <Link to="/feed" replace>Browse jobs</Link>
             </Button>
           </div>
         ) : (

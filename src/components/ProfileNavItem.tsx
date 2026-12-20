@@ -19,6 +19,7 @@ const ProfileNavItem = ({ variant, badge = 0 }: ProfileNavItemProps) => {
     return (
       <Link
         to="/profile"
+        replace
         className={cn(
           "flex flex-col items-center justify-center gap-0.5 flex-1 py-1 rounded-lg transition-colors",
           isActive ? "text-primary" : "text-muted-foreground"
@@ -50,6 +51,7 @@ const ProfileNavItem = ({ variant, badge = 0 }: ProfileNavItemProps) => {
   return (
     <Link
       to="/profile"
+      replace
       className={cn(
         "flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors min-w-0",
         isActive

@@ -344,7 +344,7 @@ const PostDetail = () => {
       <Layout>
         <div className="container py-20 text-center">
           <p className="text-lg text-muted-foreground">Post not found</p>
-          <button onClick={() => navigate("/feed")} className="mt-4 text-primary hover:underline text-sm">
+          <button onClick={() => navigate("/feed", { replace: true })} className="mt-4 text-primary hover:underline text-sm">
             Back to Feed
           </button>
         </div>

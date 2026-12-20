@@ -337,7 +337,7 @@ const OpenToWorkForm = () => {
     if (error || !id) return toast.error(error || "Could not publish post.");
     clear();
     toast.success("Posted. You're now Open to Work");
-    navigate("/feed");
+    navigate("/feed", { replace: true });
   };
 
   return (
@@ -547,7 +547,7 @@ const CommunityForm = ({ tag }: { tag: "job-seeker" | "hiring" }) => {
     if (error || !id) return toast.error(error || "Could not publish post.");
     clear();
     toast.success("Posted to your feed");
-    navigate("/feed");
+    navigate("/feed", { replace: true });
   };
 
   return (

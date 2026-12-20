@@ -11,6 +11,8 @@ interface LogoProps {
   inverted?: boolean;
   className?: string;
   href?: string;
+  /** Replace the current history entry (tab-shell navigation). */
+  replace?: boolean;
 }
 
 const iconSizes: Record<LogoSize, number> = {
@@ -69,7 +71,7 @@ function LogoContent({
   size,
   inverted,
   className,
-}: Omit<LogoProps, "href">) {
+}: Omit<LogoProps, "href" | "replace">) {
   const px = iconSizes[size ?? "md"];
 
   return (
@@ -97,6 +99,7 @@ export default function Logo({
   inverted = false,
   className,
   href = "/",
+  replace = false,
 }: LogoProps) {
   const content = (
     <LogoContent variant={variant} size={size} inverted={inverted} className={className} />
@@ -104,7 +107,7 @@ export default function Logo({
 
   if (href) {
     return (
-      <Link to={href} className="inline-flex w-fit focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg">
+      <Link to={href} replace={replace} className="inline-flex w-fit focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg">
         {content}
       </Link>
     );
