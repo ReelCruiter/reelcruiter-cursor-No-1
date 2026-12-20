@@ -855,6 +855,14 @@ export type Database = {
         Args: { candidate_id: string }
         Returns: Json
       }
+      employer_has_feature: {
+        Args: { p_feature: string; p_user: string }
+        Returns: boolean
+      }
+      paywall_enabled: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
     }
     Enums: {
       notification_type:

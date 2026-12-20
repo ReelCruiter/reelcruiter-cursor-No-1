@@ -6,6 +6,7 @@ import {
   PLAN_FEATURES,
   canUseEmployerFeature,
   chatContactUnlocked,
+  employerChatReplyAllowed,
   currentEmployerPlan,
   employerCan,
 } from "@/lib/entitlements";
@@ -79,15 +80,42 @@ describe("entitlements (Step 4.3)", () => {
     expect(chatContactUnlocked(true, "pilot")).toBe(true);
   });
 
-  it("covers exactly the five planned employer features", () => {
+  it("covers exactly the six planned employer features", () => {
     expect([...EMPLOYER_FEATURES].sort()).toEqual(
       [
         "advancedFilters",
+        "chatReply",
         "contactUnlock",
         "jobBoosts",
         "outreachCredits",
         "teamSeats",
       ].sort()
     );
+  });
+
+  it("paid era: the free plan cannot unlock contacts or reply in chat", () => {
+    // Paywall on, not paying: posting, applications and reading stay
+    // free, but contact details and chat replies are gated.
+    expect(employerCan("free", "contactUnlock", true)).toBe(false);
+    expect(employerCan("free", "chatReply", true)).toBe(false);
+    expect(chatContactUnlocked(true, "free")).toBe(false);
+    expect(employerChatReplyAllowed(true, true, "free")).toBe(false);
+    // Paywall on, paying: everything opens.
+    expect(employerCan("paid", "contactUnlock", true)).toBe(true);
+    expect(employerChatReplyAllowed(true, true, "paid")).toBe(true);
+    // Paywall off (pilot): the free plan behaves like everyone else.
+    expect(employerCan("free", "contactUnlock", false)).toBe(true);
+    expect(employerChatReplyAllowed(true, false, "free")).toBe(true);
+  });
+
+  it("job seekers always send chat free, in both eras", () => {
+    expect(employerChatReplyAllowed(false, true, "free")).toBe(true);
+    expect(employerChatReplyAllowed(false, false, "free")).toBe(true);
+  });
+
+  it("chat sends route through the reply gate", () => {
+    const messaging = readFileSync("src/lib/messaging.ts", "utf8");
+    expect(messaging).toContain("employerChatReplyAllowed(");
+    expect(messaging).toContain("replyGateError");
   });
 });

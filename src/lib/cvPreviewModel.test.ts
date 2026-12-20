@@ -11,7 +11,7 @@ vi.mock("@/integrations/supabase/client", () => ({
     storage: { from: () => ({}) },
   },
 }));
-import { cvViewFromAccessPayload } from "@/lib/profileFields";
+import { applyCvEntitlement, cvViewFromAccessPayload } from "@/lib/profileFields";
 import {
   findContactBoxesInLine,
   lineHasContactDetails,
@@ -46,6 +46,20 @@ describe("cvViewFromAccessPayload", () => {
     });
   });
 
+  it("full payload carries the blurred fallback path", () => {
+    expect(
+      cvViewFromAccessPayload({
+        access: "full",
+        path: "u1/resume-1.pdf",
+        blurred_path: "u1/resume-blurred-1.pdf",
+      })
+    ).toEqual({
+      kind: "full",
+      ref: "u1/resume-1.pdf",
+      blurredRef: "u1/resume-blurred-1.pdf",
+    });
+  });
+
   it("fails closed on malformed payloads", () => {
     expect(cvViewFromAccessPayload(null)).toEqual({ kind: "locked" });
     expect(cvViewFromAccessPayload({ access: "full", path: null })).toEqual({
@@ -66,6 +80,39 @@ function line(text: string) {
     ],
   };
 }
+
+describe("applyCvEntitlement (paid-era CV gate)", () => {
+  const full = {
+    kind: "full",
+    ref: "u1/resume-1.pdf",
+    blurredRef: "u1/resume-blurred-1.pdf",
+  } as const;
+
+  it("pilot era: entitled viewers keep the full CV after applying", () => {
+    expect(applyCvEntitlement(full, true)).toEqual(full);
+  });
+
+  it("paid era: unentitled employers keep the blurred CV after applying", () => {
+    expect(applyCvEntitlement(full, false)).toEqual({
+      kind: "blurred",
+      ref: "u1/resume-blurred-1.pdf",
+    });
+  });
+
+  it("paid era without a preview copy fails closed to locked", () => {
+    expect(applyCvEntitlement({ kind: "full", ref: "u1/resume-1.pdf" }, false)).toEqual({
+      kind: "locked",
+    });
+  });
+
+  it("non-full views pass through untouched", () => {
+    expect(applyCvEntitlement({ kind: "blurred", ref: "b.pdf" }, false)).toEqual({
+      kind: "blurred",
+      ref: "b.pdf",
+    });
+    expect(applyCvEntitlement({ kind: "signin" }, false)).toEqual({ kind: "signin" });
+  });
+});
 
 describe("contact line detection", () => {
   it("detects phone numbers and emails", () => {

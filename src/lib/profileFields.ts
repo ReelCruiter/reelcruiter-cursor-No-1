@@ -126,19 +126,40 @@ export async function fetchCandidateResumeRef(candidateId: string): Promise<stri
  * visitors see no CV at all.
  */
 export type CandidateCvView =
-  | { kind: "full"; ref: string }
+  | { kind: "full"; ref: string; blurredRef?: string }
   | { kind: "blurred"; ref: string }
   | { kind: "locked" }
   | { kind: "signin" }
   | { kind: "none" };
+
+/**
+ * Paid-era gate on the full CV: with the paywall on, an employer
+ * without contactUnlock keeps seeing the blurred preview even after
+ * the candidate applies, until they unlock. With the paywall off
+ * (pilot) the full view passes through unchanged, so applications
+ * unlock the CV automatically. The owner is always entitled.
+ */
+export function applyCvEntitlement(
+  view: CandidateCvView,
+  entitled: boolean
+): CandidateCvView {
+  if (view.kind !== "full" || entitled) return view;
+  return view.blurredRef ? { kind: "blurred", ref: view.blurredRef } : { kind: "locked" };
+}
 
 /** Pure mapping from the candidate_cv_access RPC payload to a view. */
 export function cvViewFromAccessPayload(data: unknown): CandidateCvView {
   if (!data || typeof data !== "object") return { kind: "locked" };
   const access = (data as { access?: unknown }).access;
   const path = (data as { path?: unknown }).path;
+  const blurredPath = (data as { blurred_path?: unknown }).blurred_path;
   if (access === "full" && typeof path === "string" && path) {
-    return { kind: "full", ref: path };
+    return {
+      kind: "full",
+      ref: path,
+      blurredRef:
+        typeof blurredPath === "string" && blurredPath ? blurredPath : undefined,
+    };
   }
   if (access === "blurred" && typeof path === "string" && path) {
     return { kind: "blurred", ref: path };
@@ -167,11 +188,13 @@ export async function fetchCandidateCvView(candidateId: string): Promise<Candida
   if (!error && data) {
     const view = cvViewFromAccessPayload(data);
     if (view.kind === "full" && viewerId !== candidateId) {
-      // Step 4.3 (silent): full contact access still routes through
-      // the entitlement check and usage counter. The blurred preview
-      // is free for every signed-in viewer.
-      if (!canUseEmployerFeature("contactUnlock")) return { kind: "locked" };
-      recordEmployerUsage("contact_unlocks");
+      // Paid-era gate (silent while the paywall is off): the full CV
+      // needs contactUnlock; without it the employer keeps the
+      // blurred preview even after the candidate applied. The RPC
+      // and storage policy enforce the same rule server-side.
+      const entitled = canUseEmployerFeature("contactUnlock");
+      if (entitled) recordEmployerUsage("contact_unlocks");
+      return applyCvEntitlement(view, entitled);
     }
     return view;
   }
