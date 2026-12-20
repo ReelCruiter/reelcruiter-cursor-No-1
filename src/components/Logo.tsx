@@ -57,8 +57,8 @@ function LogoMark({
         className={inverted ? "fill-primary" : "fill-primary-foreground"}
       />
       <path
-        d="M27.5 18.5l6 3.5-6 3.5v-7z"
-        className={inverted ? "fill-accent" : "fill-accent"}
+        d="M26.5 17.5l8.5 4.5-8.5 4.5v-9z"
+        className="fill-accent"
       />
     </svg>
   );
@@ -84,7 +84,7 @@ function LogoContent({
           )}
         >
           Reel
-          <span className={inverted ? "text-accent" : "text-primary"}>Cruiter</span>
+          <span className="text-accent">Cruiter</span>
         </span>
       )}
     </span>

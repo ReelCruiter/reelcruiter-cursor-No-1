@@ -22,7 +22,7 @@ describe("postKindOf", () => {
 describe("postBadge (Claude A colours)", () => {
   it("uses the exact badge colours with text labels", () => {
     expect(postBadge("hiring")).toEqual({ label: "JOB", backgroundColor: "#1A2744", color: "#FFFFFF" });
-    expect(postBadge("open_to_work")).toEqual({ label: "OPEN TO WORK", backgroundColor: "#16A34A", color: "#FFFFFF" });
+    expect(postBadge("open_to_work")).toEqual({ label: "OPEN TO WORK", backgroundColor: "#15803D", color: "#FFFFFF" });
     expect(postBadge("workplace")).toEqual({ label: "WORKPLACE", backgroundColor: "#0D9488", color: "#FFFFFF" });
     expect(postBadge("experience")).toEqual({ label: "EXPERIENCE", backgroundColor: "#2563EB", color: "#FFFFFF" });
     expect(postBadge("community")).toEqual({ label: "COMMUNITY", backgroundColor: "#64748B", color: "#FFFFFF" });

@@ -48,7 +48,7 @@ export function postBadge(kind: FeedPostKind): PostBadge {
     case "hiring":
       return { label: "JOB", backgroundColor: "#1A2744", color: "#FFFFFF" };
     case "open_to_work":
-      return { label: "OPEN TO WORK", backgroundColor: "#16A34A", color: "#FFFFFF" };
+      return { label: "OPEN TO WORK", backgroundColor: "#15803D", color: "#FFFFFF" };
     case "workplace":
       return { label: "WORKPLACE", backgroundColor: "#0D9488", color: "#FFFFFF" };
     case "experience":
