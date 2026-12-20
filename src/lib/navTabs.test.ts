@@ -12,6 +12,7 @@ import {
   primaryTab,
   searchPlaceholderForMode,
   segmentFromParam,
+  topBarShowsSearch,
 } from "@/lib/navTabs";
 
 describe("primaryTab", () => {
@@ -95,6 +96,20 @@ describe("top bar targets and wording", () => {
   it("keeps the role-aware search placeholder wording", () => {
     expect(searchPlaceholderForMode(true)).toBe("Search job seeker profiles by name or location…");
     expect(searchPlaceholderForMode(false)).toBe("Search jobs, companies, location…");
+  });
+});
+
+describe("topBarShowsSearch (single search on the Feed)", () => {
+  it("hides the top bar search on the Feed, which has its own real search field", () => {
+    expect(topBarShowsSearch("/feed")).toBe(false);
+  });
+
+  it("shows the top bar search everywhere else so it can jump to the Feed search", () => {
+    expect(topBarShowsSearch("/messages")).toBe(true);
+    expect(topBarShowsSearch("/profile")).toBe(true);
+    expect(topBarShowsSearch("/notifications")).toBe(true);
+    expect(topBarShowsSearch("/upload")).toBe(true);
+    expect(topBarShowsSearch("/")).toBe(true);
   });
 });
 

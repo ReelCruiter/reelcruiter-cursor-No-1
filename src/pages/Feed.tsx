@@ -340,14 +340,14 @@ const Feed = () => {
 
   return (
     <Layout>
-      <div className="container py-8">
+      <div className="container pt-2 pb-8 sm:py-8">
         {/* Sticky search + segment filters */}
         <div
-          className="sticky z-20 -mx-4 sm:mx-0 px-4 sm:px-0 py-2 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 mb-4 transition-[top] duration-200"
+          className="sticky z-20 -mx-4 sm:mx-0 px-4 sm:px-0 py-2 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 mb-3 transition-[top] duration-200"
           style={{ top: `var(${TOPBAR_HEIGHT_VAR}, 0px)` }}
         >
         {/* Search bar (primary action) with inline filter button (mobile) */}
-        <div className="relative mb-3">
+        <div className="relative mb-2">
           {isHiring ? (
             <UserSearch className="absolute left-2.5 sm:left-4 top-1/2 -translate-y-1/2 w-3.5 h-3.5 sm:w-4 sm:h-4 text-muted-foreground pointer-events-none" />
           ) : (
@@ -450,11 +450,13 @@ const Feed = () => {
           </div>
         )}
 
-        {/* Filter button (both roles since Step 4.2) */}
-        <div className="flex items-center justify-end gap-2 mb-5">
+        {/* Filter button (both roles since Step 4.2). Desktop only:
+            mobile opens filters from the button inside the search
+            field, so the row must not leave an empty gap there. */}
+        <div className="hidden sm:flex items-center justify-end gap-2 mb-5">
           <button
             onClick={() => setShowFilters(!showFilters)}
-            className={`hidden sm:flex shrink-0 items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all active:scale-95 ${
+            className={`flex shrink-0 items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all active:scale-95 ${
               showFilters || hasActiveFilters
                 ? "bg-primary text-primary-foreground chip-shadow"
                 : "bg-card text-foreground hover:bg-muted chip-shadow border border-border/60"

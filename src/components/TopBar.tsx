@@ -13,6 +13,7 @@ import {
   feedSearchTarget,
   nextTopBarHidden,
   searchPlaceholderForMode,
+  topBarShowsSearch,
 } from "@/lib/navTabs";
 import { cn } from "@/lib/utils";
 
@@ -20,7 +21,9 @@ import { cn } from "@/lib/utils";
  * Step 4.1 top bar: profile avatar, a search field that jumps to
  * the Feed search, and a filter button that opens the Feed
  * filters (both roles since Step 4.2). Hides on scroll down and
- * returns on scroll up.
+ * returns on scroll up. On the Feed page itself the search and
+ * filter buttons are hidden, because the Feed renders its own
+ * real search field there and two searches must never stack.
  *
  * Signed-out visitors never see it, so public pages stay untouched.
  * It reads no badge counts and opens no realtime channels, so the
@@ -90,24 +93,28 @@ const TopBar = () => {
           <Logo variant="icon" size="sm" href="/feed" />
         </div>
 
-        <button
-          type="button"
-          onClick={() => navigate(feedSearchTarget(location.search))}
-          className="relative flex-1 max-w-md text-left rounded-2xl border-2 border-border bg-muted/80 pl-9 sm:pl-11 pr-3 py-2 text-[11px] sm:text-sm leading-snug text-muted-foreground shadow-sm hover:border-primary/40 focus:outline-none focus:border-primary/40 focus:ring-2 focus:ring-primary/20 dark:bg-muted dark:border-border truncate"
-          aria-label="Search"
-        >
-          <Search className="absolute left-2.5 sm:left-4 top-1/2 -translate-y-1/2 w-3.5 h-3.5 sm:w-4 sm:h-4 text-muted-foreground pointer-events-none" />
-          {searchPlaceholderForMode(isHiring)}
-        </button>
+        {topBarShowsSearch(location.pathname) && (
+          <>
+            <button
+              type="button"
+              onClick={() => navigate(feedSearchTarget(location.search))}
+              className="relative flex-1 max-w-md text-left rounded-2xl border-2 border-border bg-muted/80 pl-9 sm:pl-11 pr-3 py-2 text-[11px] sm:text-sm leading-snug text-muted-foreground shadow-sm hover:border-primary/40 focus:outline-none focus:border-primary/40 focus:ring-2 focus:ring-primary/20 dark:bg-muted dark:border-border truncate"
+              aria-label="Search"
+            >
+              <Search className="absolute left-2.5 sm:left-4 top-1/2 -translate-y-1/2 w-3.5 h-3.5 sm:w-4 sm:h-4 text-muted-foreground pointer-events-none" />
+              {searchPlaceholderForMode(isHiring)}
+            </button>
 
-        <button
-          type="button"
-          onClick={() => navigate(feedFiltersTarget(location.search))}
-          className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center bg-muted text-foreground hover:bg-muted/70 transition-all active:scale-95"
-          aria-label="Open filters"
-        >
-          <SlidersHorizontal className="w-4 h-4" />
-        </button>
+            <button
+              type="button"
+              onClick={() => navigate(feedFiltersTarget(location.search))}
+              className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center bg-muted text-foreground hover:bg-muted/70 transition-all active:scale-95"
+              aria-label="Open filters"
+            >
+              <SlidersHorizontal className="w-4 h-4" />
+            </button>
+          </>
+        )}
 
         <Link
           to="/profile"

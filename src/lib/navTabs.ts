@@ -56,6 +56,17 @@ export function primaryTab(isHiring: boolean): PrimaryTab {
   };
 }
 
+/**
+ * The Feed page renders its own real search field (typing filters
+ * the feed in place), so the top bar hides its search jump button
+ * and filter button there. Everywhere else the top bar search
+ * jumps to the Feed search as before. One search on screen at a
+ * time, and the functional one stays.
+ */
+export function topBarShowsSearch(pathname: string): boolean {
+  return pathname !== "/feed";
+}
+
 /** Top bar search jumps to the Feed search field and focuses it. */
 export const FEED_SEARCH_TARGET = "/feed?focus=search";
 
