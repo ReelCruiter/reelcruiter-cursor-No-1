@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import { Loader2, Send } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { Loader2, Send, UserCheck, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useModalHistory } from "@/lib/useModalHistory";
+import { useFollow } from "@/lib/follows";
 import {
   candidateFirstName,
   fetchInviteDialogJobs,
@@ -45,6 +46,33 @@ const InviteToApplyDialog = ({ open, onOpenChange, candidateId, candidateName, o
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [sending, setSending] = useState(false);
   const firstName = candidateFirstName(candidateName);
+  const navigate = useNavigate();
+  const {
+    isFollowing,
+    isSelf,
+    currentUserId,
+    loading: followLoading,
+    follow,
+    unfollow,
+  } = useFollow(candidateId);
+  const followReady = currentUserId !== null;
+
+  const onFollowClick = async () => {
+    const { error } = isFollowing ? await unfollow() : await follow();
+    if (error) {
+      toast.error(
+        isFollowing
+          ? `Could not unfollow ${firstName}. Please try again.`
+          : `Could not follow ${firstName}. Please try again.`,
+      );
+    }
+  };
+
+  const goToProfile = () => {
+    // Close first, navigate after the modal history entry
+    // is consumed, so the pop cannot bounce us back here.
+    closeDialog(() => navigate("/profile"));
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -96,10 +124,37 @@ const InviteToApplyDialog = ({ open, onOpenChange, candidateId, candidateName, o
         ) : jobs.length === 0 ? (
           <div className="py-6 text-center space-y-4">
             <p className="text-sm text-muted-foreground">
-              Post a job first, then you can invite candidates to apply.
+              You have no active jobs yet. Post a job from your profile, then come
+              back here to invite {firstName}.
             </p>
-            <Button asChild onClick={closeDialog}>
-              <Link to="/upload">Post a job</Link>
+            {!isSelf && (
+              <>
+                <Button
+                  type="button"
+                  variant={isFollowing ? "secondary" : "default"}
+                  onClick={() => void onFollowClick()}
+                  disabled={!followReady || followLoading}
+                  className="w-full"
+                >
+                  {followLoading ? (
+                    <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
+                  ) : isFollowing ? (
+                    <UserCheck className="w-4 h-4 mr-1.5" />
+                  ) : (
+                    <UserPlus className="w-4 h-4 mr-1.5" />
+                  )}
+                  {isFollowing ? "Following" : `Follow ${firstName}`}
+                </Button>
+                {isFollowing && (
+                  <p className="text-xs text-muted-foreground">
+                    You can find {firstName} anytime in your Following list on your
+                    profile.
+                  </p>
+                )}
+              </>
+            )}
+            <Button type="button" variant="outline" onClick={goToProfile} className="w-full">
+              Go to my profile
             </Button>
           </div>
         ) : (

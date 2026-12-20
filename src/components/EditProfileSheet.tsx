@@ -638,8 +638,7 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
                 toast.message("Please sign in to save your profile", {
                   description: "We'll restore your edits after you sign in.",
                 });
-                closeSheet();
-                navigate("/signin", { state: { from: "/profile" } });
+                closeSheet(() => navigate("/signin", { state: { from: "/profile" } }));
               }
             }}
             className="w-full"
