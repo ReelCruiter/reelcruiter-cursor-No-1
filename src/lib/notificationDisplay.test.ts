@@ -33,21 +33,36 @@ describe("dedupeNotifications", () => {
     expect(dedupeNotifications(rows).map((r) => r.id)).toEqual(["a"]);
   });
 
-  it("collapses duplicates minutes apart inside the ten minute window", () => {
+  it("collapses duplicates hours apart inside the 24 hour window", () => {
     const rows = [
       row("a", "2026-12-20T10:15:01Z"),
-      row("b", "2026-12-20T10:19:30Z"),
-      row("c", "2026-12-20T10:24:59Z"),
+      row("b", "2026-12-20T16:40:30Z"),
+      row("c", "2026-12-21T09:14:59Z"),
     ];
     expect(dedupeNotifications(rows).map((r) => r.id)).toEqual(["a"]);
   });
 
-  it("keeps a repeat that lands after the ten minute window", () => {
+  it("keeps a repeat that lands after the 24 hour window", () => {
     const rows = [
       row("a", "2026-12-20T10:15:01Z"),
-      row("b", "2026-12-20T10:26:00Z"),
+      row("b", "2026-12-21T10:16:00Z"),
     ];
     expect(dedupeNotifications(rows).map((r) => r.id)).toEqual(["a", "b"]);
+  });
+
+  it("collapses the live audit shape: six applied alerts across twenty hours", () => {
+    // Newest first, as the Alerts list renders them. One
+    // applicant applied, withdrew and re-applied across a
+    // day of test rounds; the employer sees one alert.
+    const rows = [
+      row("f", "2026-12-19T13:47:51Z"),
+      row("e", "2026-12-19T13:23:05Z"),
+      row("d", "2026-12-19T12:03:15Z"),
+      row("c", "2026-12-19T10:11:01Z"),
+      row("b", "2026-12-19T06:35:10Z"),
+      row("a", "2026-12-18T17:24:57Z"),
+    ];
+    expect(dedupeNotifications(rows).map((r) => r.id)).toEqual(["f"]);
   });
 
   it("keeps distinct notifications", () => {
