@@ -13,7 +13,12 @@ import {
   frameSeekTime,
   isInlineVideoUrl,
 } from "@/lib/videoUrl";
-import { isFrameMostlyBlack, pickThumbnailSeekTimes } from "@/lib/videoPoster";
+import {
+  averageLuminance,
+  isFrameMostlyBlack,
+  pickBrightestFrameIndex,
+  pickThumbnailSeekTimes,
+} from "@/lib/videoPoster";
 import {
   classifyCameraError,
   isRecorderSupported,
@@ -92,6 +97,24 @@ describe("Step 2.3 posters and first frames", () => {
     expect(isFrameMostlyBlack(bright)).toBe(false);
     expect(isFrameMostlyBlack(darkScene)).toBe(false);
     expect(isFrameMostlyBlack(new Uint8ClampedArray(0))).toBe(true);
+  });
+
+  it("average luminance measures sampled frames", () => {
+    expect(averageLuminance(new Uint8ClampedArray(64 * 36 * 4).fill(0))).toBe(0);
+    expect(averageLuminance(new Uint8ClampedArray(64 * 36 * 4).fill(255))).toBeCloseTo(255);
+    expect(averageLuminance(new Uint8ClampedArray(0))).toBe(0);
+    const darkRoom = new Uint8ClampedArray(64 * 36 * 4).fill(18);
+    const lampOn = new Uint8ClampedArray(64 * 36 * 4).fill(90);
+    expect(averageLuminance(lampOn)).toBeGreaterThan(averageLuminance(darkRoom));
+  });
+
+  it("brightest sampled frame wins, so dark videos still get a usable poster", () => {
+    expect(pickBrightestFrameIndex([4, 18, 90, 40])).toBe(2);
+    expect(pickBrightestFrameIndex([120, 30, 30])).toBe(0);
+    expect(pickBrightestFrameIndex([50, 50])).toBe(0);
+    expect(pickBrightestFrameIndex([7])).toBe(0);
+    expect(pickBrightestFrameIndex([])).toBe(-1);
+    expect(pickBrightestFrameIndex([Number.NaN, 12])).toBe(1);
   });
 
   it("feed cards show the poster while the video mounts", () => {
