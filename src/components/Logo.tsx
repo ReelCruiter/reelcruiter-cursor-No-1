@@ -57,7 +57,7 @@ function LogoMark({
         className={inverted ? "fill-primary" : "fill-primary-foreground"}
       />
       <path
-        d="M26.5 17.5l8.5 4.5-8.5 4.5v-9z"
+        d="M23.5 17l7 4-7 4v-8z"
         className="fill-accent"
       />
     </svg>
