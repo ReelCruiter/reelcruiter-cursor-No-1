@@ -4,14 +4,14 @@ import type { VideoPost } from "@/lib/models";
 import { formatJobTypeLabels, fetchPostById, dbRowToVideoPost, isEmployerPost } from "@/lib/posts";
 import { useParams, Link, useNavigate, useLocation } from "react-router-dom";
 import { Heart, MessageCircle, Bookmark, MapPin, Briefcase, Clock, Euro, Send, ArrowLeft, Play, Share2, Trash2, MoreHorizontal, ThumbsUp, Smile, Image as ImageIcon, ChevronDown, Users, Settings2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import UserAvatar from "@/components/UserAvatar";
 import SecureVideo from "@/components/SecureVideo";
 import { joinLocation, titleCaseName } from "@/lib/avatarDisplay";
 import { useSavedJobs } from "@/lib/savedJobs";
 import { addComment, deleteComment, fetchComments, fetchLikeStats, toggleCommentLike, toggleLike, type PostComment } from "@/lib/interactions";
 import { applyToPost, reapplyToPost, withdrawApplication, fetchApplicantCount, formatApplicantCount, manageJobApplicationsPath, jobListingStatus } from "@/lib/applications";
-import { declineInviteForJob, fetchPendingInviteForJob, inviteBannerText } from "@/lib/jobInvites";
+import { declineInviteForJob, fetchViewerInviteForJob, inviteBannerText } from "@/lib/jobInvites";
 import { displayPay } from "@/lib/jobPay";
 import { useAppliedJobsStore } from "@/lib/appliedJobsStore";
 import { candidateApplyState } from "@/lib/appliedJobs";
@@ -26,7 +26,8 @@ import { sharePost } from "@/lib/sharePost";
 import { maskContactDetails } from "@/lib/maskContactDetails";
 import { useProfileStore } from "@/lib/profileStore";
 import { useUserMode } from "@/lib/userMode";
-import { modeSwitchToast, shouldAutoSwitchForPendingInvite } from "@/lib/modeSwitch";
+import { modeSwitchToast, shouldAutoSwitchToSeekerForJob } from "@/lib/modeSwitch";
+import { resolvePostDetailView } from "@/lib/postDetailView";
 import { useAccountDisplay } from "@/lib/useAccountDisplay";
 import ConfirmActionDialog from "@/components/ConfirmActionDialog";
 import {
@@ -49,8 +50,13 @@ const PostDetail = () => {
   const loadPostsFromDb = useProfileStore((s) => s.loadPostsFromDb);
   const posts = useProfileStore((s) => s.posts);
   const cachedPost = posts.find((p) => p.id === id);
-  const [fetchedPost, setFetchedPost] = useState<VideoPost | null>(null);
-  const post = cachedPost ?? fetchedPost;
+  // Fetched post is keyed by id so navigating post to post can
+  // never render the previous post, and fetchSettledFor records
+  // which id's fetch finished: "Post not found" is only honest
+  // after that (see lib/postDetailView).
+  const [fetched, setFetched] = useState<{ id: string; post: VideoPost } | null>(null);
+  const [fetchSettledFor, setFetchSettledFor] = useState<string | null>(null);
+  const post = cachedPost ?? (fetched?.id === id ? fetched.post : null);
 
   const { savedIds, toggleSave, userId } = useSavedJobs();
   const { userId: currentUserId } = useAuth();
@@ -92,6 +98,10 @@ const PostDetail = () => {
   // banner with a Decline button. Applying works as usual and
   // flips the invite to applied by trigger.
   const [hasPendingInvite, setHasPendingInvite] = useState(false);
+  // Any invite for this job (sent, applied or declined) ties
+  // the viewer to it as a candidate, including links from
+  // emails sent before ?mode= existed.
+  const [hasInviteRelationship, setHasInviteRelationship] = useState(false);
   const [decliningInvite, setDecliningInvite] = useState(false);
   // The banner names the person and their company ("Abbas
   // from reelcruiter.com invited you..."), so resolve both
@@ -122,21 +132,28 @@ const PostDetail = () => {
   useEffect(() => {
     if (!id || !currentUserId || isOwnPost) {
       setHasPendingInvite(false);
+      setHasInviteRelationship(false);
       return;
     }
     let cancelled = false;
-    void fetchPendingInviteForJob(id).then((invite) => {
-      if (!cancelled) setHasPendingInvite(!!invite);
+    void fetchViewerInviteForJob(id).then((invite) => {
+      if (cancelled) return;
+      setHasInviteRelationship(!!invite);
+      setHasPendingInvite(invite?.status === "sent");
     });
     return () => {
       cancelled = true;
     };
   }, [id, currentUserId, isOwnPost, applied]);
 
-  // Mode safety (Muhammad, 2026-12-20): an invited candidate
+  // Mode safety (Muhammad, 2026-12-20): a viewer tied to this
+  // job as a candidate (any invite, or an active application)
   // belongs on the job-seeker side of this page, so the invite
   // banner and Apply work in seeker context even when the
-  // employer side was used last. The job owner never switches.
+  // employer side was used last. This also covers links from
+  // emails sent before ?mode= existed. The job owner never
+  // switches, and plain Feed browsing to an unrelated job
+  // never switches either.
   const switchToSeekerSide = async (): Promise<boolean> => {
     const { error } = await switchMode("job_seeker");
     if (error) {
@@ -147,18 +164,22 @@ const PostDetail = () => {
     await Promise.all([loadProfileFromDb(), loadPostsFromDb()]);
     return true;
   };
+  const autoSwitchedForRef = useRef<string | null>(null);
   useEffect(() => {
+    if (!id || autoSwitchedForRef.current === id) return;
     if (
-      shouldAutoSwitchForPendingInvite({
-        hasPendingInvite,
+      shouldAutoSwitchToSeekerForJob({
+        hasInviteRelationship,
+        hasActiveApplication: applied,
         isOwnPost,
         activeMode,
       })
     ) {
+      autoSwitchedForRef.current = id;
       void switchToSeekerSide();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasPendingInvite, isOwnPost, activeMode]);
+  }, [id, hasInviteRelationship, applied, isOwnPost, activeMode]);
   const handleDeclineInvite = async () => {
     if (!id || decliningInvite) return;
     setDecliningInvite(true);
@@ -172,20 +193,33 @@ const PostDetail = () => {
     toast.success("Invite declined.");
   };
 
-  // Load this post only when it is not already in the feed cache.
+  // Load this post only when it is not already in the feed
+  // cache. The fetch settles for this id either way (found or
+  // not) so the page can tell "still loading" from "missing";
+  // during a mode-switch landing the cache is replaced, and
+  // the skeleton covers that gap instead of a not-found flash.
   useEffect(() => {
-    if (!id || cachedPost) return;
+    if (!id) return;
+    if (cachedPost) {
+      setFetchSettledFor(id);
+      return;
+    }
     let cancelled = false;
     (async () => {
       const row = await fetchPostById(id);
-      if (cancelled || !row) return;
+      if (cancelled) return;
+      if (!row) {
+        setFetchSettledFor(id);
+        return;
+      }
       const { data: prof } = await supabase
         .from("profiles")
         .select("user_id, full_name, avatar_url, role, company_name, company_logo_url, active_mode")
         .eq("user_id", row.user_id)
         .maybeSingle();
       if (cancelled) return;
-      setFetchedPost(dbRowToVideoPost(row, prof));
+      setFetched({ id, post: dbRowToVideoPost(row, prof) });
+      setFetchSettledFor(id);
     })();
     return () => {
       cancelled = true;
@@ -439,11 +473,34 @@ const PostDetail = () => {
     await sharePost(post);
   };
 
+  const detailView = resolvePostDetailView({
+    hasPost: !!post,
+    fetchSettledForId: fetchSettledFor,
+    id,
+  });
+  if (detailView === "loading") {
+    return (
+      <Layout>
+        <div className="container py-6 max-w-2xl" aria-busy="true">
+          <span className="sr-only">Loading post</span>
+          <div className="h-10 w-20 rounded-full bg-muted animate-pulse mb-4" />
+          <div className="aspect-[4/5] sm:aspect-video rounded-3xl bg-muted animate-pulse" />
+          <div className="mt-5 space-y-3">
+            <div className="h-6 w-2/3 rounded bg-muted animate-pulse" />
+            <div className="h-4 w-1/3 rounded bg-muted animate-pulse" />
+            <div className="h-4 w-full rounded bg-muted animate-pulse" />
+            <div className="h-4 w-5/6 rounded bg-muted animate-pulse" />
+          </div>
+        </div>
+      </Layout>
+    );
+  }
   if (!post) {
     return (
       <Layout>
         <div className="container py-20 text-center">
           <p className="text-lg text-muted-foreground">Post not found</p>
+          <p className="text-sm text-muted-foreground mt-2">This post may have been removed.</p>
           <button onClick={() => navigate("/feed", { replace: true })} className="mt-4 text-primary hover:underline text-sm">
             Back to Feed
           </button>

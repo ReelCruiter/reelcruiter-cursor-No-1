@@ -153,6 +153,24 @@ export async function fetchEmployerInvitesForCandidate(
   return ((data ?? []) as InviteRow[]).map(rowToInvite);
 }
 
+/**
+ * The signed-in candidate's invite for one job in any status
+ * (sent, applied or declined), if any. The job page uses it
+ * to recognise a candidate landing from a link without a
+ * ?mode= parameter; the pending banner keys off status sent.
+ */
+export async function fetchViewerInviteForJob(jobId: string): Promise<JobInvite | null> {
+  const uid = await awaitCurrentUserId();
+  if (!uid) return null;
+  const { data } = await supabase
+    .from("job_invites")
+    .select("id, employer_id, candidate_id, job_id, status, created_at, updated_at")
+    .eq("candidate_id", uid)
+    .eq("job_id", jobId)
+    .maybeSingle();
+  return data ? rowToInvite(data as InviteRow) : null;
+}
+
 /** The signed-in candidate's pending invite for one job, if any. */
 export async function fetchPendingInviteForJob(jobId: string): Promise<JobInvite | null> {
   const uid = await awaitCurrentUserId();

@@ -58,8 +58,15 @@ const MyJobs = () => {
 
   const load = async () => {
     setLoading(true);
-    setItems(await fetchMyJobs());
-    setLoading(false);
+    try {
+      setItems(await fetchMyJobs());
+    } catch {
+      // A failed load shows the empty state, never a stuck
+      // spinner on a cold deep-link landing.
+      setItems([]);
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
