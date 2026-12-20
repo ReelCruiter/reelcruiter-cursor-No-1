@@ -342,9 +342,15 @@ const Feed = () => {
         >
         {/* Segment filter bar, role-aware, with the filter
             button at the right end on mobile. Desktop keeps its
-            Filters button row below (Step 4.2). */}
-        <div className="flex items-center gap-3">
-        <div className="flex items-center gap-2 overflow-x-auto pl-1 pr-2 pb-1 flex-1 min-w-0 scroll-smooth snap-x scroll-px-1">
+            Filters button row below (Step 4.2). Mobile chips are
+            sized to fit without scrolling at 360px: page padding
+            leaves 328px, the filter button and gap take 44px, so
+            the row budget is about 284px; the three chips at
+            12px text with 16px horizontal padding plus two 6px
+            gaps measure about 271px. Narrower screens fall back
+            to the scroll row with its end spacer. */}
+        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pl-1 pr-2 pb-1 flex-1 min-w-0 scroll-smooth snap-x scroll-px-1">
           {(isHiring
             ? ([
                 { id: "all", label: "All Posts" },
@@ -362,7 +368,7 @@ const Feed = () => {
               <button
                 key={opt.id}
                 onClick={() => chooseSegment(opt.id)}
-                className={`shrink-0 snap-start px-4 py-2 rounded-full text-sm font-semibold transition-all active:scale-95 border ${
+                className={`shrink-0 snap-start px-2 py-1.5 sm:px-4 sm:py-2 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap transition-all active:scale-95 border ${
                   active
                     ? "bg-primary text-primary-foreground border-primary chip-shadow"
                     : "bg-card text-foreground border-border hover:bg-muted"

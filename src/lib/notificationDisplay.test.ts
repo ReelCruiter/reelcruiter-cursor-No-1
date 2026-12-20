@@ -55,9 +55,29 @@ describe("dedupeNotifications", () => {
       row("a", "2026-12-20T10:15:01Z"),
       row("b", "2026-12-20T10:16:01Z", { actor_id: "actor-2" }),
       row("c", "2026-12-20T10:15:30Z", { type: "follow", post_id: null }),
-      row("d", "2026-12-20T10:17:00Z", { message: "A different note" }),
+      row("d", "2026-12-20T10:17:00Z", { post_id: "post-2" }),
     ];
     expect(dedupeNotifications(rows).map((r) => r.id)).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("collapses duplicates whose stored message text differs", () => {
+    // A retried apply after the actor renamed their profile
+    // stores different text for the same event; the pair is
+    // still one alert.
+    const rows = [
+      row("a", "2026-12-20T10:15:01Z", { message: "TEST QA Emma applied to your job" }),
+      row("b", "2026-12-20T10:18:20Z", { message: "TEST QA Candidate Emma applied to your job" }),
+    ];
+    expect(dedupeNotifications(rows).map((r) => r.id)).toEqual(["a"]);
+  });
+
+  it("buckets null-post rows by actor and type only", () => {
+    const rows = [
+      row("a", "2026-12-20T10:15:01Z", { type: "follow", post_id: null }),
+      row("b", "2026-12-20T10:16:01Z", { type: "follow", post_id: null, message: "Started following you" }),
+      row("c", "2026-12-20T10:16:30Z", { type: "like", post_id: null }),
+    ];
+    expect(dedupeNotifications(rows).map((r) => r.id)).toEqual(["a", "c"]);
   });
 
   it("collapses the audit duplicate shape: same actor, type, post and text twice in a row", () => {

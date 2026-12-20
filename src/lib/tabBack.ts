@@ -11,8 +11,11 @@
  *   marked state) sits on top of the root entry. Back from a
  *   detail page lands on the guard and stays on the root; the
  *   next back lands on the root entry and is replaced with
- *   Feed. Back from Feed itself is left to the browser, so the
- *   app can be exited naturally.
+ *   Feed. Back from Feed itself pops below the shell's stack:
+ *   the landing entry (a pre-auth remnant from the sign-in
+ *   redirect chain, say) is replaced with Feed so it can
+ *   never resurface, and once nothing is left below, back
+ *   exits naturally.
  * - Tab taps COLLAPSE the stack instead of leaving stale root
  *   entries behind: tapping a tab while the guard is on top
  *   first consumes the guard (history.back), then replaces the
@@ -86,6 +89,22 @@ export type TabBackAction =
 
 export type NavKind = "POP" | "PUSH" | "REPLACE";
 
+/** React Router stamps its entries with a numeric index. */
+function idxOf(state: unknown): number | null {
+  if (typeof state !== "object" || state === null) return null;
+  const idx = (state as { idx?: unknown }).idx;
+  return typeof idx === "number" ? idx : null;
+}
+
+/** Modal entries pushed by useModalHistory (same URL, marked state). */
+function isModalState(state: unknown): boolean {
+  return (
+    typeof state === "object" &&
+    state !== null &&
+    typeof (state as { rcModal?: unknown }).rcModal === "string"
+  );
+}
+
 const splitTarget = (target: string): { pathname: string; search: string } => {
   const q = target.indexOf("?");
   return q === -1
@@ -106,6 +125,21 @@ export class TabBackMachine {
   private currentSearch = "";
   private currentState: unknown = null;
   private prevPathname = "";
+  /**
+   * Entries sitting above the tab root entry (the guard
+   * counts as one, each detail push adds one). A pop that
+   * starts at zero has left the shell's stack: whatever it
+   * lands on below (a pre-auth Profile remnant, an old
+   * Settings entry) must never resurface, so the landing
+   * is replaced with Feed instead.
+   */
+  private aboveRoot = 0;
+  /** A tab root has been armed, so the shell owns the stack bottom. */
+  private rootArmed = false;
+  /** Profile was genuinely opened this session (avatar or tab tap). */
+  private profileVisited = false;
+  private mounted = false;
+  private lastIdx: number | null = null;
 
   /**
    * Forget all shell state. Used on auth landing: history
@@ -118,11 +152,15 @@ export class TabBackMachine {
     this.guardRoot = null;
     this.guardBelow = false;
     this.detailDepth = 0;
+    this.aboveRoot = 0;
+    this.rootArmed = false;
+    this.profileVisited = false;
   }
 
   /** A bottom-tab / sidebar / avatar / logo tap. */
   tabTap(target: string): TabBackAction[] {
     const { pathname, search } = splitTarget(target);
+    if (pathname === "/profile") this.profileVisited = true;
     const sameRootView =
       pathname === this.currentPathname && isTabRootView(pathname, this.currentSearch);
     if (sameRootView) {
@@ -145,11 +183,19 @@ export class TabBackMachine {
     this.currentPathname = pathname;
     this.currentSearch = search;
     this.currentState = state;
+    const idx = idxOf(state);
+    const idxDelta = idx !== null && this.lastIdx !== null ? idx - this.lastIdx : null;
+    if (idx !== null) this.lastIdx = idx;
     if (this.pendingTab) {
       const to = this.pendingTab;
       this.pendingTab = null;
       return [{ type: "navigate", to, replace: true }];
     }
+    // Modal pops land back on the entry the modal was opened
+    // from (same router index), and forward pops can land on
+    // a modal entry itself. The modal hook owns both; the
+    // shell depth does not change.
+    if (idxDelta === 0 || isModalState(state)) return [];
     if (isTabGuardState(state)) {
       if (state.rcGuard !== this.guardRoot) {
         // Stale guard: armed before an auth landing or a
@@ -160,12 +206,41 @@ export class TabBackMachine {
       }
       this.guardBelow = false;
       this.detailDepth = 0;
+      this.aboveRoot = 1;
       return [];
+    }
+    // A pop that starts at the root entry leaves the shell's
+    // stack. Whatever sits below (a pre-auth Profile or
+    // Settings remnant from the sign-in redirect chain) must
+    // never resurface: replace the landing with Feed.
+    const startedAtRoot = this.rootArmed && this.aboveRoot === 0;
+    if (idxDelta === null || idxDelta < 0) {
+      this.aboveRoot = Math.max(0, this.aboveRoot - 1);
+    } else if (isTabRootView(pathname, search)) {
+      this.aboveRoot = 0;
+    } else {
+      this.aboveRoot += idxDelta;
+    }
+    if (startedAtRoot) {
+      this.aboveRoot = 0;
+      if (pathname === "/feed") return [];
+      return [{ type: "navigate", to: "/feed", replace: true }];
+    }
+    // A Profile landing the user never opened this session is
+    // a remnant even if depth tracking desynced.
+    if (pathname === "/profile" && !this.profileVisited) {
+      this.aboveRoot = 0;
+      return [{ type: "navigate", to: "/feed", replace: true }];
+    }
+    if ((pathname === "/signin" || pathname === "/signup") && this.rootArmed) {
+      this.aboveRoot = 0;
+      return [{ type: "navigate", to: "/feed", replace: true }];
     }
     if (shouldGoFeedOnPop(state, pathname, search)) {
       this.guardRoot = null;
       this.guardBelow = false;
       this.detailDepth = 0;
+      this.aboveRoot = 0;
       return [{ type: "navigate", to: "/feed", replace: true }];
     }
     return [];
@@ -176,6 +251,8 @@ export class TabBackMachine {
     this.currentState = { rcGuard: root } satisfies TabGuardState;
     this.guardRoot = root;
     this.guardBelow = false;
+    this.aboveRoot = 1;
+    this.rootArmed = true;
   }
 
   /** Every router location change (after pop handling). */
@@ -185,6 +262,11 @@ export class TabBackMachine {
     this.currentPathname = pathname;
     this.currentSearch = search;
     this.currentState = state;
+    const idx = idxOf(state);
+    if (idx !== null) this.lastIdx = idx;
+    const isMount = !this.mounted;
+    this.mounted = true;
+    if (pathname === "/profile" && navKind !== "POP") this.profileVisited = true;
 
     // Auth landing: arriving on Feed from sign-in/sign-up
     // starts a clean shell. Anything below in history is a
@@ -194,6 +276,8 @@ export class TabBackMachine {
       (prevPathname === "/signin" || prevPathname === "/signup")
     ) {
       this.reset();
+      this.rootArmed = true;
+      this.aboveRoot = 0;
       return [];
     }
 
@@ -219,16 +303,28 @@ export class TabBackMachine {
 
     // A pop landing on a root entry is owned by onPop (pending
     // tab replace, or root-back to Feed). Arming a guard here
-    // would resurrect the root the pop is leaving.
-    if (navKind === "POP" && isTabRootView(pathname, search) && !isTabGuardState(state)) {
+    // would resurrect the root the pop is leaving. The mount
+    // location is the exception: React Router reports it as
+    // POP, and a deep-linked tab root still needs its guard.
+    if (
+      navKind === "POP" &&
+      !isMount &&
+      isTabRootView(pathname, search) &&
+      !isTabGuardState(state)
+    ) {
+      this.rootArmed = true;
+      this.aboveRoot = 0;
       return [];
     }
 
     if (!isTabRootView(pathname, search)) {
       // Detail view (post, profile, conversation, settings...).
-      if (navKind === "PUSH" && this.guardRoot) {
-        this.guardBelow = true;
-        this.detailDepth += 1;
+      if (navKind === "PUSH") {
+        this.aboveRoot += 1;
+        if (this.guardRoot) {
+          this.guardBelow = true;
+          this.detailDepth += 1;
+        }
       } else if (navKind === "POP") {
         this.detailDepth = Math.max(0, this.detailDepth - 1);
         if (this.detailDepth === 0 && isTabGuardState(state)) this.guardBelow = false;
@@ -241,6 +337,8 @@ export class TabBackMachine {
       this.guardRoot = pathname;
       this.guardBelow = false;
       this.detailDepth = 0;
+      this.aboveRoot = 1;
+      this.rootArmed = true;
       return [];
     }
 
@@ -257,11 +355,14 @@ export class TabBackMachine {
 
     this.detailDepth = 0;
     this.guardBelow = false;
+    this.rootArmed = true;
     if (pathname === "/feed") {
       this.guardRoot = null;
+      this.aboveRoot = 0;
       return [];
     }
     this.guardRoot = pathname;
+    this.aboveRoot = 1;
     return [{ type: "pushGuard", root: pathname, url: `${pathname}${search}` }];
   }
 }
