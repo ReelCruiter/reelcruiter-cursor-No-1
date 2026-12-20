@@ -17,7 +17,7 @@ function execute(actions: TabBackAction[]): void {
   for (const action of actions) {
     switch (action.type) {
       case "navigate":
-        navigateFn?.(action.to, { replace: true });
+        navigateFn?.(action.to, { replace: action.replace });
         break;
       case "pushGuard":
         window.history.pushState({ rcGuard: action.root }, "", action.url);

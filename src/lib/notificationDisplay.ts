@@ -9,14 +9,16 @@
  * visible list reads as a contradiction.
  *
  * Dedupe: duplicate notifications (same actor, type and
- * post) collapse to one row when they land within ten
- * minutes of each other, so a double insert in the
- * database never shows as two alerts. Message text is
- * deliberately not part of the key: a retried apply after
- * the actor renamed their profile stores different text
- * for the same event, and the pair must still collapse.
- * The window is ten minutes, not one: duplicate inserts
- * from a retried apply can land minutes apart.
+ * post) collapse to one row when they land within 24
+ * hours of each other, so repeated alerts for the same
+ * event never show as a stack of identical rows. Message
+ * text is deliberately not part of the key: a retried
+ * apply after the actor renamed their profile stores
+ * different text for the same event, and the pair must
+ * still collapse. The window is 24 hours, not minutes:
+ * apply, withdraw and re-apply cycles spread duplicate
+ * "applied" alerts across a whole day, and the employer
+ * only needs the newest one.
  */
 export interface NotificationDisplayRow {
   id: string;
@@ -38,8 +40,8 @@ export const notificationsHeaderText = (input: {
   return "";
 };
 
-/** Duplicate inserts closer than this collapse into one row. */
-export const NOTIFICATION_DEDUPE_WINDOW_MS = 10 * 60 * 1000;
+/** Duplicate alerts closer than this collapse into one row. */
+export const NOTIFICATION_DEDUPE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 export const dedupeNotifications = <T extends NotificationDisplayRow>(
   rows: T[],
