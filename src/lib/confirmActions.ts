@@ -66,6 +66,8 @@ export function applyConfirmation(input: {
 export function reapplyConfirmation(input: {
   jobTitle?: string | null;
   companyName?: string | null;
+  /** Why the previous application ended: rejected or withdrawn. */
+  previousStatus?: "rejected" | "withdrawn" | null;
 }): ConfirmationCopy {
   const job = clean(input.jobTitle);
   const company = clean(input.companyName);
@@ -74,10 +76,13 @@ export function reapplyConfirmation(input: {
       ? `Apply again to ${job} at ${company}?`
       : `Apply again to ${job}?`
     : "Apply again to this job?";
+  const opening =
+    input.previousStatus === "withdrawn"
+      ? "You withdrew your previous application."
+      : "Your previous application was not selected.";
   return {
     title,
-    description:
-      "Your previous application was not selected. Applying again sends a fresh application. The employer will see your profile, your videos and your CV, and can message you here.",
+    description: `${opening} Applying again sends a fresh application. The employer will see your profile, your videos and your CV, and can message you here.`,
     confirmLabel: "Apply again",
     cancelLabel: "Cancel",
     destructive: false,

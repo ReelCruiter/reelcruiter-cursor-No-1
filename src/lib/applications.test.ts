@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, it, expect, vi } from "vitest";
 
 // applications.ts imports the Supabase client, which requires env vars;
@@ -45,5 +46,38 @@ describe("deriveJobStatus (Step 3.4 expiry)", () => {
     expect(isJobAcceptingApplications({ created_at: "2026-11-01T09:00:00" })).toBe(false);
     expect(jobListingStatus({ createdAtIso: "2026-11-01T09:00:00" })).toBe("expired");
     expect(JOB_STATUS_LABEL.expired).toBe("Expired");
+  });
+});
+
+describe("withdrawn lifecycle wiring (2026-12-20)", () => {
+  const source = readFileSync("src/lib/applications.ts", "utf8");
+
+  it("withdrawing updates the status instead of deleting the row", () => {
+    expect(source).toContain('.update({ status: "withdrawn" })');
+    const withdrawBody = source.slice(
+      source.indexOf("export async function withdrawApplication"),
+      source.indexOf("export async function reapplyToPost"),
+    );
+    expect(withdrawBody).not.toContain(".delete()");
+  });
+
+  it("applying reactivates a rejected or withdrawn row as new", () => {
+    expect(source).toContain('existing.status !== "rejected" && existing.status !== "withdrawn"');
+    expect(source).toContain('status: "new"');
+  });
+
+  it("applicant counts exclude withdrawn rows", () => {
+    expect(source).toContain('.neq("status", "withdrawn")');
+    expect(source).toContain('if (a.status === "withdrawn") return;');
+  });
+
+  it("candidate and employer pages show the Withdrawn state", () => {
+    const mine = readFileSync("src/pages/Applications.tsx", "utf8");
+    expect(mine).toContain('withdrawn: "Withdrawn"');
+    expect(mine).toContain('a.status === "withdrawn"');
+    const manage = readFileSync("src/pages/JobApplications.tsx", "utf8");
+    expect(manage).toContain('label: "Withdrawn"');
+    expect(manage).toContain('key: "withdrawn"');
+    expect(manage).toContain('a.status !== "withdrawn"');
   });
 });

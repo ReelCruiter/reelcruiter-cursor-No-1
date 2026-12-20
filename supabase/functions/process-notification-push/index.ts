@@ -20,6 +20,7 @@ type NotificationRow = {
     | "application"
     | "application_shortlisted"
     | "application_rejected"
+    | "application_withdrawn"
     | "invite";
   post_id: string | null;
   message: string | null;
@@ -99,6 +100,16 @@ function pushCopy(
           ? `${actorName} decided not to move forward for ${preview} this time`
           : `${actorName} decided not to move forward this time`,
         url: "/applications",
+      };
+    // A candidate withdrew: the employer hears about it in-app
+    // and by push, never by email (preview holds the job title).
+    case "application_withdrawn":
+      return {
+        title: "Application withdrawn",
+        body: preview
+          ? `${actorName} withdrew their application for ${preview}`
+          : `${actorName} withdrew their application`,
+        url: "/my-jobs",
       };
     case "invite":
       return {
@@ -194,12 +205,20 @@ Deno.serve(async (req) => {
       .maybeSingle();
 
     const actorHiring = actorProfile?.active_mode === "hiring";
+    // A withdrawn notification's actor is the candidate, so the
+    // person's name leads even if they last used the employer
+    // side; company name is only a fallback there.
     const actorName =
-      (actorHiring ? actorProfile?.company_name : actorProfile?.full_name)?.trim() || "Someone";
+      row.type === "application_withdrawn"
+        ? actorProfile?.full_name?.trim() ||
+          actorProfile?.company_name?.trim() ||
+          "Someone"
+        : (actorHiring ? actorProfile?.company_name : actorProfile?.full_name)?.trim() ||
+          "Someone";
 
     let url = "/notifications";
     if (row.type === "message") url = "/messages";
-    else if (row.type === "application") {
+    else if (row.type === "application" || row.type === "application_withdrawn") {
       url = row.post_id ? `/my-jobs/${row.post_id}/applications` : "/my-jobs";
     } else if (
       row.type === "application_shortlisted" ||

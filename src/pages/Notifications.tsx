@@ -3,7 +3,7 @@ import { awaitCurrentUserId } from "@/lib/authCache";
 import UserAvatar from "@/components/UserAvatar";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { Bell, UserPlus, Heart, MessageCircle, MessageSquare, Loader2, Briefcase, Star, X, MailPlus } from "lucide-react";
+import { Bell, UserPlus, Heart, MessageCircle, MessageSquare, Loader2, Briefcase, Star, X, MailPlus, Undo2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import {
@@ -58,6 +58,7 @@ const iconFor = (type: NotificationType) => {
     case "application": return Briefcase;
     case "application_shortlisted": return Star;
     case "application_rejected": return X;
+    case "application_withdrawn": return Undo2;
     case "invite": return MailPlus;
   }
 };
@@ -385,6 +386,7 @@ const Notifications = () => {
               const actor = actors[n.actor_id];
               const decision = isDecisionNotification(n.type);
               const invite = n.type === "invite";
+              const withdrawn = n.type === "application_withdrawn";
               // Decision and invite notifications come from an employer:
               // prefer the company name so the headline reads naturally.
               const name = titleCaseName(
@@ -393,12 +395,12 @@ const Notifications = () => {
                   : actor?.full_name) || "Someone",
               );
               const job = n.post_id ? jobs[n.post_id] : undefined;
-              // Decision and invite notifications store the job title as
-              // a snapshot in `message`, so the headline survives post
-              // edits/deletes.
+              // Decision, invite and withdrawn notifications store
+              // the job title as a snapshot in `message`, so the
+              // headline survives post edits/deletes.
               const jobTitle =
                 job?.job_title?.trim() ||
-                (decision || invite ? n.message?.trim() || null : null);
+                (decision || invite || withdrawn ? n.message?.trim() || null : null);
               const headline = notificationHeadline(n.type, name, {
                 jobTitle,
                 // Invite headlines name the person and their
@@ -410,6 +412,8 @@ const Notifications = () => {
               let secondary: string | null = null;
               if (n.type === "application") {
                 secondary = jobTitle ? `Job: ${jobTitle}` : null;
+              } else if (withdrawn) {
+                secondary = "Tap to review your applicants. You can invite them to apply again from their profile.";
               } else if (invite) {
                 secondary = "Tap to view the job and apply.";
               } else if (decision) {

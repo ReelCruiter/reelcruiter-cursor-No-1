@@ -44,6 +44,16 @@ describe("emailable types", () => {
     expect(isEmailableNotificationType("comment")).toBe(false);
     expect(isEmailableNotificationType("application_shortlisted")).toBe(true);
   });
+
+  it("excludes application_withdrawn: withdrawals are in-app and push only", () => {
+    expect(isEmailableNotificationType("application_withdrawn")).toBe(false);
+    expect([...EMAILABLE_NOTIFICATION_TYPES]).not.toContain("application_withdrawn");
+    const edge = readFileSync(
+      "supabase/functions/process-notification-email/index.ts",
+      "utf8",
+    );
+    expect(edge).not.toContain("application_withdrawn");
+  });
 });
 
 describe("shortlisted email", () => {

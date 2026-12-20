@@ -275,7 +275,7 @@ const PostDetail = () => {
     try {
       if (pendingConfirm === "withdraw") {
         const previousStatus = applicationStatus;
-        setStatus(id, null);
+        setStatus(id, "withdrawn");
         setApplicantCount((c) => Math.max(0, c - 1));
         const res = await withdrawApplication(id);
         if (!res.ok) {
@@ -288,12 +288,15 @@ const PostDetail = () => {
         return;
       }
       if (pendingConfirm === "reapply") {
-        // Applicant count is unchanged: the fresh application
-        // replaces the rejected one.
+        // Reapplying after a withdrawal raises the applicant
+        // count again (withdrawn rows are excluded); after a
+        // rejection the count is unchanged. reconcileCount
+        // reads the real number either way.
+        const previousStatus = applicationStatus;
         setStatus(id, "new");
         const res = await reapplyToPost(id);
         if (!res.ok) {
-          setStatus(id, res.stage === "withdraw" ? "rejected" : null);
+          setStatus(id, previousStatus);
           toast.error(res.error || "Could not apply again");
         } else {
           toast.success("Application sent again");
@@ -667,6 +670,8 @@ const PostDetail = () => {
                     ? "Manage Job"
                     : applyState.kind === "rejected"
                     ? `Not selected. Apply again to ${post?.jobTitle || "this job"}`
+                    : applyState.kind === "withdrawn"
+                    ? `Withdrawn. Apply again to ${post?.jobTitle || "this job"}`
                     : applyState.buttonLabel
                 }
                 className={`w-full flex items-center justify-center gap-1.5 text-sm font-semibold px-4 py-2.5 rounded-lg transition-colors ${
@@ -1042,7 +1047,7 @@ const PostDetail = () => {
           pendingConfirm === "withdraw"
             ? withdrawConfirmation()
             : pendingConfirm === "reapply"
-            ? reapplyConfirmation({ jobTitle: post?.jobTitle, companyName: post?.userName })
+            ? reapplyConfirmation({ jobTitle: post?.jobTitle, companyName: post?.userName, previousStatus: applicationStatus === "withdrawn" ? "withdrawn" : "rejected" })
             : applyConfirmation({ jobTitle: post?.jobTitle, companyName: post?.userName })
         }
         busy={confirmBusy}

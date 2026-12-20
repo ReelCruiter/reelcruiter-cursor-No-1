@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   accountDisplayName,
+  firstMeaningfulWord,
   formatLocationLabel,
   initialsForName,
   joinLocation,
@@ -29,6 +30,21 @@ describe("initialsForName", () => {
   it("uses company name words for companies", () => {
     expect(initialsForName("Cafe Central")).toBe("CC");
     expect(initialsForName("The Daily Grind")).toBe("DG");
+  });
+});
+
+describe("firstMeaningfulWord", () => {
+  it("returns the first real name word", () => {
+    expect(firstMeaningfulWord("Emma Johnson")).toBe("Emma");
+    expect(firstMeaningfulWord("TEST QA Emma - Please Delete")).toBe("Emma");
+    expect(firstMeaningfulWord("test qa sara")).toBe("sara");
+  });
+
+  it("returns null when only placeholders remain", () => {
+    expect(firstMeaningfulWord("TEST QA - Please Delete")).toBeNull();
+    expect(firstMeaningfulWord("")).toBeNull();
+    expect(firstMeaningfulWord(null)).toBeNull();
+    expect(firstMeaningfulWord(undefined)).toBeNull();
   });
 });
 

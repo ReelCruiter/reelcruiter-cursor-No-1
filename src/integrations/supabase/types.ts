@@ -858,6 +858,8 @@ export type Database = {
         | "application"
         | "application_shortlisted"
         | "application_rejected"
+        | "application_withdrawn"
+        | "invite"
       report_reason:
         | "spam"
         | "harassment"
@@ -1002,6 +1004,8 @@ export const Constants = {
         "application",
         "application_shortlisted",
         "application_rejected",
+        "application_withdrawn",
+        "invite",
       ],
       report_reason: [
         "spam",

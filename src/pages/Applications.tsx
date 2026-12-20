@@ -12,6 +12,7 @@ const statusStyles: Record<string, string> = {
   viewed: "bg-muted text-muted-foreground",
   shortlisted: "bg-emerald-500/15 text-emerald-600",
   rejected: "bg-destructive/10 text-destructive",
+  withdrawn: "bg-muted text-muted-foreground",
 };
 const statusLabel: Record<string, string> = {
   new: "Submitted",
@@ -20,6 +21,7 @@ const statusLabel: Record<string, string> = {
   viewed: "Reviewed",
   shortlisted: "Shortlisted",
   rejected: "Not selected",
+  withdrawn: "Withdrawn",
 };
 
 const Applications = () => {
@@ -118,10 +120,10 @@ const Applications = () => {
                     <span>Applied {formatRelativeTime(a.createdAt)}</span>
                   </div>
                   <div className="flex items-center gap-2 mt-3">
-                    {/* Step 3.3b: a rejected application offers Apply
-                        again (the job page confirms, then sends a
-                        fresh application replacing the rejected one). */}
-                    {a.status === "rejected" ? (
+                    {/* Step 3.3b: a rejected or withdrawn application
+                        offers Apply again (the job page confirms,
+                        then sends a fresh application). */}
+                    {a.status === "rejected" || a.status === "withdrawn" ? (
                       <Button asChild size="sm">
                         <Link to={`/post/${a.postId}`}>
                           Apply again <ChevronRight className="w-3.5 h-3.5 ml-1" />

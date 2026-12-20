@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
 vi.mock("@/lib/authCache", () => ({ awaitCurrentUserId: async () => null }));
 import {
+  buildInviteDialogJobs,
   candidateFirstName,
   inviteBannerText,
   inviteCardState,
@@ -40,11 +41,25 @@ describe("inviteCardState", () => {
     });
   });
 
-  it("an applied invite hides the card even without the access flag", () => {
+  it("an applied invite without contact access is history: the employer can invite again", () => {
+    // The application ended (withdrawn or rejected), so access
+    // is closed even though an invite row says "applied". The
+    // locked card must offer a fresh invite, not hide.
     expect(inviteCardState([invite("applied")], false, titles)).toEqual({
-      kind: "applied",
-      canInviteAnother: false,
+      kind: "none",
     });
+    expect(inviteCardState([invite("applied")], false, titles, 2)).toEqual({
+      kind: "none",
+    });
+  });
+
+  it("an applied invite with a waiting invite falls through to sent", () => {
+    expect(
+      inviteCardState([invite("applied"), invite("sent", "job-2")], false, titles),
+    ).toEqual({ kind: "sent", jobTitles: ["Kitchen Assistant"] });
+    expect(
+      inviteCardState([invite("applied"), invite("declined", "job-2")], false, titles),
+    ).toEqual({ kind: "declined" });
   });
 
   it("applied with other open jobs offers invite to another job", () => {
@@ -52,7 +67,7 @@ describe("inviteCardState", () => {
       kind: "applied",
       canInviteAnother: true,
     });
-    expect(inviteCardState([invite("applied")], false, titles, 1)).toEqual({
+    expect(inviteCardState([invite("applied")], true, titles, 1)).toEqual({
       kind: "applied",
       canInviteAnother: true,
     });
@@ -106,12 +121,71 @@ describe("inviteCardState", () => {
   });
 });
 
+describe("buildInviteDialogJobs", () => {
+  const jobs = [
+    { id: "job-1", title: "Barista" },
+    { id: "job-2", title: "Kitchen Assistant" },
+    { id: "job-3", title: "Baker" },
+    { id: "job-4", title: "Cashier" },
+  ];
+
+  it("only active applications count as already applied", () => {
+    const marked = buildInviteDialogJobs(
+      jobs,
+      [
+        { post_id: "job-1", status: "shortlisted" },
+        { post_id: "job-2", status: "withdrawn" },
+        { post_id: "job-3", status: "rejected" },
+        { post_id: "job-4", status: "new" },
+      ],
+      [],
+    );
+    expect(marked.map((j) => [j.id, j.alreadyApplied])).toEqual([
+      ["job-1", true],
+      ["job-2", false],
+      ["job-3", false],
+      ["job-4", true],
+    ]);
+  });
+
+  it("viewed counts as applied and a missing status does not", () => {
+    const marked = buildInviteDialogJobs(
+      jobs,
+      [
+        { post_id: "job-1", status: "viewed" },
+        { post_id: "job-2", status: null },
+      ],
+      [],
+    );
+    expect(marked[0].alreadyApplied).toBe(true);
+    expect(marked[1].alreadyApplied).toBe(false);
+  });
+
+  it("pending invites are marked separately from applications", () => {
+    const marked = buildInviteDialogJobs(
+      jobs,
+      [{ post_id: "job-1", status: "withdrawn" }],
+      [invite("sent", "job-1"), invite("applied", "job-2")],
+    );
+    expect(marked[0]).toMatchObject({ alreadyApplied: false, alreadyInvited: true });
+    expect(marked[1]).toMatchObject({ alreadyApplied: false, alreadyInvited: false });
+  });
+});
+
 describe("candidateFirstName", () => {
   it("takes the first word", () => {
     expect(candidateFirstName("Emma Johnson")).toBe("Emma");
     expect(candidateFirstName("  Sara  ")).toBe("Sara");
     expect(candidateFirstName(null)).toBe("them");
     expect(candidateFirstName("")).toBe("them");
+  });
+
+  it("skips placeholder tokens so test accounts read naturally", () => {
+    expect(candidateFirstName("TEST QA Emma - Please Delete")).toBe("Emma");
+    expect(candidateFirstName("test qa sara please delete")).toBe("sara");
+    expect(candidateFirstName("QA Lucas")).toBe("Lucas");
+    expect(candidateFirstName("Please Delete")).toBe("them");
+    expect(candidateFirstName("TEST")).toBe("them");
   });
 });
 
@@ -182,6 +256,19 @@ describe("invite copy and wiring", () => {
       );
     }
     expect(inviteBannerText("Abbas", "reelcruiter.com")).not.toMatch(/[—–]/);
+  });
+
+  it("withdrawn migration keeps invites flippable on re-apply", () => {
+    const migration = readFileSync(
+      "supabase/migrations/20261220180000_withdrawn_status.sql",
+      "utf8",
+    );
+    expect(migration).toContain("'application_withdrawn'");
+    expect(migration).toContain("AFTER INSERT OR UPDATE OF status ON public.job_applications");
+    expect(migration).toContain("status IN ('withdrawn', 'new')");
+    expect(migration).toContain("status <> 'withdrawn'");
+    expect(migration).toContain("EXCEPTION WHEN OTHERS");
+    expect(migration).not.toMatch(/DECLARE[^$]*\bjob_title TEXT/);
   });
 
   it("migration keeps triggers failure-contained with v_ variables", () => {

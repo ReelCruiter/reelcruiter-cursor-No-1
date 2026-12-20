@@ -33,6 +33,14 @@ describe("candidateApplyState (Step 3.3b)", () => {
     expect(state.buttonLabel).not.toBe("Applied");
     expect(state.action).toBe("reapply");
   });
+
+  it("a withdrawn application shows Withdrawn with Apply again, never Applied", () => {
+    const state = candidateApplyState("withdrawn");
+    expect(state.kind).toBe("withdrawn");
+    expect(state.buttonLabel).toBe("Withdrawn · Apply again");
+    expect(state.buttonLabel).not.toBe("Applied");
+    expect(state.action).toBe("reapply");
+  });
 });
 
 describe("withApplicationStatus", () => {
@@ -53,6 +61,19 @@ describe("withApplicationStatus", () => {
       buttonLabel: "Applied",
       action: "withdraw",
     });
+  });
+
+  it("withdraw flow: active → withdrawn → new, the row is never dropped", () => {
+    let statuses = withApplicationStatus({}, "job-1", "shortlisted");
+    expect(candidateApplyState(statuses["job-1"]).action).toBe("withdraw");
+    statuses = withApplicationStatus(statuses, "job-1", "withdrawn");
+    expect(candidateApplyState(statuses["job-1"])).toEqual({
+      kind: "withdrawn",
+      buttonLabel: "Withdrawn · Apply again",
+      action: "reapply",
+    });
+    statuses = withApplicationStatus(statuses, "job-1", "new");
+    expect(candidateApplyState(statuses["job-1"]).kind).toBe("active");
   });
 });
 

@@ -20,6 +20,7 @@ export type AppNotificationType =
   | "application"
   | "application_shortlisted"
   | "application_rejected"
+  | "application_withdrawn"
   | "invite";
 
 export function isDecisionNotification(type: AppNotificationType): boolean {
@@ -85,6 +86,10 @@ export function notificationHeadline(
       return jobTitle
         ? `${actorName} decided not to move forward for ${jobTitle} this time`
         : `${actorName} decided not to move forward this time`;
+    case "application_withdrawn":
+      return jobTitle
+        ? `${actorName} withdrew their application for ${jobTitle}`
+        : `${actorName} withdrew their application`;
     case "invite": {
       // Name the person and their company: "Abbas from
       // reelcruiter.com invited you to apply for Barista".
@@ -110,7 +115,9 @@ export function notificationPath(
 ): string {
   if (type === "invite") return postId ? `/post/${postId}` : "/feed?segment=jobs";
   if (type === "message") return `/messages?to=${actorId}`;
-  if (type === "application") return postId ? `/my-jobs/${postId}/applications` : "/my-jobs";
+  if (type === "application" || type === "application_withdrawn") {
+    return postId ? `/my-jobs/${postId}/applications` : "/my-jobs";
+  }
   // Decision notifications open the candidate's own application list,
   // where the new status (Shortlisted / Not selected) is shown.
   if (isDecisionNotification(type)) return "/applications";
@@ -164,7 +171,12 @@ export function countUnreadNotifications(rows: NotificationSeenRow[]): number {
   return rows.filter((r) => r.type !== "message" && !r.read).length;
 }
 
-export type DecisionStatus = "new" | "viewed" | "shortlisted" | "rejected";
+export type DecisionStatus =
+  | "new"
+  | "viewed"
+  | "shortlisted"
+  | "rejected"
+  | "withdrawn";
 
 export interface DecisionNotification {
   type: "application_shortlisted" | "application_rejected";
@@ -190,4 +202,27 @@ export function decisionNotificationFor(
     type: nextStatus === "shortlisted" ? "application_shortlisted" : "application_rejected",
     message: title,
   };
+}
+
+export interface WithdrawnNotification {
+  type: "application_withdrawn";
+  /** Job-title snapshot stored on the notification (survives post edits). */
+  message: string | null;
+}
+
+/**
+ * Which employer notification (if any) an application status
+ * change should create when a candidate withdraws. Mirrors the
+ * database trigger: only a genuine change INTO "withdrawn"
+ * notifies the employer, in-app and by push, never by email.
+ */
+export function withdrawnNotificationFor(
+  previousStatus: DecisionStatus,
+  nextStatus: DecisionStatus,
+  jobTitle: string | null | undefined,
+): WithdrawnNotification | null {
+  if (previousStatus === nextStatus) return null;
+  if (nextStatus !== "withdrawn") return null;
+  const title = jobTitle?.trim() ? jobTitle.trim().slice(0, 140) : null;
+  return { type: "application_withdrawn", message: title };
 }

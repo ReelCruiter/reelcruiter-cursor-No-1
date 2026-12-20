@@ -64,6 +64,16 @@ describe("reapplyConfirmation copy (Step 3.3b)", () => {
     );
     expect(reapplyConfirmation({}).title).toBe("Apply again to this job?");
   });
+  it("after a withdrawal, says the candidate withdrew, not that they were not selected", () => {
+    const copy = reapplyConfirmation({
+      jobTitle: "Barista",
+      previousStatus: "withdrawn",
+    });
+    expect(copy.description).toContain("You withdrew your previous application.");
+    expect(copy.description).not.toContain("not selected");
+    expect(copy.description).toContain("fresh application");
+    expect(copy.description).not.toMatch(/[—–]/);
+  });
 });
 
 describe("withdrawConfirmation copy", () => {

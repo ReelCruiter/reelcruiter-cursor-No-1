@@ -44,7 +44,7 @@ export function withApplicationStatus(
 export type CandidateApplyAction = "apply" | "withdraw" | "reapply";
 
 export interface CandidateApplyState {
-  kind: "none" | "active" | "rejected";
+  kind: "none" | "active" | "rejected" | "withdrawn";
   /** Main button label shown to the candidate. */
   buttonLabel: string;
   /** What tapping the button should ask to confirm. */
@@ -55,14 +55,19 @@ export interface CandidateApplyState {
  * Candidate-facing apply state for a job, from their application
  * status. A rejected application is NOT "Applied": it shows
  * "Not selected" and offers Apply again (a fresh application that
- * replaces the rejected one). Active applications keep the Applied
- * state whose tap offers Withdraw. No application → Apply Now.
+ * replaces the rejected one). A withdrawn application shows
+ * "Withdrawn" and also offers Apply again. Active applications
+ * keep the Applied state whose tap offers Withdraw. No
+ * application → Apply Now.
  */
 export function candidateApplyState(
   status: ApplicationStatus | null | undefined
 ): CandidateApplyState {
   if (status === "rejected") {
     return { kind: "rejected", buttonLabel: "Not selected · Apply again", action: "reapply" };
+  }
+  if (status === "withdrawn") {
+    return { kind: "withdrawn", buttonLabel: "Withdrawn · Apply again", action: "reapply" };
   }
   if (status) {
     return { kind: "active", buttonLabel: "Applied", action: "withdraw" };
