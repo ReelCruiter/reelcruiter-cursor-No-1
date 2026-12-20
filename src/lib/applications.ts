@@ -97,7 +97,12 @@ export function jobListingStatus(post: {
   return deriveJobStatus(jobListingStatusFields(post));
 }
 
-export type ApplicationStatus = "new" | "viewed" | "shortlisted" | "rejected";
+export type ApplicationStatus =
+  | "new"
+  | "viewed"
+  | "shortlisted"
+  | "rejected"
+  | "withdrawn";
 
 export interface ReceivedApplication {
   id: string;
@@ -246,11 +251,13 @@ export async function hasApplied(postId: string): Promise<boolean> {
   if (!uid) return false;
   const { data } = await supabase
     .from("job_applications")
-    .select("id")
+    .select("id, status")
     .eq("post_id", postId)
     .eq("applicant_id", uid)
     .maybeSingle();
-  return !!data;
+  if (!data) return false;
+  // A withdrawn application is history, not a live application.
+  return data.status !== "withdrawn";
 }
 
 export async function fetchApplicantCount(postId: string): Promise<number> {
@@ -258,7 +265,10 @@ export async function fetchApplicantCount(postId: string): Promise<number> {
   const { count } = await supabase
     .from("job_applications")
     .select("id", { count: "exact", head: true })
-    .eq("post_id", postId);
+    .eq("post_id", postId)
+    // Withdrawn applications keep their row (2026-12-20) but no
+    // longer count as applicants, matching the old delete.
+    .neq("status", "withdrawn");
   return count || 0;
 }
 
@@ -288,6 +298,31 @@ export async function applyToPost(
     return { ok: false, error: "This job is no longer accepting applications" };
   }
 
+  // One row per applicant and job (unique post_id + applicant_id).
+  // A rejected or withdrawn row is reactivated as a fresh
+  // application instead of inserting a second row: status back to
+  // "new", a fresh date, and decided_at cleared by the trigger.
+  const { data: existing } = await supabase
+    .from("job_applications")
+    .select("id, status")
+    .eq("post_id", postId)
+    .eq("applicant_id", uid)
+    .maybeSingle();
+  if (existing) {
+    if (existing.status !== "rejected" && existing.status !== "withdrawn") {
+      return { ok: true, error: null }; // already applied
+    }
+    const { error } = await supabase
+      .from("job_applications")
+      .update({
+        status: "new",
+        cover_note: coverNote || null,
+        created_at: new Date().toISOString(),
+      })
+      .eq("id", existing.id);
+    return { ok: !error, error: error?.message || null };
+  }
+
   const { error } = await supabase
     .from("job_applications")
     .insert({ post_id: postId, applicant_id: uid, cover_note: coverNote || null });
@@ -298,6 +333,13 @@ export async function applyToPost(
   return { ok: true, error: null };
 }
 
+/**
+ * Withdraw an application (2026-12-20): the row stays with status
+ * "withdrawn" instead of being hard-deleted, so the employer sees
+ * that the candidate withdrew (and gets an in-app notification)
+ * instead of the applicant silently vanishing. CV and contact
+ * access end, exactly like a rejection.
+ */
 export async function withdrawApplication(
   postId: string
 ): Promise<{ ok: boolean; error: string | null }> {
@@ -306,26 +348,24 @@ export async function withdrawApplication(
   if (!uid) return { ok: false, error: "not-signed-in" };
   const { error } = await supabase
     .from("job_applications")
-    .delete()
+    .update({ status: "withdrawn" })
     .eq("post_id", postId)
-    .eq("applicant_id", uid);
+    .eq("applicant_id", uid)
+    .neq("status", "withdrawn");
   return { ok: !error, error: error?.message || null };
 }
 
 /**
- * Step 3.3b: apply again after a rejection. The rejected application
- * is withdrawn and a fresh one is sent, so the employer sees a new
- * application (new date, status "new") instead of the old rejected
- * row. `stage` tells the caller how far it got, so the UI can restore
- * the right state on failure: if withdrawing failed the rejected
- * application still exists; if applying failed after the withdraw,
- * there is currently no application.
+ * Apply again after a rejection or a withdrawal. applyToPost
+ * reactivates the existing row as a fresh application (new date,
+ * status "new"), so the employer considers the candidate from
+ * scratch. `stage` stays in the result shape for callers: a
+ * failure is always at the apply stage now, and the previous
+ * status is untouched, so the UI restores it.
  */
 export async function reapplyToPost(
   postId: string
 ): Promise<{ ok: boolean; error: string | null; stage: "withdraw" | "apply" | null }> {
-  const withdrawn = await withdrawApplication(postId);
-  if (!withdrawn.ok) return { ok: false, error: withdrawn.error, stage: "withdraw" };
   const applied = await applyToPost(postId);
   if (!applied.ok) return { ok: false, error: applied.error, stage: "apply" };
   return { ok: true, error: null, stage: null };
@@ -364,6 +404,9 @@ export async function fetchMyJobs(): Promise<MyJobSummary[]> {
 
   const counts: Record<string, { total: number; nu: number; sh: number }> = {};
   (apps || []).forEach((a: any) => {
+    // Withdrawn rows stay for the employer's Withdrawn list but
+    // never count toward applicant totals.
+    if (a.status === "withdrawn") return;
     const c = counts[a.post_id] || { total: 0, nu: 0, sh: 0 };
     c.total += 1;
     if (a.status === "new") c.nu += 1;
@@ -539,7 +582,8 @@ export async function fetchReceivedApplicationsCount(): Promise<number> {
   const { count } = await supabase
     .from("job_applications")
     .select("id", { count: "exact", head: true })
-    .in("post_id", ids);
+    .in("post_id", ids)
+    .neq("status", "withdrawn");
   return count || 0;
 }
 

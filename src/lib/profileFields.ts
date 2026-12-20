@@ -20,15 +20,22 @@ export const OWN_PROFILE_SELECT =
 
 /**
  * Application statuses that keep an employer's CV access open (Step 1.2).
- * Withdrawing deletes the application row, and "rejected" ends access, so
- * anything not in this list means locked.
+ * "rejected" and "withdrawn" end access, so anything not in this
+ * list means locked. Shared by the contact-access check and the
+ * invite dialog's already-applied marking.
  */
 export const ACTIVE_APPLICATION_STATUSES = ["new", "viewed", "shortlisted", "pending"] as const;
 
-export function hasActiveApplication(statuses: readonly (string | null | undefined)[]): boolean {
-  return statuses.some((s) =>
-    (ACTIVE_APPLICATION_STATUSES as readonly string[]).includes((s ?? "").toLowerCase())
+export function isActiveApplicationStatus(
+  status: string | null | undefined
+): boolean {
+  return (ACTIVE_APPLICATION_STATUSES as readonly string[]).includes(
+    (status ?? "").toLowerCase()
   );
+}
+
+export function hasActiveApplication(statuses: readonly (string | null | undefined)[]): boolean {
+  return statuses.some(isActiveApplicationStatus);
 }
 
 /**

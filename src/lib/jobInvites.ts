@@ -1,6 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { awaitCurrentUserId } from "@/lib/authCache";
 import { fetchMyJobs } from "@/lib/applications";
+import { isActiveApplicationStatus } from "@/lib/profileFields";
 import { recordEmployerUsage } from "@/lib/employerUsage";
 import { inviterLabel } from "@/lib/notificationCopy";
 
@@ -90,12 +91,16 @@ export type InviteCardState =
  * Which invite card an employer sees on a locked candidate
  * profile. Pure: unit-tested.
  *
- * - applied: the candidate applied (contact access is open),
- *   so the unlocked CV view shows instead of the locked card.
- *   When the employer still has open jobs this candidate has
- *   not applied to, a compact "Invite to another job" action
- *   stays available under the CV view (Muhammad, 2026-12-20:
- *   applying to one job must not remove every invite path).
+ * - applied: contact access is open (an active application
+ *   exists), so the unlocked CV view shows instead of the
+ *   locked card. When the employer still has open jobs this
+ *   candidate has not applied to, a compact "Invite to another
+ *   job" action stays available under the CV view (Muhammad,
+ *   2026-12-20: applying to one job must not remove every
+ *   invite path). An invite row with status "applied" is NOT
+ *   enough on its own: once the application ends (withdrawn
+ *   or rejected) access closes and those rows are history, so
+ *   the employer can invite again.
  * - sent: at least one invite is waiting. The card names the
  *   jobs and offers inviting to another job.
  * - declined: every invite was declined and none is waiting.
@@ -117,7 +122,6 @@ export function inviteCardState(
     canInviteAnother: otherOpenJobCount > 0,
   };
   if (hasContactAccess) return applied;
-  if (invites.some((i) => i.status === "applied")) return applied;
   const sent = invites.filter((i) => i.status === "sent");
   if (sent.length > 0) {
     return {
@@ -178,6 +182,36 @@ export interface InviteDialogJob {
 }
 
 /**
+ * Mark invite-dialog jobs from the candidate's applications and
+ * pending invites. Pure: unit-tested.
+ *
+ * Only an ACTIVE application (new, viewed, shortlisted) counts
+ * as already applied. A rejected or withdrawn application
+ * leaves the job invitable again, so an employer can invite
+ * the candidate back after an application ends.
+ */
+export function buildInviteDialogJobs(
+  jobs: readonly { id: string; title: string }[],
+  applications: readonly { post_id: string; status: string | null }[],
+  invites: readonly JobInvite[],
+): InviteDialogJob[] {
+  const appliedIds = new Set(
+    applications
+      .filter((a) => isActiveApplicationStatus(a.status))
+      .map((a) => a.post_id),
+  );
+  const invitedIds = new Set(
+    invites.filter((i) => i.status === "sent").map((i) => i.jobId),
+  );
+  return jobs.map((j) => ({
+    id: j.id,
+    title: j.title || "Job post",
+    alreadyApplied: appliedIds.has(j.id),
+    alreadyInvited: invitedIds.has(j.id),
+  }));
+}
+
+/**
  * Jobs for the invite dialog: the employer's active listings,
  * marking jobs this candidate already applied to (disabled)
  * and jobs with a pending invite.
@@ -193,21 +227,16 @@ export async function fetchInviteDialogJobs(
   const [{ data: apps }, invites] = await Promise.all([
     supabase
       .from("job_applications")
-      .select("post_id")
+      .select("post_id, status")
       .eq("applicant_id", candidateId)
       .in("post_id", jobIds),
     fetchEmployerInvitesForCandidate(candidateId),
   ]);
-  const appliedIds = new Set(((apps ?? []) as { post_id: string }[]).map((a) => a.post_id));
-  const invitedIds = new Set(
-    invites.filter((i) => i.status === "sent").map((i) => i.jobId),
+  return buildInviteDialogJobs(
+    jobs,
+    (apps ?? []) as { post_id: string; status: string | null }[],
+    invites,
   );
-  return jobs.map((j) => ({
-    id: j.id,
-    title: j.title || "Job post",
-    alreadyApplied: appliedIds.has(j.id),
-    alreadyInvited: invitedIds.has(j.id),
-  }));
 }
 
 /**

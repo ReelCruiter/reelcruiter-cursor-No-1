@@ -97,7 +97,7 @@ const formatJobTypes = (raw: string | null) => {
     .join(", ");
 };
 
-type FilterKey = "all" | "new" | "viewed" | "shortlisted" | "rejected";
+type FilterKey = "all" | "new" | "viewed" | "shortlisted" | "rejected" | "withdrawn";
 type SortKey = "newest" | "oldest";
 
 const APPLICANT_STATUS: Record<ApplicationStatus, { label: string; cls: string }> = {
@@ -105,6 +105,7 @@ const APPLICANT_STATUS: Record<ApplicationStatus, { label: string; cls: string }
   viewed: { label: "Reviewed", cls: "bg-muted text-muted-foreground" },
   shortlisted: { label: "Shortlisted", cls: "bg-amber-500/15 text-amber-700 dark:text-amber-400" },
   rejected: { label: "Rejected", cls: "bg-destructive/15 text-destructive" },
+  withdrawn: { label: "Withdrawn", cls: "bg-muted text-muted-foreground ring-1 ring-border" },
 };
 
 const JobApplications = () => {
@@ -167,18 +168,23 @@ const JobApplications = () => {
 
   const counts = useMemo(
     () => ({
-      all: apps.length,
+      // Withdrawn applicants keep their row so the employer can
+      // see who withdrew, but they never count in the pipeline
+      // totals; the Withdrawn chip shows them on request.
+      all: apps.filter((a) => a.status !== "withdrawn").length,
       new: apps.filter((a) => a.status === "new").length,
       viewed: apps.filter((a) => a.status === "viewed").length,
       shortlisted: apps.filter((a) => a.status === "shortlisted").length,
       rejected: apps.filter((a) => a.status === "rejected").length,
+      withdrawn: apps.filter((a) => a.status === "withdrawn").length,
     }),
     [apps],
   );
 
   const visible = useMemo(() => {
     let list = [...apps];
-    if (filter !== "all") list = list.filter((a) => a.status === filter);
+    if (filter === "all") list = list.filter((a) => a.status !== "withdrawn");
+    else list = list.filter((a) => a.status === filter);
     list.sort((a, b) => {
       const da = new Date(a.createdAt).getTime();
       const db = new Date(b.createdAt).getTime();
@@ -200,6 +206,9 @@ const JobApplications = () => {
         // Step 3.2: shortlist/reject decisions notify the candidate.
         shortlisted: "Added to shortlist. Candidate notified",
         rejected: "Applicant rejected. Candidate notified",
+        // Employers never set withdrawn (the candidate does);
+        // the label exists so the record stays exhaustive.
+        withdrawn: "Marked as withdrawn",
       };
       toast.success(labels[status]);
     }
@@ -336,6 +345,7 @@ const JobApplications = () => {
     { key: "shortlisted", label: "Shortlist", ariaLabel: "Shortlisted applicants", n: counts.shortlisted },
     { key: "viewed", label: "Seen", ariaLabel: "Reviewed applicants", n: counts.viewed },
     { key: "rejected", label: "Rejected", ariaLabel: "Rejected applicants", n: counts.rejected },
+    { key: "withdrawn", label: "Withdrawn", ariaLabel: "Withdrawn applicants", n: counts.withdrawn },
   ];
 
   return (
@@ -534,10 +544,16 @@ const JobApplications = () => {
             <div className="text-center py-14 bg-card rounded-xl card-shadow border border-dashed border-border">
               <Briefcase className="w-10 h-10 mx-auto text-muted-foreground mb-3" />
               <p className="text-sm font-semibold">
-                {filter === "all" ? "No applications yet" : `No ${filterTabs.find((t) => t.key === filter)?.label.toLowerCase()} applicants`}
+                {filter === "all"
+                  ? counts.withdrawn > 0
+                    ? "No active applicants"
+                    : "No applications yet"
+                  : `No ${filterTabs.find((t) => t.key === filter)?.label.toLowerCase()} applicants`}
               </p>
               <p className="text-xs text-muted-foreground mt-1 max-w-xs mx-auto">
-                {filter === "all"
+                {filter === "all" && counts.withdrawn > 0
+                  ? "Every applicant so far has withdrawn. Open the Withdrawn tab to see them, or invite them to apply again from their profile."
+                  : filter === "all"
                   ? post.status === "active"
                     ? "Share your job post to start receiving video applications from candidates."
                     : post.status === "expired"
@@ -601,7 +617,11 @@ const JobApplications = () => {
                               <MessageSquare className="w-3.5 h-3.5" /> Message
                             </Link>
                           </Button>
-                          {a.status !== "shortlisted" && (
+                          {/* A withdrawn application is closed: no
+                              shortlist, reject or review actions.
+                              The candidate can apply again or be
+                              invited from their profile. */}
+                          {a.status !== "withdrawn" && a.status !== "shortlisted" && (
                             <Button
                               type="button"
                               size="sm"
@@ -612,7 +632,7 @@ const JobApplications = () => {
                               <Star className="w-3.5 h-3.5" /> Shortlist
                             </Button>
                           )}
-                          {a.status !== "rejected" && (
+                          {a.status !== "withdrawn" && a.status !== "rejected" && (
                             <Button
                               type="button"
                               size="sm"
@@ -623,16 +643,18 @@ const JobApplications = () => {
                               <X className="w-3.5 h-3.5" /> Reject
                             </Button>
                           )}
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            className="h-8 text-muted-foreground ml-auto"
-                            disabled={a.status === "viewed"}
-                            onClick={() => setStatus(a.id, "viewed")}
-                          >
-                            {a.status === "viewed" ? "Reviewed" : "Mark reviewed"}
-                          </Button>
+                          {a.status !== "withdrawn" && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-8 text-muted-foreground ml-auto"
+                              disabled={a.status === "viewed"}
+                              onClick={() => setStatus(a.id, "viewed")}
+                            >
+                              {a.status === "viewed" ? "Reviewed" : "Mark reviewed"}
+                            </Button>
+                          )}
                         </div>
                       </div>
                     </div>

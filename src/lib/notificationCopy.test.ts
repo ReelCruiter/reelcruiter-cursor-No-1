@@ -11,6 +11,7 @@ import {
   markReadLocally,
   notificationHeadline,
   notificationPath,
+  withdrawnNotificationFor,
 } from "./notificationCopy";
 
 describe("formatBadgeCount (Step 3.2: 9+ cap)", () => {
@@ -188,6 +189,70 @@ describe("decision copy and deep-links", () => {
   it("decision notifications open the candidate's applications", () => {
     expect(notificationPath("application_shortlisted", "emp-1", "post-1")).toBe("/applications");
     expect(notificationPath("application_rejected", "emp-1", "post-1")).toBe("/applications");
+  });
+
+  it("withdrawn headline names the candidate and the job", () => {
+    expect(
+      notificationHeadline("application_withdrawn", "Sara", { jobTitle: "Barista" }),
+    ).toBe("Sara withdrew their application for Barista");
+    expect(notificationHeadline("application_withdrawn", "Sara")).toBe(
+      "Sara withdrew their application",
+    );
+    expect(
+      notificationHeadline("application_withdrawn", "Sara", { jobTitle: "Barista" }),
+    ).not.toMatch(/[—–]/);
+  });
+
+  it("withdrawn notifications open the job's applicants page", () => {
+    expect(notificationPath("application_withdrawn", "cand-1", "post-1")).toBe(
+      "/my-jobs/post-1/applications",
+    );
+    expect(notificationPath("application_withdrawn", "cand-1", null)).toBe("/my-jobs");
+  });
+
+  it("withdrawn is not a candidate decision notification", () => {
+    expect(isDecisionNotification("application_withdrawn")).toBe(false);
+  });
+});
+
+describe("withdrawnNotificationFor (mirrors the database trigger)", () => {
+  it("withdrawing from any active status notifies the employer", () => {
+    for (const from of ["new", "viewed", "shortlisted"] as const) {
+      expect(withdrawnNotificationFor(from, "withdrawn", "Barista")).toEqual({
+        type: "application_withdrawn",
+        message: "Barista",
+      });
+    }
+  });
+
+  it("same-status saves and other moves never notify", () => {
+    expect(withdrawnNotificationFor("withdrawn", "withdrawn", "Barista")).toBeNull();
+    expect(withdrawnNotificationFor("withdrawn", "new", "Barista")).toBeNull();
+    expect(withdrawnNotificationFor("new", "shortlisted", "Barista")).toBeNull();
+    expect(withdrawnNotificationFor("rejected", "withdrawn", "Barista")).toEqual({
+      type: "application_withdrawn",
+      message: "Barista",
+    });
+  });
+
+  it("stores a trimmed job-title snapshot, capped at 140 chars", () => {
+    expect(withdrawnNotificationFor("new", "withdrawn", "  Barista  ")?.message).toBe("Barista");
+    expect(withdrawnNotificationFor("new", "withdrawn", "")?.message).toBeNull();
+    expect(withdrawnNotificationFor("new", "withdrawn", "x".repeat(200))?.message).toHaveLength(140);
+  });
+
+  it("push edge function carries the withdrawn copy and hiring URL", () => {
+    const push = readFileSync(
+      "supabase/functions/process-notification-push/index.ts",
+      "utf8",
+    );
+    expect(push).toContain('"application_withdrawn"');
+    expect(push).toContain('title: "Application withdrawn"');
+    expect(push).toContain("withdrew their application for");
+    expect(push).toContain(
+      'row.type === "application" || row.type === "application_withdrawn"',
+    );
+    expect(push).not.toContain("Unauthorized");
   });
 
   it("invite headline names the person and their company", () => {

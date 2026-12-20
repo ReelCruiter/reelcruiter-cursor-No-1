@@ -324,7 +324,7 @@ const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPos
     try {
       if (pendingConfirm === "withdraw") {
         const previousStatus = applicationStatus;
-        setStatus(post.id, null);
+        setStatus(post.id, "withdrawn");
         const res = await withdrawApplication(post.id);
         if (!res.ok) {
           setStatus(post.id, previousStatus);
@@ -335,12 +335,13 @@ const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPos
         return;
       }
       if (pendingConfirm === "reapply") {
+        const previousStatus = applicationStatus;
         setStatus(post.id, "new");
         const res = await reapplyToPost(post.id);
         if (!res.ok) {
-          // Withdraw failed → the rejected application still exists.
-          // Apply failed after withdrawing → no application remains.
-          setStatus(post.id, res.stage === "withdraw" ? "rejected" : null);
+          // Reactivation failed: the rejected or withdrawn
+          // application is untouched, so restore its status.
+          setStatus(post.id, previousStatus);
           toast.error(res.error || "Could not apply again");
         } else {
           toast.success("Application sent again");
@@ -829,6 +830,8 @@ const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPos
                   ? "Manage Job"
                   : applyState.kind === "rejected"
                   ? `Not selected. Apply again to ${post.jobTitle || "this job"}`
+                  : applyState.kind === "withdrawn"
+                  ? `Withdrawn. Apply again to ${post.jobTitle || "this job"}`
                   : applyState.buttonLabel
               }
               className={`basis-full flex items-center justify-center gap-1.5 text-sm font-semibold px-4 py-2 rounded-lg transition-colors ${
@@ -857,7 +860,7 @@ const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPos
           pendingConfirm === "withdraw"
             ? withdrawConfirmation()
             : pendingConfirm === "reapply"
-            ? reapplyConfirmation({ jobTitle: post.jobTitle, companyName: post.userName })
+            ? reapplyConfirmation({ jobTitle: post.jobTitle, companyName: post.userName, previousStatus: applicationStatus === "withdrawn" ? "withdrawn" : "rejected" })
             : applyConfirmation({ jobTitle: post.jobTitle, companyName: post.userName })
         }
         busy={confirmBusy}
