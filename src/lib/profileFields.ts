@@ -89,11 +89,17 @@ export async function fetchCandidateContactAccess(candidateId: string): Promise<
  * candidate signals still apply).
  */
 export async function fetchCandidateHasResume(candidateId: string): Promise<boolean> {
-  const { data, error } = await supabase.rpc("candidate_has_resume", {
-    candidate_id: candidateId,
-  });
-  if (error) return false;
-  return data === true;
+  try {
+    const { data, error } = await supabase.rpc("candidate_has_resume", {
+      candidate_id: candidateId,
+    });
+    if (error) return false;
+    return data === true;
+  } catch {
+    // A failed signal lookup must never break the profile page:
+    // the other candidate signals still decide the view.
+    return false;
+  }
 }
 
 export async function fetchCandidateResumeRef(candidateId: string): Promise<string> {

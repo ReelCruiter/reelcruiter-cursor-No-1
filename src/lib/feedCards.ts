@@ -151,6 +151,18 @@ export function feedCountLabelFromCounts(
   return parts.length ? parts.join(" · ") : "0 jobs found";
 }
 
+/**
+ * Neutral label while the first feed load is still in flight.
+ * Counts must never claim "0 jobs found" before the fetch has
+ * completed: an empty result and a pending result look the
+ * same in the totals, so the label says loading instead.
+ */
+export function feedLoadingLabel(opts: { segment: FeedSegment; isHiring: boolean }): string {
+  if (!opts.isHiring && opts.segment === "jobs") return "Loading jobs…";
+  if (!opts.isHiring && opts.segment === "community") return "Loading posts…";
+  return "Loading posts…";
+}
+
 /** Count label from an in-memory post list (pre-pagination callers). */
 export function feedCountLabel(
   posts: KindFields[],

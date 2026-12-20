@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useId, useState, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { awaitCurrentUserId } from "@/lib/authCache";
 
@@ -79,26 +79,40 @@ export const useFollow = (targetUserId: string | null | undefined) => {
 
   // Realtime: keep counts and isFollowing in sync when anyone follows/unfollows
   // this user, or the viewer follows/unfollows others.
+  // The channel topic must be unique per hook instance: supabase-js
+  // returns the existing channel for a duplicate topic, and adding
+  // postgres_changes callbacks after subscribe() throws. Two
+  // useFollow instances for the same user (profile page plus the
+  // invite dialog) crashed every public profile that way.
+  const instanceId = useId().replace(/[^a-zA-Z0-9]/g, "");
   useEffect(() => {
     if (!targetUserId) return;
-    const channel = supabase
-      .channel(`user_follows:${targetUserId}`)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "user_follows" },
-        (payload) => {
-          const row: any = (payload as any).new ?? (payload as any).old;
-          if (!row) return;
-          if (row.follower_id === targetUserId || row.following_id === targetUserId) {
-            refresh();
-          }
-        },
-      )
-      .subscribe();
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    try {
+      channel = supabase
+        .channel(`user_follows:${targetUserId}:${instanceId}`)
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "user_follows" },
+          (payload) => {
+            const row: any = (payload as any).new ?? (payload as any).old;
+            if (!row) return;
+            if (row.follower_id === targetUserId || row.following_id === targetUserId) {
+              refresh();
+            }
+          },
+        )
+        .subscribe();
+    } catch {
+      // Realtime is an enhancement: counts still refresh on mount
+      // and after follow actions, so a subscription failure must
+      // never take the page down.
+      channel = null;
+    }
     return () => {
-      supabase.removeChannel(channel);
+      if (channel) void supabase.removeChannel(channel);
     };
-  }, [targetUserId, refresh]);
+  }, [targetUserId, refresh, instanceId]);
 
   const follow = async () => {
     if (!currentUserId || !targetUserId || currentUserId === targetUserId) return { error: "Not signed in" };

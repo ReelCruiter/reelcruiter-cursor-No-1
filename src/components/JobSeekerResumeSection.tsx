@@ -22,7 +22,7 @@ import { blurToggleMessage, shouldReprocessStoredCv } from "@/lib/resumeBlurSett
 import { cvHelperCopy } from "@/lib/resumeCopy";
 
 interface JobSeekerResumeSectionProps {
-  variant: "profile" | "edit";
+  variant: "profile" | "edit" | "upload";
 }
 
 const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
@@ -116,9 +116,11 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
   // Step 3.4b: honest copy per state — auto-fill is first-upload only;
   // replacing a CV swaps the file and leaves the profile untouched.
   const introCopy =
-    variant === "edit"
-      ? cvHelperCopy(hasResume)
-      : "Recruiters can open your full CV from this section.";
+    variant === "upload"
+      ? "Employers see your CV only after you apply. Add or update it here."
+      : variant === "edit"
+        ? cvHelperCopy(hasResume)
+        : "Recruiters can open your full CV from this section.";
 
   const body = (
     <>
@@ -180,7 +182,7 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
               onClick={() => fileInputRef.current?.click()}
             >
               <UploadIcon className="w-4 h-4 mr-2" />
-              {uploading ? "Uploading…" : "Replace PDF"}
+              {uploading ? "Uploading…" : variant === "upload" ? "Update your CV" : "Replace PDF"}
             </Button>
             <AlertDialog>
               <AlertDialogTrigger asChild>
@@ -232,7 +234,7 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
             className="min-w-[140px]"
           >
             <UploadIcon className="w-4 h-4 mr-2" />
-            {uploading ? "Uploading…" : "Upload PDF"}
+            {uploading ? "Uploading…" : variant === "upload" ? "Upload your CV" : "Upload PDF"}
           </Button>
         </div>
       )}
@@ -250,12 +252,12 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
     </>
   );
 
-  if (variant === "profile") {
+  if (variant === "profile" || variant === "upload") {
     return (
       <section className="mt-4 bg-background rounded-2xl px-5 py-5 card-shadow">
         <h2 className="font-heading font-extrabold text-foreground text-[15px] flex items-center gap-2 mb-3">
           <FileText className="w-4 h-4 text-primary" />
-          Resume (PDF)
+          {variant === "upload" ? "Your CV" : "Resume (PDF)"}
         </h2>
         <div className="space-y-3">{body}</div>
       </section>

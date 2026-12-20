@@ -3,7 +3,7 @@ import VideoPostCard from "@/components/VideoPostCard";
 import EmptyState from "@/components/EmptyState";
 import { FeedSkeleton } from "@/components/skeletons/FeedSkeleton";
 import { jobTypes, jobTypeLabels } from "@/lib/models";
-import { withoutPosts, countByKind, feedCountLabelFromCounts } from "@/lib/feedCards";
+import { withoutPosts, countByKind, feedCountLabelFromCounts, feedLoadingLabel } from "@/lib/feedCards";
 import { countries } from "@/lib/locations";
 import { useCitiesForCountry } from "@/lib/useCitiesForCountry";
 import { jobCategories } from "@/lib/categories";
@@ -335,17 +335,24 @@ const Feed = () => {
   // stopped early.
   const countLabel = useMemo(
     () =>
-      feedMode === "search"
-        ? feedCountLabelFromCounts(countByKind(filtered), {
-            segment,
-            isHiring,
-            truncated: feedTruncated,
-          })
-        : feedCountLabelFromCounts(feedTotals, { segment, isHiring }),
-    [feedMode, filtered, feedTotals, feedTruncated, segment, isHiring]
+      // Until the first load completes the totals are still
+      // zero, so a count label would falsely claim "0 jobs
+      // found". Show a neutral loading label instead.
+      !feedLoaded
+        ? feedLoadingLabel({ segment, isHiring })
+        : feedMode === "search"
+          ? feedCountLabelFromCounts(countByKind(filtered), {
+              segment,
+              isHiring,
+              truncated: feedTruncated,
+            })
+          : feedCountLabelFromCounts(feedTotals, { segment, isHiring }),
+    [feedLoaded, feedMode, filtered, feedTotals, feedTruncated, segment, isHiring]
   );
 
-  const postsLoading = feedLoading && filtered.length === 0;
+  // feedLoaded starts false before the first fetch even begins,
+  // so treat that as loading too: no empty state may flash.
+  const postsLoading = (feedLoading || !feedLoaded) && filtered.length === 0;
 
   // Recommended jobs for job seekers, based on profile city/country
   const recommended = useMemo(() => {
