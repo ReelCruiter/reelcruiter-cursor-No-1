@@ -206,8 +206,24 @@ describe("UserProfile public candidate profile", () => {
     expect(await screen.findByText("Ali Hassan")).toBeInTheDocument();
     expect(await screen.findByText("See their full CV")).toBeInTheDocument();
     expect(
-      screen.getByText(/to apply to see their full CV, including/),
+      screen.getAllByText(/to apply to see their full CV, including/).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("locked CV state shows a placeholder and the new-model invite card", async () => {
+    render(<UserProfile />);
+    expect(
+      await screen.findByText("CV preview not available yet"),
     ).toBeInTheDocument();
+    expect(
+      screen.getByText(/has a CV on Reelcruiter, but the preview copy is not ready yet/),
+    ).toBeInTheDocument();
+    expect(screen.getByText("See their full CV")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Invite to apply" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/right for your team/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Save to talent/)).not.toBeInTheDocument();
   });
 
   it("renders when the resume RPC throws", async () => {
