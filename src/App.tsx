@@ -55,7 +55,7 @@ const App = () => (
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
-          <Sonner richColors closeButton position="top-center" />
+          <Sonner richColors closeButton />
           <BrowserRouter>
             <LastActivePing />
             <NotificationListener />

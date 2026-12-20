@@ -413,14 +413,14 @@ const Notifications = () => {
               if (n.type === "application") {
                 secondary = jobTitle ? `Job: ${jobTitle}` : null;
               } else if (withdrawn) {
-                secondary = "Tap to review your applicants. You can invite them to apply again from their profile.";
+                secondary = "Review your applicants. You can invite them to apply again from their profile.";
               } else if (invite) {
-                secondary = "Tap to view the job and apply.";
+                secondary = "View the job and apply.";
               } else if (decision) {
                 secondary =
                   n.type === "application_shortlisted"
-                    ? `Good news from ${name}. Tap to see your application.`
-                    : "Tap to see your applications.";
+                    ? `Good news from ${name}. See your application.`
+                    : "See your applications.";
               } else if (n.type === "comment" && n.message) {
                 secondary = `"${n.message}"`;
               } else if (n.message && n.message.trim() && n.message.trim() !== headline) {

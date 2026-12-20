@@ -386,7 +386,7 @@ const UserProfile = () => {
   if (!profile && userPosts.length === 0) {
     return (
       <Layout>
-        <div className="container py-20 text-center">
+        <div className="container py-20 min-h-[60dvh] flex flex-col items-center justify-center text-center">
           <p className="text-lg text-muted-foreground">User not found</p>
           <button onClick={() => navigate("/feed", { replace: true })} className="mt-4 text-primary hover:underline text-sm">
             Back to Feed
@@ -398,7 +398,7 @@ const UserProfile = () => {
 
   return (
     <Layout>
-      <div className="container py-6 max-w-2xl">
+      <div className="container py-6 max-w-2xl lg:max-w-3xl">
         <button
           onClick={() => navigate(-1)}
           className="flex items-center gap-2 h-10 text-sm text-muted-foreground hover:text-foreground mb-4 transition-colors"
@@ -409,8 +409,13 @@ const UserProfile = () => {
 
         {/* Header */}
         <header className="bg-background rounded-2xl card-shadow px-5 py-6">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <div className="flex items-start gap-4 min-w-0 flex-1">
+          {/* The identity block keeps a minimum width from sm up
+              so the action buttons can never crush the name into
+              a sliver; when space runs out the buttons wrap below
+              instead (2026-12-20 desktop audit: the name column
+              collapsed to about 55px and wrapped mid-word). */}
+          <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
+            <div className="flex items-start gap-4 min-w-0 flex-1 sm:min-w-[260px]">
               <UserAvatar
                 src={displayAvatar}
                 name={displayName}
@@ -448,7 +453,7 @@ const UserProfile = () => {
                   disabled={loading}
                   variant={isFollowing ? "secondary" : "default"}
                   size="sm"
-                  className="flex-1 min-w-[7rem] sm:flex-none"
+                  className="flex-1 min-w-[7rem] sm:flex-none sm:min-w-0"
                 >
                   {isFollowing ? (
                     <><UserCheck className="w-4 h-4 mr-1.5" /> Following</>
@@ -458,7 +463,7 @@ const UserProfile = () => {
                 </Button>
                 <Link
                   to={`/messages?to=${userId}`}
-                  className="flex flex-1 min-w-[7rem] sm:flex-none items-center justify-center gap-2 px-3 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:opacity-90 transition-opacity"
+                  className="flex flex-1 min-w-[7rem] sm:flex-none sm:min-w-0 items-center justify-center gap-2 px-3 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:opacity-90 transition-opacity"
                 >
                   <MessageSquare className="w-4 h-4" />
                   Message
@@ -467,7 +472,7 @@ const UserProfile = () => {
                   onClick={() => shareProfile({ userId: userId!, name: displayName })}
                   variant="secondary"
                   size="sm"
-                  className="flex-1 min-w-[7rem] sm:flex-none"
+                  className="flex-1 min-w-[7rem] sm:flex-none sm:min-w-0"
                 >
                   <Share2 className="w-4 h-4 mr-1.5" /> Share
                 </Button>

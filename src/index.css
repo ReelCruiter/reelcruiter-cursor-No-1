@@ -134,6 +134,27 @@
     scrollbar-width: none;
   }
 
+  /* Conversation list names (Messages): one truncated line on
+     mobile, up to two lines from sm up so names stop
+     truncating heavily in the list pane (2026-12-20 desktop
+     audit). A plain media query, because utility order cannot
+     express the truncate-to-clamp switch reliably. */
+  .conversation-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  @media (min-width: 640px) {
+    .conversation-name {
+      white-space: normal;
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      overflow-wrap: break-word;
+    }
+  }
+
   /* Landing page — lightweight motion (respects reduced motion below) */
   .landing-mesh {
     background-image:

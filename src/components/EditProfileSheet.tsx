@@ -213,13 +213,17 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
 
   return (
     <Sheet open={open} onOpenChange={handleOpenChange}>
-      <SheetContent side="right" className="w-full sm:max-w-xl overflow-y-auto">
-        <SheetHeader>
+      {/* From sm up the drawer is a fixed column: header and
+          Save footer stay put and only the form scrolls, so
+          Save and Close never scroll away on tablet/desktop
+          (2026-12-20 audit). Mobile keeps the single scroll. */}
+      <SheetContent side="right" className="w-full sm:max-w-xl overflow-y-auto sm:overflow-hidden sm:flex sm:flex-col">
+        <SheetHeader className="sm:shrink-0 sm:pb-4 sm:border-b sm:border-border/60">
           <SheetTitle>Edit Profile</SheetTitle>
           <SheetDescription>Update your profile details. Changes are saved instantly.</SheetDescription>
         </SheetHeader>
 
-        <div className="space-y-8 py-6">
+        <div className="space-y-8 py-6 sm:flex-1 sm:min-h-0 sm:overflow-y-auto sm:pr-1">
           {/* Avatar — personal photo is shown in Job Seeker mode only.
               In Hiring mode, the company logo (below) is the main avatar. */}
           {!isHiring && (
@@ -608,7 +612,7 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
           </div>
         )}
 
-        <SheetFooter>
+        <SheetFooter className="sm:shrink-0 sm:pt-4 sm:border-t sm:border-border/60 sm:bg-background">
           <Button
             disabled={saving}
             onClick={async () => {

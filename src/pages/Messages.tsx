@@ -345,7 +345,7 @@ const Messages = () => {
           <div
             className={`flex-shrink-0 flex-col bg-background/30 border-border/60 ${
               selectedId
-                ? "hidden sm:flex sm:w-[340px] border-r"
+                ? "hidden sm:flex sm:w-[340px] lg:w-[400px] border-r"
                 : "flex w-full flex-1"
             }`}
           >
@@ -381,13 +381,13 @@ const Messages = () => {
             </div>
 
             {/* List */}
-            <div className="flex-1 overflow-y-auto pb-3 bg-background">
+            <div className="flex-1 overflow-y-auto overflow-x-hidden pb-3 bg-background">
               {loading ? (
                 <div className="space-y-2 px-4 pt-2">
                   {Array.from({ length: 5 }).map((_, i) => (
                     <div key={i} className="flex items-center gap-4 py-3 animate-pulse">
-                      <div className="w-14 h-14 rounded-2xl bg-muted" />
-                      <div className="flex-1 space-y-2">
+                      <div className="w-14 h-14 rounded-2xl bg-muted flex-shrink-0" />
+                      <div className="flex-1 min-w-0 space-y-2">
                         <div className="h-3 w-1/2 rounded bg-muted" />
                         <div className="h-2.5 w-3/4 rounded bg-muted/70" />
                       </div>
@@ -445,7 +445,7 @@ const Messages = () => {
                         />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-start justify-between gap-2">
-                            <span className="font-heading font-extrabold text-[15px] leading-tight text-foreground truncate">
+                            <span className="conversation-name font-heading font-extrabold text-[15px] leading-tight text-foreground" title={conv.otherUserName}>
                               {conv.otherUserName}
                             </span>
                             <span className="flex items-center gap-1 flex-shrink-0 text-[12px] font-medium text-muted-foreground pt-0.5">
@@ -551,7 +551,7 @@ const Messages = () => {
                 </div>
 
                 {/* Messages */}
-                <div className="flex-1 overflow-y-auto px-3 sm:px-5 py-4 space-y-4 bg-gradient-to-b from-background/40 via-background/20 to-background/40">
+                <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-3 sm:px-5 py-4 space-y-4 bg-gradient-to-b from-background/40 via-background/20 to-background/40">
                   {msgLoading ? (
                     <div className="space-y-3">
                       {Array.from({ length: 4 }).map((_, i) => (
@@ -561,7 +561,7 @@ const Messages = () => {
                       ))}
                     </div>
                   ) : messages.length === 0 ? (
-                    <div className="h-full flex flex-col items-center justify-center text-center py-12">
+                    <div className="min-h-full flex flex-col items-center justify-center text-center py-6">
                       <div className="w-20 h-20 rounded-3xl bg-gradient-to-br from-primary/20 via-accent/15 to-primary/10 flex items-center justify-center mb-4 shadow-lg">
                         <MessageSquarePlus className="w-9 h-9 text-primary" />
                       </div>
