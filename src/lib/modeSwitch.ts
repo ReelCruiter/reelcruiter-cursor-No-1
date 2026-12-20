@@ -73,6 +73,42 @@ export function shouldAutoSwitchForPendingInvite(input: {
 }
 
 /**
+ * Job-page safety, widened (Muhammad, 2026-12-20): links from
+ * emails sent before ?mode= existed carry no parameter, so the
+ * job page itself must recognise a candidate landing. A viewer
+ * in employer view who is tied to this job as a candidate, by
+ * any invite (sent, applied or declined) or by an active
+ * application, belongs on the job-seeker side. The job owner
+ * never switches on their own job, and plain Feed browsing to
+ * a job with no such relationship never switches.
+ */
+export function shouldAutoSwitchToSeekerForJob(input: {
+  hasInviteRelationship: boolean;
+  hasActiveApplication: boolean;
+  isOwnPost: boolean;
+  activeMode: UserMode | null;
+}): boolean {
+  return (
+    input.activeMode === "hiring" &&
+    !input.isOwnPost &&
+    (input.hasInviteRelationship || input.hasActiveApplication)
+  );
+}
+
+/**
+ * Routes that belong to one side only. They are unreachable
+ * from the other side's tabs, so landing on one in the wrong
+ * view only happens through a link or a stale bookmark, and
+ * the view switches to match. Everything else returns null
+ * and never forces a switch.
+ */
+export function routeModeRequirement(pathname: string): UserMode | null {
+  if (pathname === "/applications") return "job_seeker";
+  if (pathname === "/my-jobs" || pathname.startsWith("/my-jobs/")) return "hiring";
+  return null;
+}
+
+/**
  * Mode-separated Alerts (Muhammad, 2026-12-20): the employer
  * side shows only employer notifications, the job-seeker side
  * only job-seeker notifications. Neutral events (no

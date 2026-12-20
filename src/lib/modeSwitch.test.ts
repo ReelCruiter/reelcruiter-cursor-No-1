@@ -7,7 +7,9 @@ import {
   parseModeParam,
   postLoginReturnPath,
   resolveModeSwitch,
+  routeModeRequirement,
   shouldAutoSwitchForPendingInvite,
+  shouldAutoSwitchToSeekerForJob,
 } from "@/lib/modeSwitch";
 
 describe("parseModeParam", () => {
@@ -236,15 +238,16 @@ describe("mode switching wiring", () => {
   it("Layout applies mode deep links on every signed-in page", () => {
     expect(layout).toContain("useModeDeepLink()");
     expect(hook).toContain("resolveModeSwitch");
-    expect(hook).toContain("switchMode(decision.targetMode)");
-    expect(hook).toContain("modeSwitchToast(decision.targetMode)");
+    expect(hook).toContain("runSwitch(decision.targetMode)");
+    expect(hook).toContain("routeModeRequirement(location.pathname)");
     expect(hook).toContain("modeSwitchToast(targetMode)");
     expect(hook).toContain('next.delete("mode")');
     expect(hook).toContain("replace: true");
   });
 
   it("the job page auto-switches invited viewers and guards Apply", () => {
-    expect(postDetail).toContain("shouldAutoSwitchForPendingInvite");
+    expect(postDetail).toContain("shouldAutoSwitchToSeekerForJob");
+    expect(postDetail).toContain("fetchViewerInviteForJob");
     expect(postDetail).toContain('if (activeMode === "hiring")');
     expect(postDetail).toContain("switchToSeekerSide");
     expect(card).toContain('if (activeMode === "hiring")');
@@ -282,7 +285,7 @@ describe("mode switching wiring", () => {
     // deep-link hook), pending-invite auto-switch and the
     // Apply guard all speak through modeSwitchToast.
     expect(modeSwitcher).toContain("toast.success(modeSwitchToast(next))");
-    expect(hook).toContain("toast.success(modeSwitchToast(decision.targetMode))");
+    expect(hook).toContain("toast.success(modeSwitchToast(targetMode))");
     expect(postDetail).toContain('toast.success(modeSwitchToast("job_seeker"))');
     expect(card).toContain('toast.success(modeSwitchToast("job_seeker"))');
     for (const src of [modeSwitcher, hook, postDetail, card]) {
@@ -300,5 +303,89 @@ describe("mode switching wiring", () => {
     expect(push).toContain("role_context");
     expect(push).toContain("withModeParam(url, modeParam)");
     expect(push).toContain('row.type === "invite"');
+  });
+});
+
+describe("shouldAutoSwitchToSeekerForJob", () => {
+  it("switches a hiring viewer with an invite relationship (any status)", () => {
+    expect(
+      shouldAutoSwitchToSeekerForJob({
+        hasInviteRelationship: true,
+        hasActiveApplication: false,
+        isOwnPost: false,
+        activeMode: "hiring",
+      }),
+    ).toBe(true);
+  });
+
+  it("switches a hiring viewer with an active application", () => {
+    expect(
+      shouldAutoSwitchToSeekerForJob({
+        hasInviteRelationship: false,
+        hasActiveApplication: true,
+        isOwnPost: false,
+        activeMode: "hiring",
+      }),
+    ).toBe(true);
+  });
+
+  it("never switches the job owner", () => {
+    expect(
+      shouldAutoSwitchToSeekerForJob({
+        hasInviteRelationship: true,
+        hasActiveApplication: true,
+        isOwnPost: true,
+        activeMode: "hiring",
+      }),
+    ).toBe(false);
+  });
+
+  it("does not switch plain browsing with no relationship", () => {
+    expect(
+      shouldAutoSwitchToSeekerForJob({
+        hasInviteRelationship: false,
+        hasActiveApplication: false,
+        isOwnPost: false,
+        activeMode: "hiring",
+      }),
+    ).toBe(false);
+  });
+
+  it("does not switch in seeker mode or while the mode is unknown", () => {
+    expect(
+      shouldAutoSwitchToSeekerForJob({
+        hasInviteRelationship: true,
+        hasActiveApplication: true,
+        isOwnPost: false,
+        activeMode: "job_seeker",
+      }),
+    ).toBe(false);
+    expect(
+      shouldAutoSwitchToSeekerForJob({
+        hasInviteRelationship: true,
+        hasActiveApplication: true,
+        isOwnPost: false,
+        activeMode: null,
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("routeModeRequirement", () => {
+  it("names the job-seeker side for /applications", () => {
+    expect(routeModeRequirement("/applications")).toBe("job_seeker");
+  });
+
+  it("names the employer side for /my-jobs and its children", () => {
+    expect(routeModeRequirement("/my-jobs")).toBe("hiring");
+    expect(routeModeRequirement("/my-jobs/abc/applications")).toBe("hiring");
+  });
+
+  it("leaves shared routes alone", () => {
+    expect(routeModeRequirement("/feed")).toBeNull();
+    expect(routeModeRequirement("/post/abc")).toBeNull();
+    expect(routeModeRequirement("/messages")).toBeNull();
+    expect(routeModeRequirement("/notifications")).toBeNull();
+    expect(routeModeRequirement("/my-jobs-archive")).toBeNull();
   });
 });
