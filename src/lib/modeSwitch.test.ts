@@ -1,8 +1,11 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  MODE_TOAST_DURATION_MS,
+  afterDestinationSettles,
   countBadgeNotifications,
   modeSwitchToast,
+  modeSwitchToastOptions,
   notificationVisibleInMode,
   parseModeParam,
   postLoginReturnPath,
@@ -98,6 +101,37 @@ describe("modeSwitchToast", () => {
     if (decision.action === "switch") {
       expect(modeSwitchToast(decision.targetMode)).toBe("You're viewing as an employer");
     }
+  });
+
+  it("stays on screen for 3000ms so a cold landing cannot miss it", () => {
+    expect(MODE_TOAST_DURATION_MS).toBe(3000);
+    expect(modeSwitchToastOptions()).toEqual({ duration: 3000 });
+  });
+});
+
+describe("afterDestinationSettles", () => {
+  it("fires only after two animation frames, exactly once", () => {
+    const frames: Array<() => void> = [];
+    const raf = vi
+      .spyOn(globalThis, "requestAnimationFrame")
+      .mockImplementation((cb: FrameRequestCallback) => {
+        frames.push(() => cb(0));
+        return frames.length;
+      });
+    const callback = vi.fn();
+
+    afterDestinationSettles(callback);
+    expect(callback).not.toHaveBeenCalled();
+
+    // First frame: route committed, not yet painted.
+    frames.shift()?.();
+    expect(callback).not.toHaveBeenCalled();
+
+    // Second frame: destination painted, callback fires once.
+    frames.shift()?.();
+    expect(callback).toHaveBeenCalledTimes(1);
+
+    raf.mockRestore();
   });
 });
 
@@ -284,10 +318,22 @@ describe("mode switching wiring", () => {
     // Manual Settings switch, deep links, push taps (via the
     // deep-link hook), pending-invite auto-switch and the
     // Apply guard all speak through modeSwitchToast.
-    expect(modeSwitcher).toContain("toast.success(modeSwitchToast(next))");
-    expect(hook).toContain("toast.success(modeSwitchToast(targetMode))");
-    expect(postDetail).toContain('toast.success(modeSwitchToast("job_seeker"))');
-    expect(card).toContain('toast.success(modeSwitchToast("job_seeker"))');
+    expect(modeSwitcher).toContain(
+      "toast.success(modeSwitchToast(next), modeSwitchToastOptions())",
+    );
+    expect(hook).toContain(
+      "toast.success(modeSwitchToast(targetMode), modeSwitchToastOptions())",
+    );
+    expect(postDetail).toContain(
+      'toast.success(modeSwitchToast("job_seeker"), modeSwitchToastOptions())',
+    );
+    expect(card).toContain(
+      'toast.success(modeSwitchToast("job_seeker"), modeSwitchToastOptions())',
+    );
+    // Link landings defer the pop-up until the destination
+    // settles; direct actions keep immediate feedback.
+    expect(hook).toContain("afterDestinationSettles");
+    expect(postDetail).toContain("switchToSeekerSide(true)");
     for (const src of [modeSwitcher, hook, postDetail, card]) {
       expect(src).not.toContain("Now using");
       expect(src).not.toContain("Switched to");

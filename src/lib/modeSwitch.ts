@@ -59,6 +59,36 @@ export function modeSwitchToast(targetMode: UserMode): string {
 }
 
 /**
+ * How long the side pop-up stays on screen. Longer than the
+ * toast default: on a cold link landing the user may still
+ * be taking in the page, and Muhammad must always be told
+ * which side he landed on (2026-12-20: the switch happened
+ * but he saw no pop-up). Applied only at modeSwitchToast
+ * call sites; other toasts keep the global default.
+ */
+export const MODE_TOAST_DURATION_MS = 3000;
+
+export function modeSwitchToastOptions(): { duration: number } {
+  return { duration: MODE_TOAST_DURATION_MS };
+}
+
+/**
+ * Run a callback once the destination of a link landing has
+ * settled on screen: two animation frames, so the route has
+ * committed and painted before the callback fires. Used to
+ * defer the side pop-up on deep-link landings, so its full
+ * display time runs while the user is looking at the final
+ * page instead of expiring during boot and loading.
+ */
+export function afterDestinationSettles(callback: () => void): void {
+  if (typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(() => requestAnimationFrame(callback));
+  } else {
+    setTimeout(callback, 0);
+  }
+}
+
+/**
  * Job-page safety: a viewer with a pending invite for the job
  * being viewed belongs on the job-seeker side so the invite
  * banner and Apply work in seeker context. The job owner

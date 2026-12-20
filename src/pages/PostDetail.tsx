@@ -26,7 +26,12 @@ import { sharePost } from "@/lib/sharePost";
 import { maskContactDetails } from "@/lib/maskContactDetails";
 import { useProfileStore } from "@/lib/profileStore";
 import { useUserMode } from "@/lib/userMode";
-import { modeSwitchToast, shouldAutoSwitchToSeekerForJob } from "@/lib/modeSwitch";
+import {
+  afterDestinationSettles,
+  modeSwitchToast,
+  modeSwitchToastOptions,
+  shouldAutoSwitchToSeekerForJob,
+} from "@/lib/modeSwitch";
 import { resolvePostDetailView } from "@/lib/postDetailView";
 import { useAccountDisplay } from "@/lib/useAccountDisplay";
 import ConfirmActionDialog from "@/components/ConfirmActionDialog";
@@ -154,13 +159,19 @@ const PostDetail = () => {
   // emails sent before ?mode= existed. The job owner never
   // switches, and plain Feed browsing to an unrelated job
   // never switches either.
-  const switchToSeekerSide = async (): Promise<boolean> => {
+  const switchToSeekerSide = async (deferToast = false): Promise<boolean> => {
     const { error } = await switchMode("job_seeker");
     if (error) {
       toast.error(error);
       return false;
     }
-    toast.success(modeSwitchToast("job_seeker"));
+    // Link landings defer the pop-up until the page settles
+    // so it cannot expire during loading; the Apply guard is
+    // a direct user action and keeps immediate feedback.
+    const showToast = () =>
+      toast.success(modeSwitchToast("job_seeker"), modeSwitchToastOptions());
+    if (deferToast) afterDestinationSettles(showToast);
+    else showToast();
     await Promise.all([loadProfileFromDb(), loadPostsFromDb()]);
     return true;
   };
@@ -176,7 +187,7 @@ const PostDetail = () => {
       })
     ) {
       autoSwitchedForRef.current = id;
-      void switchToSeekerSide();
+      void switchToSeekerSide(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, hasInviteRelationship, applied, isOwnPost, activeMode]);

@@ -1,7 +1,7 @@
 import { Briefcase, Check, Search } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { MODE_INFO, useUserMode, type UserMode } from "@/lib/userMode";
-import { modeSwitchToast } from "@/lib/modeSwitch";
+import { modeSwitchToast, modeSwitchToastOptions } from "@/lib/modeSwitch";
 import { toast } from "sonner";
 import { useProfileStore } from "@/lib/profileStore";
 import { cn } from "@/lib/utils";
@@ -21,7 +21,7 @@ const ModeSwitcher = ({ className = "" }: { className?: string }) => {
       toast.error(error);
       return;
     }
-    toast.success(modeSwitchToast(next));
+    toast.success(modeSwitchToast(next), modeSwitchToastOptions());
     await Promise.all([loadProfileFromDb(), loadPostsFromDb()]);
     navigate("/profile", { replace: true });
   };
