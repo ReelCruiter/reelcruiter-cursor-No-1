@@ -12,7 +12,52 @@ export function profileShareUrl(userId: string): string {
   return `${window.location.origin}/user/${userId}`;
 }
 
-async function shareLink(shareData: ShareData, copyUrl: string) {
+/**
+ * Copy a link and always tell the user what happened.
+ * Tries the Clipboard API first, then a legacy textarea copy for
+ * browsers or contexts where the Clipboard API is unavailable.
+ * On total failure the toast shows the link so it can be copied by hand.
+ */
+export async function copyLinkWithFeedback(
+  url: string,
+  successMessage: string,
+): Promise<boolean> {
+  let copied = false;
+  try {
+    await navigator.clipboard.writeText(url);
+    copied = true;
+  } catch {
+    copied = legacyCopy(url);
+  }
+  if (copied) {
+    toast.success(successMessage);
+  } else {
+    toast.error("Could not copy the link", { description: url });
+  }
+  return copied;
+}
+
+function legacyCopy(text: string): boolean {
+  try {
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.style.position = "fixed";
+    textarea.style.opacity = "0";
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+async function shareLink(
+  shareData: ShareData,
+  copyUrl: string,
+  successMessage: string,
+) {
   if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
     try {
       await navigator.share(shareData);
@@ -23,12 +68,7 @@ async function shareLink(shareData: ShareData, copyUrl: string) {
       console.warn("[share] navigator.share failed, falling back to clipboard", err);
     }
   }
-  try {
-    await navigator.clipboard.writeText(copyUrl);
-    toast.success("Link copied to clipboard");
-  } catch {
-    toast.error("Could not copy link");
-  }
+  await copyLinkWithFeedback(copyUrl, successMessage);
 }
 
 /**
@@ -40,7 +80,7 @@ export async function shareProfile(profile: { userId: string; name: string }) {
   const title = profile.name
     ? `${profile.name} on ${APP_NAME}`
     : `Profile on ${APP_NAME}`;
-  await shareLink({ title, text: title, url }, url);
+  await shareLink({ title, text: title, url }, url, "Profile link copied");
 }
 
 /**
@@ -75,11 +115,5 @@ export async function sharePost(
 }
 
 export async function copyPostLink(postId: string) {
-  const url = postShareUrl(postId);
-  try {
-    await navigator.clipboard.writeText(url);
-    toast.success("Link copied to clipboard");
-  } catch {
-    toast.error("Could not copy link");
-  }
+  await copyLinkWithFeedback(postShareUrl(postId), "Link copied to clipboard");
 }
