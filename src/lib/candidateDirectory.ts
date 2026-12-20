@@ -41,21 +41,12 @@ const LEGACY_SELECT =
  * Signature for one search/filter combination. Loaded pages and
  * reveal counts are keyed by it, so returning from a candidate
  * profile restores the exact list, while a new search starts
- * again at 10.
+ * again at 10. The pure implementation lives in searchFilters.ts
+ * (this module imports the Supabase client, which pure helpers
+ * and their tests must not pull in); re-exported here for the
+ * existing import sites.
  */
-export function candidateSignature(search: string, filters: FeedFilters): string {
-  return JSON.stringify({
-    q: search.trim().toLowerCase(),
-    category: filters.category,
-    jobType: filters.jobType,
-    distanceKm: filters.distanceKm,
-    country: filters.country,
-    city: filters.city,
-    language: filters.language.toLowerCase(),
-    availability: filters.availability,
-    hasVideo: filters.hasVideo,
-  });
-}
+export { candidateSignature } from "@/lib/searchFilters";
 
 export function isCandidateBrowseMode(search: string, filters: FeedFilters): boolean {
   return (

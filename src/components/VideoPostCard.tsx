@@ -555,9 +555,13 @@ const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPos
   return (
     <div
       onClick={openPost}
+      data-feed-post-id={post.id}
       // Performance PR B: off-screen cards skip layout/paint. The
-      // intrinsic size is remembered after first render (auto), so
-      // scroll position and back-navigation restoration stay stable.
+      // intrinsic size is remembered after first render (auto) for
+      // this DOM node only, so a remounted Feed starts from the
+      // 620px estimate; back-navigation scroll restoration is
+      // anchored on this card's id instead of raw scrollY
+      // (feedScrollAnchor.ts).
       className="bg-white dark:bg-card rounded-xl overflow-hidden card-shadow hover:card-shadow-hover transition-shadow duration-300 cursor-pointer [content-visibility:auto] [contain-intrinsic-size:auto_620px]"
     >
       {/* Video thumbnail */}

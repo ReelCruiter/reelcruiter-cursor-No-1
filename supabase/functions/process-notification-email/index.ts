@@ -71,6 +71,25 @@ function withFooter(lines: string[]): string {
   return [...lines.filter(Boolean), "", emailFooter()].join("\n");
 }
 
+// Who invited the candidate, for candidate-facing invite copy.
+// Mirrors inviterLabel in src/lib/notificationCopy.ts: person
+// and company together ("Abbas from reelcruiter.com"), then
+// either alone, then null. Placeholder names count as missing.
+function inviterLabel(
+  personName: string | null | undefined,
+  companyName: string | null | undefined,
+): string | null {
+  const clean = (value: string | null | undefined): string | null => {
+    const name = (value ?? "").trim();
+    if (!name || name === "Someone" || name === "Member" || name === "Company") return null;
+    return name;
+  };
+  const person = clean(personName);
+  const company = clean(companyName);
+  if (person && company) return `${person} from ${company}`;
+  return person ?? company;
+}
+
 function emailCopy(
   type: string,
   actorName: string,
@@ -78,6 +97,7 @@ function emailCopy(
   jobTitle: string | null,
   postId: string | null,
   preview: string | null,
+  inviter: string | null = null,
 ) {
   switch (type) {
     case "message":
@@ -132,18 +152,29 @@ function emailCopy(
           `Browse jobs: ${SITE_URL}/feed?segment=jobs`,
         ]),
       };
-    case "invite":
+    case "invite": {
+      // Name the person and their company: "Abbas from
+      // reelcruiter.com invited you to apply on ReelCruiter".
+      const label = inviter ?? inviterLabel(actorName, null);
+      const opening = label
+        ? jobTitle
+          ? `${label} invited you to apply for ${jobTitle} on ReelCruiter.`
+          : `${label} invited you to apply for a job on ReelCruiter.`
+        : jobTitle
+          ? `You were invited to apply for ${jobTitle} on ReelCruiter.`
+          : "You were invited to apply for a job on ReelCruiter.";
       return {
-        subject: "You have been invited to apply on ReelCruiter",
+        subject: label
+          ? `${label} invited you to apply on ReelCruiter`
+          : "You were invited to apply on ReelCruiter",
         body: withFooter([
-          jobTitle
-            ? `${actorName} invited you to apply for ${jobTitle} on ReelCruiter. They saw your profile and would like you to apply. If you apply, they can see your full profile and CV.`
-            : `${actorName} invited you to apply for a job on ReelCruiter. They saw your profile and would like you to apply. If you apply, they can see your full profile and CV.`,
+          `${opening} They saw your profile and would like you to apply. If you apply, they can see your full profile and CV.`,
           postId
             ? `View the job: ${SITE_URL}/post/${postId}`
             : `Browse jobs: ${SITE_URL}/feed?segment=jobs`,
         ]),
       };
+    }
     default:
       return null;
   }
@@ -287,7 +318,21 @@ async function processOne(
     jobTitle = row.message?.trim() || null;
   }
 
-  const copy = emailCopy(row.type, actorName, row.actor_id, jobTitle, row.post_id, row.message);
+  // Invite copy names the person and their company; other
+  // types keep the single actor name.
+  const inviter =
+    row.type === "invite"
+      ? inviterLabel(actorProfile?.full_name, actorProfile?.company_name)
+      : null;
+  const copy = emailCopy(
+    row.type,
+    actorName,
+    row.actor_id,
+    jobTitle,
+    row.post_id,
+    row.message,
+    inviter,
+  );
   if (!copy) {
     return { sent: false, skipped: true, reason: "no copy for type" };
   }

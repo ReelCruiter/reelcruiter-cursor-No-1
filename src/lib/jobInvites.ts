@@ -2,6 +2,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { awaitCurrentUserId } from "@/lib/authCache";
 import { fetchMyJobs } from "@/lib/applications";
 import { recordEmployerUsage } from "@/lib/employerUsage";
+import { inviterLabel } from "@/lib/notificationCopy";
 
 /**
  * Invite to apply.
@@ -61,6 +62,22 @@ function rowToInvite(row: InviteRow): JobInvite {
 export function candidateFirstName(fullName: string | null | undefined): string {
   const first = (fullName ?? "").trim().split(/\s+/)[0];
   return first || "them";
+}
+
+/**
+ * Job-page banner for an invited candidate. Muhammad's format
+ * (2026-12-20): "Abbas from reelcruiter.com invited you to
+ * apply for this job." Person and company together, either
+ * alone when the other is missing, and the generic wording
+ * only when neither name is available.
+ */
+export function inviteBannerText(
+  personName: string | null | undefined,
+  companyName: string | null | undefined,
+): string {
+  const label = inviterLabel(personName, companyName);
+  if (!label) return "You were invited to apply for this job.";
+  return `${label} invited you to apply for this job.`;
 }
 
 export type InviteCardState =

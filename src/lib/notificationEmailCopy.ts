@@ -19,6 +19,8 @@
  * - All copy is dash-free (no em-dashes or en-dashes).
  */
 
+import { inviterLabel } from "@/lib/notificationCopy";
+
 export const EMAILABLE_NOTIFICATION_TYPES = [
   "message",
   "application",
@@ -45,6 +47,10 @@ export interface NotificationEmailContext {
   postId?: string | null;
   preview?: string | null;
   siteUrl: string;
+  /** Invite only: the inviting employer's personal name. */
+  inviterPersonName?: string | null;
+  /** Invite only: the inviting employer's company name. */
+  inviterCompanyName?: string | null;
 }
 
 export interface NotificationEmailCopy {
@@ -173,18 +179,31 @@ export function notificationEmailCopy(
           `Browse jobs: ${siteUrl}/feed?segment=jobs`,
         ]),
       };
-    case "invite":
+    case "invite": {
+      // Name the person and their company: "Abbas from
+      // reelcruiter.com invited you to apply on ReelCruiter".
+      const label =
+        inviterLabel(ctx.inviterPersonName, ctx.inviterCompanyName) ??
+        inviterLabel(actorName, null);
+      const opening = label
+        ? jobTitle
+          ? `${label} invited you to apply for ${jobTitle} on ReelCruiter.`
+          : `${label} invited you to apply for a job on ReelCruiter.`
+        : jobTitle
+          ? `You were invited to apply for ${jobTitle} on ReelCruiter.`
+          : "You were invited to apply for a job on ReelCruiter.";
       return {
-        subject: "You have been invited to apply on ReelCruiter",
+        subject: label
+          ? `${label} invited you to apply on ReelCruiter`
+          : "You were invited to apply on ReelCruiter",
         body: withFooter(siteUrl, [
-          jobTitle
-            ? `${actorName} invited you to apply for ${jobTitle} on ReelCruiter. They saw your profile and would like you to apply. If you apply, they can see your full profile and CV.`
-            : `${actorName} invited you to apply for a job on ReelCruiter. They saw your profile and would like you to apply. If you apply, they can see your full profile and CV.`,
+          `${opening} They saw your profile and would like you to apply. If you apply, they can see your full profile and CV.`,
           ctx.postId
             ? `View the job: ${siteUrl}/post/${ctx.postId}`
             : `Browse jobs: ${siteUrl}/feed?segment=jobs`,
         ]),
       };
+    }
     default:
       return null;
   }

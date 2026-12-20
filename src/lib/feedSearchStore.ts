@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { EMPTY_FILTERS, type FeedFilters } from "@/lib/searchFilters";
+import type { ScrollAnchor } from "@/lib/feedScrollAnchor";
 
 /**
  * Feed search text and filters, shared between the top bar and
@@ -21,6 +22,15 @@ interface FeedSearchState {
   patchFilters: (patch: Partial<FeedFilters>) => void;
   setFilters: (updater: (f: FeedFilters) => FeedFilters) => void;
   clearFilters: () => void;
+  /**
+   * Scroll anchors per Feed view key (feedScrollAnchor.ts).
+   * The Feed saves the topmost visible card while scrolling
+   * and on unmount, and restores from it on return, because
+   * content-visibility placeholder heights make raw scrollY
+   * restoration land on the wrong card.
+   */
+  scrollAnchors: Record<string, ScrollAnchor>;
+  saveScrollAnchor: (viewKey: string, anchor: ScrollAnchor) => void;
 }
 
 export const useFeedSearchStore = create<FeedSearchState>((set) => ({
@@ -31,4 +41,7 @@ export const useFeedSearchStore = create<FeedSearchState>((set) => ({
   patchFilters: (patch) => set((s) => ({ filters: { ...s.filters, ...patch } })),
   setFilters: (updater) => set((s) => ({ filters: updater(s.filters) })),
   clearFilters: () => set({ filters: EMPTY_FILTERS }),
+  scrollAnchors: {},
+  saveScrollAnchor: (viewKey, anchor) =>
+    set((s) => ({ scrollAnchors: { ...s.scrollAnchors, [viewKey]: anchor } })),
 }));

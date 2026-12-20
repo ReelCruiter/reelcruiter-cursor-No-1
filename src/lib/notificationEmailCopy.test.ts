@@ -85,12 +85,37 @@ describe("not-selected email", () => {
 
 describe("invite email", () => {
   it("uses the approved subject and body with a job link", () => {
-    const copy = notificationEmailCopy("invite", base);
-    expect(copy?.subject).toBe("You have been invited to apply on ReelCruiter");
+    const copy = notificationEmailCopy("invite", {
+      ...base,
+      inviterPersonName: "Abbas",
+      inviterCompanyName: "reelcruiter.com",
+    });
+    // Subject and body name the person and their company
+    // (Muhammad, 2026-12-20).
+    expect(copy?.subject).toBe("Abbas from reelcruiter.com invited you to apply on ReelCruiter");
     expect(copy?.body).toContain(
-      "TEST QA Bistro invited you to apply for Barista on ReelCruiter. They saw your profile and would like you to apply. If you apply, they can see your full profile and CV.",
+      "Abbas from reelcruiter.com invited you to apply for Barista on ReelCruiter. They saw your profile and would like you to apply. If you apply, they can see your full profile and CV.",
     );
     expect(copy?.body).toContain(`View the job: ${SITE}/post/post-1`);
+  });
+
+  it("falls back to company alone, person alone, then generic", () => {
+    const companyOnly = notificationEmailCopy("invite", {
+      ...base,
+      inviterCompanyName: "TEST QA Bistro",
+    });
+    expect(companyOnly?.subject).toBe("TEST QA Bistro invited you to apply on ReelCruiter");
+    const personOnly = notificationEmailCopy("invite", {
+      ...base,
+      actorName: "Someone",
+      inviterPersonName: "Abbas",
+    });
+    expect(personOnly?.subject).toBe("Abbas invited you to apply on ReelCruiter");
+    const generic = notificationEmailCopy("invite", { ...base, actorName: "Someone" });
+    expect(generic?.subject).toBe("You were invited to apply on ReelCruiter");
+    expect(generic?.body).toContain(
+      "You were invited to apply for Barista on ReelCruiter.",
+    );
   });
 
   it("falls back gracefully without a job title or post", () => {
@@ -283,6 +308,13 @@ describe("edge function and migration mirror this module", () => {
   it("edge function checks message read state before sending", () => {
     expect(fn).toContain("already read");
     expect(fn).toContain('.eq("read", false)');
+  });
+
+  it("edge function invite subject names the person and their company", () => {
+    expect(fn).toContain("function inviterLabel(");
+    expect(fn).toContain("from ${company}");
+    expect(fn).toContain("invited you to apply on ReelCruiter");
+    expect(fn).not.toContain("You have been invited to apply on ReelCruiter");
   });
 
   it("no edge function falls back to the Resend sandbox sender", () => {
