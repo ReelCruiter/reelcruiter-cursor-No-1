@@ -1,14 +1,19 @@
 /**
  * Alerts display rules.
  *
- * Header: "You're all caught up" appears only when the list
- * is empty or everything listed is read. While this visit
- * still has unread arrivals, the header says how many are
- * new instead of claiming the user is caught up.
+ * Header: "You're all caught up" appears ONLY when the
+ * notification list is empty. While this visit still has
+ * unread arrivals, the header says how many are new. When
+ * everything listed is read but the list is not empty, there
+ * is no subheader at all: claiming "caught up" above a
+ * visible list reads as a contradiction.
  *
  * Dedupe: identical notifications (same actor, type, post
- * and minute) collapse to one row, so a double insert in
- * the database never shows as two alerts.
+ * and message text) collapse to one row when they land
+ * within ten minutes of each other, so a double insert in
+ * the database never shows as two alerts. The window is
+ * ten minutes, not one: duplicate inserts from a retried
+ * apply can land minutes apart.
  */
 export interface NotificationDisplayRow {
   id: string;
@@ -27,18 +32,24 @@ export const notificationsHeaderText = (input: {
   if (input.visibleCount === 0) return "You're all caught up";
   if (input.newCount > 0) return `${input.newCount} new`;
   if (input.unreadCount > 0) return `${input.unreadCount} unread`;
-  return "You're all caught up";
+  return "";
 };
+
+/** Duplicate inserts closer than this collapse into one row. */
+export const NOTIFICATION_DEDUPE_WINDOW_MS = 10 * 60 * 1000;
 
 export const dedupeNotifications = <T extends NotificationDisplayRow>(
   rows: T[],
 ): T[] => {
-  const seen = new Set<string>();
+  const keptAt = new Map<string, number>();
   return rows.filter((row) => {
-    const minute = row.created_at.slice(0, 16);
-    const key = [row.actor_id, row.type, row.post_id ?? "", minute, row.message ?? ""].join("|");
-    if (seen.has(key)) return false;
-    seen.add(key);
+    const key = [row.actor_id, row.type, row.post_id ?? "", row.message ?? ""].join("|");
+    const at = Date.parse(row.created_at);
+    const previous = keptAt.get(key);
+    if (previous !== undefined && Math.abs(at - previous) <= NOTIFICATION_DEDUPE_WINDOW_MS) {
+      return false;
+    }
+    keptAt.set(key, at);
     return true;
   });
 };

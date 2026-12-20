@@ -355,7 +355,7 @@ const Messages = () => {
                 </h1>
               </div>
 
-              <div className="flex gap-1.5 mt-3 overflow-x-auto no-scrollbar -mx-1 px-1 pb-1">
+              <div className="flex gap-1.5 mt-3 overflow-x-auto no-scrollbar -mx-1 px-1 pb-1 snap-x scroll-px-1">
                 {([
                   { id: "all", label: "All" },
                   { id: "unread", label: `Unread${totalUnread ? ` · ${totalUnread}` : ""}` },
@@ -365,7 +365,7 @@ const Messages = () => {
                   <button
                     key={f.id}
                     onClick={() => setFilter(f.id)}
-                    className={`shrink-0 px-3 py-1.5 rounded-full text-[11px] font-semibold whitespace-nowrap transition-all ${
+                    className={`shrink-0 snap-start px-3 py-1.5 rounded-full text-[11px] font-semibold whitespace-nowrap transition-all ${
                       filter === f.id
                         ? "bg-foreground text-background shadow-sm"
                         : "bg-muted/50 text-muted-foreground hover:bg-muted"
@@ -374,6 +374,7 @@ const Messages = () => {
                     {f.label}
                   </button>
                 ))}
+                <span aria-hidden className="flex-shrink-0 w-3" />
               </div>
             </div>
 

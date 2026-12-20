@@ -42,6 +42,19 @@ export function requestTabSwitch(target: string): void {
   execute(machine.tabTap(target));
 }
 
+/**
+ * Fresh shell state after sign-in. SignIn calls this before
+ * landing on Feed so history remnants from before sign-in
+ * (an old Profile root and its guard) can never resurface
+ * on back. The flag is consumed by the next location
+ * change, which is the Feed landing itself.
+ */
+let authLandingPending = false;
+
+export function noteAuthLanding(): void {
+  authLandingPending = true;
+}
+
 /** Popstate landing from Layout's listener. */
 export function handleTabPopState(event: PopStateEvent): void {
   execute(machine.onPop(event.state, window.location.pathname, window.location.search));
@@ -54,5 +67,9 @@ export function handleTabLocation(
   state: unknown,
   navKind: NavKind,
 ): void {
+  if (authLandingPending) {
+    authLandingPending = false;
+    machine.reset();
+  }
   execute(machine.onLocation(pathname, search, state, navKind));
 }

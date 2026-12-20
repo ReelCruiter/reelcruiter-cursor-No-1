@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import { clearAuthStorage, useAuth } from "@/lib/authCache";
 import { formatAuthError, oauthEnabled } from "@/lib/authErrors";
+import { noteAuthLanding } from "@/lib/tabNavigation";
 import { toast } from "sonner";
 
 const POST_LOGIN_PATH = "/feed";
@@ -20,6 +21,7 @@ const SignIn = () => {
   const { ready, userId } = useAuth();
 
   if (ready && userId) {
+    noteAuthLanding();
     return <Navigate to={POST_LOGIN_PATH} replace />;
   }
 

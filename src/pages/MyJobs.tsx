@@ -204,7 +204,7 @@ const MyJobs = () => {
                   </div>
                   <div className="min-w-0 flex-1 flex flex-col">
                     <div className="flex items-start justify-between gap-2">
-                      <h3 title={j.title} className="font-heading font-extrabold text-base sm:text-lg leading-tight tracking-tight text-card-foreground line-clamp-2 break-words group-hover:text-primary transition-colors">
+                      <h3 title={j.title} className="font-heading font-extrabold text-base sm:text-lg leading-tight tracking-tight text-card-foreground line-clamp-2 break-normal [overflow-wrap:normal] min-w-0 flex-1 group-hover:text-primary transition-colors">
                         {j.title}
                       </h3>
                       <div className="flex items-center gap-1.5 flex-shrink-0">

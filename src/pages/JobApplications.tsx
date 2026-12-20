@@ -507,14 +507,14 @@ const JobApplications = () => {
             </select>
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-hide mb-3 pb-1 pr-4 scroll-smooth">
+          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-hide mb-3 pb-1 scroll-smooth snap-x scroll-px-1 -mx-1 px-1">
             {filterTabs.map((t) => (
               <button
                 key={t.key}
                 type="button"
                 aria-label={t.ariaLabel}
                 onClick={() => setFilter(t.key)}
-                className={`flex-shrink-0 text-xs font-semibold px-3 py-1.5 rounded-full border transition-colors ${
+                className={`flex-shrink-0 snap-start text-xs font-semibold px-3 py-1.5 rounded-full border transition-colors ${
                   filter === t.key
                     ? "bg-foreground text-background border-foreground"
                     : "bg-card text-muted-foreground border-border hover:text-foreground"
@@ -524,6 +524,10 @@ const JobApplications = () => {
                 {t.n > 0 && <span className="ml-1.5 font-bold">{t.n}</span>}
               </button>
             ))}
+            {/* End spacer: padding-right on a flex scroll row is
+                ignored by some browsers, which clipped the last
+                chip. A real spacer guarantees end clearance. */}
+            <span aria-hidden className="flex-shrink-0 w-3" />
           </div>
 
           {visible.length === 0 ? (
