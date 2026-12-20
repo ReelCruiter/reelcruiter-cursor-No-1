@@ -54,8 +54,8 @@ export function resolveModeSwitch(input: {
  */
 export function modeSwitchToast(targetMode: UserMode): string {
   return targetMode === "hiring"
-    ? "You're on the employer side"
-    : "You're on the job seeker side";
+    ? "You're viewing as an employer"
+    : "You're viewing as a job seeker";
 }
 
 /**

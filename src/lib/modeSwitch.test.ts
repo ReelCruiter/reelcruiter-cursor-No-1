@@ -70,8 +70,8 @@ describe("resolveModeSwitch", () => {
 
 describe("modeSwitchToast", () => {
   it("uses the one side pop-up wording for every case, dash-free", () => {
-    expect(modeSwitchToast("job_seeker")).toBe("You're on the job seeker side");
-    expect(modeSwitchToast("hiring")).toBe("You're on the employer side");
+    expect(modeSwitchToast("job_seeker")).toBe("You're viewing as a job seeker");
+    expect(modeSwitchToast("hiring")).toBe("You're viewing as an employer");
     expect(modeSwitchToast("hiring")).not.toContain("—");
     expect(modeSwitchToast("job_seeker")).not.toContain("—");
   });
@@ -83,7 +83,7 @@ describe("modeSwitchToast", () => {
       signedIn: true,
     });
     expect(decision).toEqual({ action: "none" });
-    expect(modeSwitchToast("job_seeker")).toBe("You're on the job seeker side");
+    expect(modeSwitchToast("job_seeker")).toBe("You're viewing as a job seeker");
   });
 
   it("landing on the other side switches and shows the same pop-up", () => {
@@ -94,7 +94,7 @@ describe("modeSwitchToast", () => {
     });
     expect(decision).toEqual({ action: "switch", targetMode: "hiring" });
     if (decision.action === "switch") {
-      expect(modeSwitchToast(decision.targetMode)).toBe("You're on the employer side");
+      expect(modeSwitchToast(decision.targetMode)).toBe("You're viewing as an employer");
     }
   });
 });
