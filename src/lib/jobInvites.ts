@@ -4,6 +4,7 @@ import { fetchMyJobs } from "@/lib/applications";
 import { isActiveApplicationStatus } from "@/lib/profileFields";
 import { recordEmployerUsage } from "@/lib/employerUsage";
 import { inviterLabel } from "@/lib/notificationCopy";
+import { firstMeaningfulWord } from "@/lib/avatarDisplay";
 
 /**
  * Invite to apply.
@@ -59,10 +60,14 @@ function rowToInvite(row: InviteRow): JobInvite {
   };
 }
 
-/** First name for friendly copy ("Invite Emma to apply..."). */
+/**
+ * First name for friendly copy ("Invite Emma to apply...").
+ * Placeholder tokens are skipped, like avatar initials, so a
+ * test account named "TEST QA Emma - Please Delete" still
+ * reads "Invite Emma" instead of "Invite TEST".
+ */
 export function candidateFirstName(fullName: string | null | undefined): string {
-  const first = (fullName ?? "").trim().split(/\s+/)[0];
-  return first || "them";
+  return firstMeaningfulWord(fullName) ?? "them";
 }
 
 /**

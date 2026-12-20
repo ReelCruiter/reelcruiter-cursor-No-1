@@ -179,6 +179,14 @@ describe("candidateFirstName", () => {
     expect(candidateFirstName(null)).toBe("them");
     expect(candidateFirstName("")).toBe("them");
   });
+
+  it("skips placeholder tokens so test accounts read naturally", () => {
+    expect(candidateFirstName("TEST QA Emma - Please Delete")).toBe("Emma");
+    expect(candidateFirstName("test qa sara please delete")).toBe("sara");
+    expect(candidateFirstName("QA Lucas")).toBe("Lucas");
+    expect(candidateFirstName("Please Delete")).toBe("them");
+    expect(candidateFirstName("TEST")).toBe("them");
+  });
 });
 
 describe("invite copy and wiring", () => {

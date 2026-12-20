@@ -65,6 +65,16 @@ const meaningfulWords = (name?: string | null): string[] => {
 };
 
 /**
+ * First meaningful word of a display name, skipping placeholder
+ * tokens: "TEST QA Emma - Please Delete" gives "Emma", a plain
+ * "Emma Johnson" gives "Emma". Null when nothing meaningful
+ * remains. Shares the placeholder list with initialsForName so
+ * friendly copy and avatars agree.
+ */
+export const firstMeaningfulWord = (name?: string | null): string | null =>
+  meaningfulWords(name)[0] ?? null;
+
+/**
  * Avatar initials from the first two meaningful words:
  * "Emma Johnson" gives EJ, "Muhammad Abbas" gives MA, and
  * "TEST QA Emma - Please Delete" gives EM instead of the old
