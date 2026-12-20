@@ -66,8 +66,9 @@ class HistorySim {
   exited = false;
   machine = new TabBackMachine();
 
-  constructor(startUrl: string) {
-    this.entries = [{ url: startUrl, state: null }];
+  constructor(startUrl: string, remnants: { url: string; state: unknown }[] = []) {
+    this.entries = [...remnants, { url: startUrl, state: null }];
+    this.index = remnants.length;
     const { pathname, search } = split(startUrl);
     this.run(this.machine.onLocation(pathname, search, null, "REPLACE"));
   }
@@ -256,6 +257,70 @@ describe("audit back sequences", () => {
     expect(sim.url).toBe("/feed");
     sim.back();
     expect(sim.url).toBe("/feed");
+    sim.back();
+    expect(sim.exited).toBe(true);
+  });
+
+  it("tab hop back never lands on a pre-auth Profile remnant below the root", () => {
+    // Sign-in replaced the sign-in entry with Feed, leaving a
+    // Profile entry from the previous session below the root.
+    const sim = new HistorySim("/feed", [{ url: "/profile", state: { idx: 2 } }]);
+    sim.tapTab("/feed?segment=open_to_work");
+    sim.tapTab("/upload");
+    sim.tapTab("/messages");
+    sim.tapTab("/notifications");
+    sim.tapTab("/feed");
+    expect(sim.url).toBe("/feed");
+    sim.back();
+    expect(sim.url).toBe("/feed");
+    sim.back();
+    expect(sim.url).toBe("/feed");
+    sim.back();
+    expect(sim.exited).toBe(true);
+  });
+
+  it("tab hop back never lands on a pre-auth Profile guard remnant", () => {
+    const sim = new HistorySim("/feed", [
+      { url: "/profile", state: { idx: 1 } },
+      { url: "/profile", state: { rcGuard: "/profile" } },
+    ]);
+    sim.tapTab("/feed?segment=open_to_work");
+    sim.tapTab("/upload");
+    sim.tapTab("/messages");
+    sim.tapTab("/notifications");
+    sim.tapTab("/feed");
+    sim.back();
+    expect(sim.url).toBe("/feed");
+    sim.back();
+    expect(sim.url).toBe("/feed");
+  });
+
+  it("genuine avatar Profile visit still backs to Feed, then stays on Feed", () => {
+    const sim = new HistorySim("/feed", [{ url: "/profile", state: { idx: 2 } }]);
+    sim.tapTab("/profile");
+    expect(sim.url).toBe("/profile");
+    sim.back();
+    expect(sim.url).toBe("/feed");
+    // The remnant below must not resurface even though
+    // Profile was genuinely visited this session.
+    sim.back();
+    expect(sim.url).toBe("/feed");
+  });
+
+  it("Upload pushed from Profile after a detail collapse still needs one back", () => {
+    const sim = new HistorySim("/feed");
+    sim.tapTab("/profile");
+    sim.pushDetail("/settings");
+    sim.tapTab("/profile");
+    expect(sim.url).toBe("/profile");
+    sim.pushTabRoot("/upload?mode=hiring");
+    expect(sim.url).toBe("/upload?mode=hiring");
+    sim.back();
+    expect(sim.url).toBe("/feed");
+  });
+
+  it("a deep-linked detail page backs out naturally before any root is armed", () => {
+    const sim = new HistorySim("/post/123");
     sim.back();
     expect(sim.exited).toBe(true);
   });

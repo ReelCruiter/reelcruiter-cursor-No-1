@@ -8,12 +8,15 @@
  * is no subheader at all: claiming "caught up" above a
  * visible list reads as a contradiction.
  *
- * Dedupe: identical notifications (same actor, type, post
- * and message text) collapse to one row when they land
- * within ten minutes of each other, so a double insert in
- * the database never shows as two alerts. The window is
- * ten minutes, not one: duplicate inserts from a retried
- * apply can land minutes apart.
+ * Dedupe: duplicate notifications (same actor, type and
+ * post) collapse to one row when they land within ten
+ * minutes of each other, so a double insert in the
+ * database never shows as two alerts. Message text is
+ * deliberately not part of the key: a retried apply after
+ * the actor renamed their profile stores different text
+ * for the same event, and the pair must still collapse.
+ * The window is ten minutes, not one: duplicate inserts
+ * from a retried apply can land minutes apart.
  */
 export interface NotificationDisplayRow {
   id: string;
@@ -43,7 +46,7 @@ export const dedupeNotifications = <T extends NotificationDisplayRow>(
 ): T[] => {
   const keptAt = new Map<string, number>();
   return rows.filter((row) => {
-    const key = [row.actor_id, row.type, row.post_id ?? "", row.message ?? ""].join("|");
+    const key = [row.actor_id, row.type, row.post_id ?? ""].join("|");
     const at = Date.parse(row.created_at);
     const previous = keptAt.get(key);
     if (previous !== undefined && Math.abs(at - previous) <= NOTIFICATION_DEDUPE_WINDOW_MS) {
