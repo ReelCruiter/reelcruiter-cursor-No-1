@@ -1,16 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  INSTALL_MIN_INTERVAL_MS,
   INSTALL_PROMPT_DELAY_MS,
-  isDismissalActive,
   isIosSafari,
+  isShownWithinLastDay,
   isStandaloneMode,
-  nextSignedInSessionCount,
-  parseDismissedAt,
+  parseLastShownAt,
   shouldShowInstallPrompt,
   type InstallPromptInput,
 } from "@/lib/pwaInstall";
 
-const DAY = 24 * 60 * 60 * 1000;
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
 const NOW = 1_800_000_000_000;
 
 function input(overrides: Partial<InstallPromptInput> = {}): InstallPromptInput {
@@ -19,29 +20,52 @@ function input(overrides: Partial<InstallPromptInput> = {}): InstallPromptInput 
     standalone: false,
     hasInstallPrompt: true,
     iosSafari: false,
-    dismissedAt: null,
+    lastShownAt: null,
     now: NOW,
     signedInForMs: INSTALL_PROMPT_DELAY_MS,
-    signedInSessionCount: 1,
     ...overrides,
   };
 }
 
 describe("shouldShowInstallPrompt", () => {
-  it("shows after 30 seconds of signed-in use", () => {
+  it("shows after a minute of signed-in use", () => {
     expect(shouldShowInstallPrompt(input())).toBe(true);
+    expect(INSTALL_PROMPT_DELAY_MS).toBe(60_000);
   });
 
-  it("stays hidden before 30 seconds in a first session", () => {
+  it("stays hidden before a minute of signed-in use", () => {
     expect(
-      shouldShowInstallPrompt(input({ signedInForMs: INSTALL_PROMPT_DELAY_MS - 1 })),
+      shouldShowInstallPrompt(
+        input({ signedInForMs: INSTALL_PROMPT_DELAY_MS - 1 }),
+      ),
     ).toBe(false);
+    expect(shouldShowInstallPrompt(input({ signedInForMs: 0 }))).toBe(false);
   });
 
-  it("shows straight away in a second signed-in session", () => {
+  it("shows at most once a day: 23 hours is too soon, 25 is fine", () => {
     expect(
-      shouldShowInstallPrompt(input({ signedInForMs: 0, signedInSessionCount: 2 })),
+      shouldShowInstallPrompt(input({ lastShownAt: NOW - 23 * HOUR })),
+    ).toBe(false);
+    expect(
+      shouldShowInstallPrompt(input({ lastShownAt: NOW - 25 * HOUR })),
     ).toBe(true);
+  });
+
+  it("becomes eligible again exactly 24 hours after being shown", () => {
+    expect(
+      shouldShowInstallPrompt(input({ lastShownAt: NOW - DAY + 1 })),
+    ).toBe(false);
+    expect(shouldShowInstallPrompt(input({ lastShownAt: NOW - DAY }))).toBe(
+      true,
+    );
+  });
+
+  it("still waits for the minute of use on a new day", () => {
+    expect(
+      shouldShowInstallPrompt(
+        input({ lastShownAt: NOW - 25 * HOUR, signedInForMs: 30_000 }),
+      ),
+    ).toBe(false);
   });
 
   it("never shows to signed-out visitors", () => {
@@ -50,37 +74,38 @@ describe("shouldShowInstallPrompt", () => {
 
   it("never shows when already installed (standalone)", () => {
     expect(shouldShowInstallPrompt(input({ standalone: true }))).toBe(false);
+    expect(
+      shouldShowInstallPrompt(
+        input({ standalone: true, lastShownAt: NOW - 30 * DAY }),
+      ),
+    ).toBe(false);
   });
 
   it("needs an install prompt or iOS to offer anything", () => {
-    expect(shouldShowInstallPrompt(input({ hasInstallPrompt: false }))).toBe(false);
+    expect(shouldShowInstallPrompt(input({ hasInstallPrompt: false }))).toBe(
+      false,
+    );
     expect(
       shouldShowInstallPrompt(input({ hasInstallPrompt: false, iosSafari: true })),
     ).toBe(true);
   });
-
-  it("respects a dismissal for 14 days, then offers again", () => {
-    expect(
-      shouldShowInstallPrompt(input({ dismissedAt: NOW - 13 * DAY })),
-    ).toBe(false);
-    expect(
-      shouldShowInstallPrompt(input({ dismissedAt: NOW - 15 * DAY })),
-    ).toBe(true);
-  });
 });
 
-describe("dismissal helpers", () => {
-  it("parses stored dismissal times and rejects junk", () => {
-    expect(parseDismissedAt(String(NOW))).toBe(NOW);
-    expect(parseDismissedAt(null)).toBeNull();
-    expect(parseDismissedAt("not-a-number")).toBeNull();
-    expect(parseDismissedAt("0")).toBeNull();
+describe("daily window helpers", () => {
+  it("parses stored shown times and rejects junk", () => {
+    expect(parseLastShownAt(String(NOW))).toBe(NOW);
+    expect(parseLastShownAt(null)).toBeNull();
+    expect(parseLastShownAt("not-a-number")).toBeNull();
+    expect(parseLastShownAt("0")).toBeNull();
   });
 
-  it("treats a dismissal as active for 14 days", () => {
-    expect(isDismissalActive(NOW - 1, NOW)).toBe(true);
-    expect(isDismissalActive(NOW - 14 * DAY, NOW)).toBe(false);
-    expect(isDismissalActive(null, NOW)).toBe(false);
+  it("treats the last 24 hours as already shown today", () => {
+    expect(INSTALL_MIN_INTERVAL_MS).toBe(DAY);
+    expect(isShownWithinLastDay(NOW - 1, NOW)).toBe(true);
+    expect(isShownWithinLastDay(NOW - 23 * HOUR, NOW)).toBe(true);
+    expect(isShownWithinLastDay(NOW - DAY, NOW)).toBe(false);
+    expect(isShownWithinLastDay(NOW - 25 * HOUR, NOW)).toBe(false);
+    expect(isShownWithinLastDay(null, NOW)).toBe(false);
   });
 });
 
@@ -126,28 +151,5 @@ describe("isStandaloneMode", () => {
     expect(
       isStandaloneMode({ displayModeStandalone: false, navigatorStandalone: undefined }),
     ).toBe(false);
-  });
-});
-
-describe("nextSignedInSessionCount", () => {
-  it("increments once per browser session", () => {
-    expect(
-      nextSignedInSessionCount({ alreadyCountedThisSession: false, storedCount: 0 }),
-    ).toEqual({ count: 1, shouldPersist: true });
-    expect(
-      nextSignedInSessionCount({ alreadyCountedThisSession: false, storedCount: 3 }),
-    ).toEqual({ count: 4, shouldPersist: true });
-  });
-
-  it("does not double count within a session", () => {
-    expect(
-      nextSignedInSessionCount({ alreadyCountedThisSession: true, storedCount: 2 }),
-    ).toEqual({ count: 2, shouldPersist: false });
-  });
-
-  it("recovers from a corrupt stored count", () => {
-    expect(
-      nextSignedInSessionCount({ alreadyCountedThisSession: false, storedCount: NaN }),
-    ).toEqual({ count: 1, shouldPersist: true });
   });
 });

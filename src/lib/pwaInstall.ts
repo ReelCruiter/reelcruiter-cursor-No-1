@@ -1,34 +1,39 @@
 /**
  * Pure decisions behind the "Add ReelCruiter to your home
  * screen" prompt. Kept free of DOM and storage access so the
- * timing and dismissal rules are unit-testable; the component
- * and store layers read the real values and pass them in.
+ * timing rules are unit-testable; the component layer reads
+ * the real values and passes them in.
  */
 
-/** Brief use before the banner may appear in a first session. */
-export const INSTALL_PROMPT_DELAY_MS = 30_000;
+/** Signed-in use in this session before the banner may appear. */
+export const INSTALL_PROMPT_DELAY_MS = 60_000;
 
-/** "Not now" hides the banner for this many days. */
-export const INSTALL_DISMISS_DAYS = 14;
+/** The banner shows at most once per day. */
+export const INSTALL_MIN_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
-export const INSTALL_DISMISSED_KEY = "reelcruiter:pwa-install-dismissed-at";
-export const INSTALL_SESSION_COUNT_KEY = "reelcruiter:pwa-signed-in-sessions";
-export const INSTALL_SESSION_COUNTED_KEY = "reelcruiter:pwa-session-counted";
+export const INSTALL_LAST_SHOWN_KEY = "reelcruiter:pwa-install-last-shown-at";
+/** Pre-daily-rule dismissal key, read once as a fallback. */
+export const INSTALL_LEGACY_DISMISSED_KEY =
+  "reelcruiter:pwa-install-dismissed-at";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-export function parseDismissedAt(raw: string | null): number | null {
+export function parseLastShownAt(raw: string | null): number | null {
   if (!raw) return null;
   const value = Number(raw);
   return Number.isFinite(value) && value > 0 ? value : null;
 }
 
-export function isDismissalActive(
-  dismissedAt: number | null,
+/**
+ * True while the banner is still inside its once-per-day
+ * window: it was shown less than 24 hours ago. Being shown
+ * counts, dismissed or not, so "Not now" and closing the
+ * banner both start the day's quiet period.
+ */
+export function isShownWithinLastDay(
+  lastShownAt: number | null,
   now: number,
 ): boolean {
-  if (dismissedAt === null) return false;
-  return now - dismissedAt < INSTALL_DISMISS_DAYS * DAY_MS;
+  if (lastShownAt === null) return false;
+  return now - lastShownAt < INSTALL_MIN_INTERVAL_MS;
 }
 
 export interface InstallPromptInput {
@@ -36,28 +41,24 @@ export interface InstallPromptInput {
   standalone: boolean;
   hasInstallPrompt: boolean;
   iosSafari: boolean;
-  dismissedAt: number | null;
+  lastShownAt: number | null;
   now: number;
   signedInForMs: number;
-  signedInSessionCount: number;
 }
 
 /**
- * The banner shows only to signed-in users who have actually
- * used the app a little: 30 seconds in this session, or any
- * point in a second signed-in session. Never on first landing
- * paint, never when already installed, and not again for 14
- * days after a dismissal.
+ * The banner pops up once a day: after a minute of signed-in
+ * use in this session, and only when it has not already been
+ * shown in the last 24 hours. Never to signed-out visitors,
+ * never on first landing paint, and never once the app is
+ * installed (standalone).
  */
 export function shouldShowInstallPrompt(input: InstallPromptInput): boolean {
   if (!input.signedIn) return false;
   if (input.standalone) return false;
   if (!input.hasInstallPrompt && !input.iosSafari) return false;
-  if (isDismissalActive(input.dismissedAt, input.now)) return false;
-  return (
-    input.signedInForMs >= INSTALL_PROMPT_DELAY_MS ||
-    input.signedInSessionCount >= 2
-  );
+  if (isShownWithinLastDay(input.lastShownAt, input.now)) return false;
+  return input.signedInForMs >= INSTALL_PROMPT_DELAY_MS;
 }
 
 /**
@@ -77,21 +78,4 @@ export function isStandaloneMode(input: {
   navigatorStandalone?: boolean;
 }): boolean {
   return input.displayModeStandalone || input.navigatorStandalone === true;
-}
-
-/**
- * Count one signed-in session per browser session. Returns the
- * count to display and whether the caller should persist it.
- */
-export function nextSignedInSessionCount(input: {
-  alreadyCountedThisSession: boolean;
-  storedCount: number;
-}): { count: number; shouldPersist: boolean } {
-  const stored = Number.isFinite(input.storedCount) && input.storedCount > 0
-    ? Math.floor(input.storedCount)
-    : 0;
-  if (input.alreadyCountedThisSession) {
-    return { count: Math.max(stored, 1), shouldPersist: false };
-  }
-  return { count: stored + 1, shouldPersist: true };
 }
