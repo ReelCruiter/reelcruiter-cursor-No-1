@@ -21,6 +21,18 @@ for (const { name, size } of sizes) {
   console.log(`Wrote ${name}`);
 }
 
+// Maskable icon: full bleed navy background with the logo inside
+// the central safe zone, so Android launchers can crop it to any
+// shape (circle, squircle) without cutting the mark.
+const maskableLogo = await sharp(svg).resize(410, 410).png().toBuffer();
+await sharp({
+  create: { width: 512, height: 512, channels: 4, background: "#1a2744" },
+})
+  .composite([{ input: maskableLogo, gravity: "center" }])
+  .png()
+  .toFile(join(publicDir, "icon-maskable-512.png"));
+console.log("Wrote icon-maskable-512.png");
+
 // Google and older browsers often request /favicon.ico first.
 const icoPng = await sharp(svg).resize(48, 48).png().toBuffer();
 writeFileSync(join(publicDir, "favicon.ico"), icoPng);
