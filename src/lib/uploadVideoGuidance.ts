@@ -73,8 +73,8 @@ export const PROFILE_INTRO_VIDEO_GUIDANCE = {
     "Highlight 2 to 3 skills or strengths that fit those roles",
     "Briefly mention recent experience or a result you're proud of",
     "Say where you'd like to work: city, remote, or open to relocate",
-    "Keep it natural and confident. 30 to 60 seconds is plenty",
+    "Keep it natural and confident. 15 to 60 seconds is plenty",
   ],
-  fileHint: (maxMb: number) =>
-    `Best length: 30 to 60 seconds. MP4, MOV, or WebM, up to ${maxMb}MB.`,
+  fileHint: () =>
+    "Aim for 15 to 60 seconds. MP4, MOV or WebM. Large videos are optimised for you.",
 };

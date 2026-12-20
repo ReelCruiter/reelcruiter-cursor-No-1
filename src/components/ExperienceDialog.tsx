@@ -11,7 +11,10 @@ import type { Experience } from "@/lib/models";
 import { useProfileStore } from "@/lib/profileStore";
 import { toast } from "sonner";
 import { uploadExperienceVideo } from "@/lib/experiences";
-import { MAX_VIDEO_BYTES, MAX_VIDEO_MB } from "@/lib/videoCompress";
+import { checkVideoDuration, VIDEO_DURATION_HINT } from "@/lib/videoUpload";
+import { SAVED_VIDEO_SUCCESS, type UploadProgressReporter } from "@/lib/videoUploadProgress";
+import { useVideoUpload } from "@/lib/useVideoUpload";
+import VideoUploadProgress from "@/components/VideoUploadProgress";
 import MonthYearPicker from "@/components/MonthYearPicker";
 import { normalizeYearMonth } from "@/lib/experienceDates";
 import SecureVideo from "@/components/SecureVideo";
@@ -54,10 +57,16 @@ const ExperienceDialog = ({ trigger, initial }: Props) => {
   const addExperience = useProfileStore((s) => s.addExperience);
   const updateExperience = useProfileStore((s) => s.updateExperience);
   const [open, setOpen] = useState(false);
+  const upload = useVideoUpload<void>();
   const closeDialog = useModalHistory(open, () => setOpen(false), "experience-dialog");
   const handleOpenChange = (next: boolean) => {
-    if (next) setOpen(true);
-    else closeDialog();
+    if (next) {
+      setOpen(true);
+      return;
+    }
+    // Closing mid-upload asks first; the upload keeps running.
+    if (upload.guardClose(closeDialog)) return;
+    closeDialog();
   };
   const [form, setForm] = useState<Omit<Experience, "id">>(() => formFromInitial(initial));
   const [videoFile, setVideoFile] = useState<File | null>(null);
@@ -73,7 +82,8 @@ const ExperienceDialog = ({ trigger, initial }: Props) => {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
-  const [saving, setSaving] = useState(false);
+  const saving = upload.isRunning;
+  const [checkingVideo, setCheckingVideo] = useState(false);
   const [recorderOpen, setRecorderOpen] = useState(false);
   const recordRef = useRef<HTMLInputElement>(null);
   const galleryRef = useRef<HTMLInputElement>(null);
@@ -115,10 +125,14 @@ const ExperienceDialog = ({ trigger, initial }: Props) => {
     }
   };
 
-  const onVideo = (f: File | null) => {
+  const onVideo = async (f: File | null) => {
     if (!f) return;
     if (!f.type.startsWith("video/")) return toast.error("Please choose a video file");
-    if (f.size > MAX_VIDEO_BYTES) return toast.error(`Video must be under ${MAX_VIDEO_MB}MB`);
+    // Duration is probed up front; large files are compressed at save.
+    setCheckingVideo(true);
+    const check = await checkVideoDuration(f);
+    setCheckingVideo(false);
+    if (check.ok === false) return toast.error(check.error);
     setVideoFile(f);
     const preview = URL.createObjectURL(f);
     setLocalPreview(preview);
@@ -126,12 +140,12 @@ const ExperienceDialog = ({ trigger, initial }: Props) => {
     setForm((p) => ({ ...p, videoUrl: preview }));
   };
 
-  const handleSave = async () => {
+  const validateForm = (): { ok: true } | { ok: false; error: string } => {
     if (!form.title.trim() || !form.company.trim() || !form.startDate.trim()) {
-      return toast.error("Title, company and start date are required");
+      return { ok: false, error: "Title, company and start date are required" };
     }
     if (!form.isCurrent && !form.endDate.trim()) {
-      return toast.error("Add an end date or mark as current");
+      return { ok: false, error: "Add an end date or mark as current" };
     }
     if (
       !form.isCurrent &&
@@ -139,53 +153,70 @@ const ExperienceDialog = ({ trigger, initial }: Props) => {
       form.endDate &&
       form.endDate < form.startDate
     ) {
-      return toast.error("End date must be after start date");
+      return { ok: false, error: "End date must be after start date" };
     }
-    setSaving(true);
-    try {
-      let videoUrl = form.videoUrl;
-      // If a new file was picked, upload it to storage
-      if (videoFile) {
-        const userId = await awaitCurrentUserId();
-        const user = userId ? { id: userId } : null;
-        if (!user) {
-          setSaving(false);
-          return toast.error("Please sign in to add experiences");
-        }
-        const upload = await uploadExperienceVideo(videoFile, user.id);
-        if (upload.error || !upload.url) {
-          setSaving(false);
-          return toast.error(upload.error || "Video upload failed");
-        }
-        videoUrl = upload.url;
-      } else if (videoUrl.startsWith("blob:") || videoUrl.startsWith("data:")) {
-        // Avoid persisting non-URL values that won't be playable for others
-        videoUrl = "";
-      }
+    return { ok: true };
+  };
 
-      const payload: Omit<Experience, "id"> = {
-        ...form,
-        endDate: form.isCurrent ? null : form.endDate,
-        videoUrl,
-      };
+  const performSave = async (reporter: UploadProgressReporter) => {
+    const validation = validateForm();
+    if (validation.ok === false) return { ok: false as const, error: validation.error };
 
-      if (initial) {
-        const { error } = await updateExperience(initial.id, payload);
-        if (error) return toast.error(error);
-        toast.success("Experience updated");
-      } else {
-        const { error } = await addExperience(payload);
-        if (error) return toast.error(error);
-        toast.success("Experience added");
-        setForm(empty());
-        setVideoFile(null);
-        if (localPreview) URL.revokeObjectURL(localPreview);
-        setLocalPreview("");
+    let videoUrl = form.videoUrl;
+    // If a new file was picked, upload it to storage
+    if (videoFile) {
+      const userId = await awaitCurrentUserId();
+      if (!userId) {
+        return { ok: false as const, error: "Please sign in to add experiences" };
       }
-      setOpen(false);
-    } finally {
-      setSaving(false);
+      const uploaded = await uploadExperienceVideo(videoFile, userId, reporter);
+      if (uploaded.error || !uploaded.url) {
+        return { ok: false as const, error: uploaded.error || "Video upload failed" };
+      }
+      videoUrl = uploaded.url;
+    } else if (videoUrl.startsWith("blob:") || videoUrl.startsWith("data:")) {
+      // Avoid persisting non-URL values that won't be playable for others
+      videoUrl = "";
     }
+
+    reporter.setStage("finishing");
+    const payload: Omit<Experience, "id"> = {
+      ...form,
+      endDate: form.isCurrent ? null : form.endDate,
+      videoUrl,
+    };
+
+    if (initial) {
+      const { error } = await updateExperience(initial.id, payload);
+      if (error) return { ok: false as const, error };
+    } else {
+      const { error } = await addExperience(payload);
+      if (error) return { ok: false as const, error };
+    }
+    reporter.completeStage();
+    return { ok: true as const, value: undefined };
+  };
+  const performRef = useRef(performSave);
+  performRef.current = performSave;
+
+  const handleSave = async () => {
+    const validation = validateForm();
+    if (validation.ok === false) return toast.error(validation.error);
+    const hadVideo = !!videoFile;
+    await upload.run((reporter) => performRef.current(reporter), {
+      onSuccess: () => {
+        toast.success(
+          hadVideo ? SAVED_VIDEO_SUCCESS : initial ? "Experience updated" : "Experience added",
+        );
+        if (!initial) {
+          setForm(empty());
+          setVideoFile(null);
+          if (localPreview) URL.revokeObjectURL(localPreview);
+          setLocalPreview("");
+        }
+        setOpen(false);
+      },
+    });
   };
 
   return (
@@ -216,7 +247,7 @@ const ExperienceDialog = ({ trigger, initial }: Props) => {
               ))}
             </ul>
             <p className="text-xs text-muted-foreground mt-2 italic">
-              No need to be perfect. Just be clear and honest.
+              No need to be perfect. Just be clear and honest. {VIDEO_DURATION_HINT}.
             </p>
           </div>
           <div className="space-y-2">
@@ -275,13 +306,13 @@ const ExperienceDialog = ({ trigger, initial }: Props) => {
               <div className="space-y-2">
                 <SecureVideo src={form.videoUrl} streamDirectly controls playsInline preload="metadata" className="w-full rounded-lg aspect-video bg-muted" />
                 <div className="flex gap-2">
-                  <label className="cursor-pointer flex-1">
-                    <input type="file" accept="video/*" className="hidden" onChange={(e) => onVideo(e.target.files?.[0] || null)} />
+                  <label className={`flex-1 ${saving ? "pointer-events-none opacity-60" : "cursor-pointer"}`}>
+                    <input type="file" accept="video/*" className="hidden" disabled={saving} onChange={(e) => onVideo(e.target.files?.[0] || null)} />
                     <span className="flex items-center justify-center gap-2 w-full px-4 py-2 rounded-lg bg-muted hover:bg-muted/70 text-sm font-medium">
                       <Video className="w-4 h-4" /> Replace
                     </span>
                   </label>
-                  <Button type="button" variant="outline" onClick={() => {
+                  <Button type="button" variant="outline" disabled={saving} onClick={() => {
                     setForm((p) => ({ ...p, videoUrl: "" }));
                     setVideoFile(null);
                     if (localPreview) URL.revokeObjectURL(localPreview);
@@ -296,8 +327,9 @@ const ExperienceDialog = ({ trigger, initial }: Props) => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <button
                     type="button"
+                    disabled={saving || checkingVideo}
                     onClick={handleRecord}
-                    className="flex items-start gap-3 p-4 bg-primary text-primary-foreground rounded-2xl text-left hover:opacity-95 transition-opacity"
+                    className="flex items-start gap-3 p-4 bg-primary text-primary-foreground rounded-2xl text-left hover:opacity-95 transition-opacity disabled:opacity-60"
                   >
                     <div className="w-10 h-10 rounded-xl bg-primary-foreground/20 flex items-center justify-center flex-shrink-0">
                       <Camera className="w-5 h-5" />
@@ -309,15 +341,16 @@ const ExperienceDialog = ({ trigger, initial }: Props) => {
                   </button>
                   <button
                     type="button"
+                    disabled={saving || checkingVideo}
                     onClick={() => galleryRef.current?.click()}
-                    className="flex items-start gap-3 p-4 bg-card border-2 border-border/60 rounded-2xl text-left hover:border-foreground/30 transition-colors"
+                    className="flex items-start gap-3 p-4 bg-card border-2 border-border/60 rounded-2xl text-left hover:border-foreground/30 transition-colors disabled:opacity-60"
                   >
                     <div className="w-10 h-10 rounded-xl bg-muted flex items-center justify-center flex-shrink-0">
                       <ImagePlus className="w-5 h-5 text-foreground" />
                     </div>
                     <div>
                       <p className="font-semibold text-sm text-card-foreground">Upload from Gallery</p>
-                      <p className="text-xs text-muted-foreground mt-0.5">MP4, MOV, WebM (max {MAX_VIDEO_MB}MB)</p>
+                      <p className="text-xs text-muted-foreground mt-0.5">MP4, MOV or WebM. Large videos are optimised for you.</p>
                     </div>
                   </button>
                 </div>
@@ -341,8 +374,17 @@ const ExperienceDialog = ({ trigger, initial }: Props) => {
           </div>
         </div>
 
+        <VideoUploadProgress
+          progress={upload.progress}
+          successMessage={SAVED_VIDEO_SUCCESS}
+          onRetry={upload.retry}
+          leavePromptOpen={upload.leavePromptOpen}
+          onConfirmLeave={upload.confirmLeave}
+          onCancelLeave={upload.cancelLeave}
+        />
+
         <DialogFooter>
-          <Button onClick={handleSave} className="w-full" disabled={saving}>
+          <Button onClick={handleSave} className="w-full" disabled={saving || checkingVideo}>
             <Save className="w-4 h-4 mr-2" /> {saving ? "Saving…" : initial ? "Save changes" : "Add experience"}
           </Button>
         </DialogFooter>
