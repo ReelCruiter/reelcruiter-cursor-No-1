@@ -11,6 +11,7 @@ import { joinLocation } from "@/lib/avatarDisplay";
 import { useSavedJobs } from "@/lib/savedJobs";
 import { addComment, deleteComment, fetchComments, fetchLikeStats, toggleCommentLike, toggleLike, type PostComment } from "@/lib/interactions";
 import { applyToPost, reapplyToPost, withdrawApplication, fetchApplicantCount, formatApplicantCount, manageJobApplicationsPath, jobListingStatus } from "@/lib/applications";
+import { declineInviteForJob, fetchPendingInviteForJob } from "@/lib/jobInvites";
 import { displayPay } from "@/lib/jobPay";
 import { useAppliedJobsStore } from "@/lib/appliedJobsStore";
 import { candidateApplyState } from "@/lib/appliedJobs";
@@ -81,6 +82,36 @@ const PostDetail = () => {
   const [replyText, setReplyText] = useState("");
   const [replySubmitting, setReplySubmitting] = useState(false);
   const saved = id ? savedIds.has(id) : false;
+  // Invite to apply: a pending invite for this job shows a
+  // banner with a Decline button. Applying works as usual and
+  // flips the invite to applied by trigger.
+  const [hasPendingInvite, setHasPendingInvite] = useState(false);
+  const [decliningInvite, setDecliningInvite] = useState(false);
+  useEffect(() => {
+    if (!id || !currentUserId || isOwnPost) {
+      setHasPendingInvite(false);
+      return;
+    }
+    let cancelled = false;
+    void fetchPendingInviteForJob(id).then((invite) => {
+      if (!cancelled) setHasPendingInvite(!!invite);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [id, currentUserId, isOwnPost, applied]);
+  const handleDeclineInvite = async () => {
+    if (!id || decliningInvite) return;
+    setDecliningInvite(true);
+    const result = await declineInviteForJob(id);
+    setDecliningInvite(false);
+    if (!result.ok) {
+      toast.error("Could not decline the invite. Please try again.");
+      return;
+    }
+    setHasPendingInvite(false);
+    toast.success("Invite declined.");
+  };
 
   // Load this post only when it is not already in the feed cache.
   useEffect(() => {
@@ -515,6 +546,21 @@ const PostDetail = () => {
 
             {isJobListing && (
               <div className="space-y-2">
+                {hasPendingInvite && !isOwnPost && !applied && (
+                  <div className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2.5">
+                    <p className="flex-1 min-w-[12rem] text-sm font-medium text-foreground">
+                      You were invited to apply for this job.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void handleDeclineInvite()}
+                      disabled={decliningInvite}
+                      className="text-sm font-medium px-3 py-1.5 rounded-lg border border-border bg-background hover:bg-muted transition-colors disabled:opacity-60"
+                    >
+                      {decliningInvite ? "Declining..." : "Decline"}
+                    </button>
+                  </div>
+                )}
                 <div
                   className="flex items-center gap-1.5 text-sm text-muted-foreground"
                   aria-live="polite"

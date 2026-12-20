@@ -3,7 +3,7 @@ import { awaitCurrentUserId } from "@/lib/authCache";
 import UserAvatar from "@/components/UserAvatar";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { Bell, UserPlus, Heart, MessageCircle, MessageSquare, Loader2, Briefcase, Star, X } from "lucide-react";
+import { Bell, UserPlus, Heart, MessageCircle, MessageSquare, Loader2, Briefcase, Star, X, MailPlus } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,6 +14,8 @@ import {
   type AppNotificationType,
 } from "@/lib/notificationCopy";
 import { refreshNotificationBadge } from "@/lib/notificationsCount";
+import { declineInviteForJob, fetchPendingInviteJobIds } from "@/lib/jobInvites";
+import { toast } from "sonner";
 import { titleCaseName } from "@/lib/avatarDisplay";
 import { dedupeNotifications, notificationsHeaderText } from "@/lib/notificationDisplay";
 
@@ -54,6 +56,7 @@ const iconFor = (type: NotificationType) => {
     case "application": return Briefcase;
     case "application_shortlisted": return Star;
     case "application_rejected": return X;
+    case "invite": return MailPlus;
   }
 };
 
@@ -80,6 +83,27 @@ const Notifications = () => {
   // though opening Alerts already marked them read in the
   // database for the badge.
   const [arrivedUnread, setArrivedUnread] = useState<Set<string>>(new Set());
+  // Job ids with a pending invite for me: invite rows for these
+  // jobs offer a Decline button right in Alerts.
+  const [pendingInviteJobs, setPendingInviteJobs] = useState<Set<string>>(new Set());
+  const [decliningJob, setDecliningJob] = useState<string | null>(null);
+
+  const declineInvite = async (jobId: string) => {
+    if (decliningJob) return;
+    setDecliningJob(jobId);
+    const result = await declineInviteForJob(jobId);
+    setDecliningJob(null);
+    if (!result.ok) {
+      toast.error("Could not decline the invite. Please try again.");
+      return;
+    }
+    setPendingInviteJobs((prev) => {
+      const next = new Set(prev);
+      next.delete(jobId);
+      return next;
+    });
+    toast.success("Invite declined.");
+  };
 
   // Mark read (and seen). Pre-migration the `seen` column does not exist
   // yet, so fall back to a read-only update rather than failing the tap.
@@ -142,6 +166,7 @@ const Notifications = () => {
     const rows = (data ?? []) as NotificationRow[];
     setItems(rows);
     markAllReadOnOpen(uid, rows);
+    void fetchPendingInviteJobIds().then(setPendingInviteJobs);
 
     const actorIds = Array.from(new Set(rows.map((r) => r.actor_id)));
     if (actorIds.length > 0) {
@@ -312,21 +337,27 @@ const Notifications = () => {
               const Icon = iconFor(n.type);
               const actor = actors[n.actor_id];
               const decision = isDecisionNotification(n.type);
-              // Decision notifications come from an employer: prefer the
-              // company name so "Cafe Central decided…" reads naturally.
+              const invite = n.type === "invite";
+              // Decision and invite notifications come from an employer:
+              // prefer the company name so the headline reads naturally.
               const name = titleCaseName(
-                (decision ? actor?.company_name?.trim() || actor?.full_name : actor?.full_name) ||
-                  "Someone",
+                (decision || invite
+                  ? actor?.company_name?.trim() || actor?.full_name
+                  : actor?.full_name) || "Someone",
               );
               const job = n.post_id ? jobs[n.post_id] : undefined;
-              // Decision notifications store the job title as a snapshot in
-              // `message`, so the headline survives post edits/deletes.
+              // Decision and invite notifications store the job title as
+              // a snapshot in `message`, so the headline survives post
+              // edits/deletes.
               const jobTitle =
-                job?.job_title?.trim() || (decision ? n.message?.trim() || null : null);
+                job?.job_title?.trim() ||
+                (decision || invite ? n.message?.trim() || null : null);
               const headline = notificationHeadline(n.type, name, { jobTitle });
               let secondary: string | null = null;
               if (n.type === "application") {
                 secondary = jobTitle ? `Job: ${jobTitle}` : null;
+              } else if (invite) {
+                secondary = "Tap to view the job and apply.";
               } else if (decision) {
                 secondary =
                   n.type === "application_shortlisted"
@@ -337,14 +368,16 @@ const Notifications = () => {
               } else if (n.message && n.message.trim() && n.message.trim() !== headline) {
                 secondary = n.message;
               }
+              const canDecline =
+                invite && !!n.post_id && pendingInviteJobs.has(n.post_id);
               return (
-                <li key={n.id}>
+                <li key={n.id} className="flex items-stretch">
                   <Link
                     to={notificationPath(n.type, n.actor_id, n.post_id)}
                     onClick={() => {
                       if (!n.read) markNotificationRead(n.id);
                     }}
-                    className={`flex items-center gap-3 p-4 hover:bg-muted/40 transition-colors ${
+                    className={`flex flex-1 min-w-0 items-center gap-3 p-4 hover:bg-muted/40 transition-colors ${
                       n.read ? "" : "bg-primary/5"
                     }`}
                   >
@@ -374,6 +407,19 @@ const Notifications = () => {
                     </div>
                     {!n.read && <span className="w-2 h-2 rounded-full bg-primary flex-shrink-0" />}
                   </Link>
+                  {canDecline && (
+                    <div className="flex items-center pr-3">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={decliningJob === n.post_id}
+                        onClick={() => void declineInvite(n.post_id!)}
+                      >
+                        {decliningJob === n.post_id ? "Declining..." : "Decline"}
+                      </Button>
+                    </div>
+                  )}
                 </li>
               );
             })}

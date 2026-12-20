@@ -190,6 +190,14 @@ describe("decision copy and deep-links", () => {
   });
 
   it("existing deep-links are unchanged", () => {
+    expect(
+      notificationHeadline("invite", "Cafe Central", { jobTitle: "Barista" }),
+    ).toBe("Cafe Central invited you to apply for Barista");
+    expect(notificationHeadline("invite", "Cafe Central")).toBe(
+      "Cafe Central invited you to apply for a job",
+    );
+    expect(notificationPath("invite", "emp-1", "post-1")).toBe("/post/post-1");
+    expect(notificationPath("invite", "emp-1", null)).toBe("/feed?segment=jobs");
     expect(notificationPath("application", "cand-1", "post-1")).toBe(
       "/my-jobs/post-1/applications",
     );

@@ -47,6 +47,15 @@ import {
   fetchCandidateResumeRef,
 } from "@/lib/profileFields";
 import { fetchUserPosts, brandPostForEmployer, employerProfileByline } from "@/lib/posts";
+import InviteToApplyDialog from "@/components/InviteToApplyDialog";
+import { useUserMode } from "@/lib/userMode";
+import {
+  candidateFirstName,
+  fetchEmployerInvitesForCandidate,
+  fetchJobTitlesById,
+  inviteCardState,
+  type JobInvite,
+} from "@/lib/jobInvites";
 import { jobListingStatus } from "@/lib/applications";
 import { shareProfile } from "@/lib/sharePost";
 import { rolesWeHireFor } from "@/lib/companyRoles";
@@ -160,6 +169,14 @@ const UserProfile = () => {
   // locked card never flashes for someone who actually has access.
   const [contactAccess, setContactAccess] = useState<"loading" | "locked" | "unlocked">("loading");
   const [resumeRef, setResumeRef] = useState<string>("");
+  // Invite to apply: a hiring viewer without contact access can
+  // invite this candidate to apply to their jobs, which is the
+  // only way the full profile unlocks.
+  const { mode: viewerMode } = useUserMode();
+  const viewerIsHiring = viewerMode === "hiring";
+  const [invites, setInvites] = useState<JobInvite[]>([]);
+  const [inviteJobTitles, setInviteJobTitles] = useState<Record<string, string>>({});
+  const [inviteDialogOpen, setInviteDialogOpen] = useState(false);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -236,6 +253,20 @@ const UserProfile = () => {
       cancelled = true;
     };
   }, [userId, currentUserId]);
+
+  // Invite state for the locked card: only a signed-in hiring
+  // viewer looking at a candidate profile needs it.
+  const refreshInvites = async () => {
+    if (!userId) return;
+    const list = await fetchEmployerInvitesForCandidate(userId);
+    setInvites(list);
+    setInviteJobTitles(await fetchJobTitlesById(list.map((i) => i.jobId)));
+  };
+  useEffect(() => {
+    if (!userId || !viewerIsHiring || isSelf || isHiring) return;
+    void refreshInvites();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, viewerIsHiring, isSelf, isHiring]);
 
   const locationSource = isHiring ? profile?.company_location : profile?.location;
   const [city, country] = (locationSource || "").split(",").map((s) => s.trim());
@@ -462,25 +493,110 @@ const UserProfile = () => {
         {contactAccess === "unlocked" && resumeRef && (
           <ResumePdfCard url={resumeRef} fileName={resumeFileName(resumeRef)} variant="public" />
         )}
-        {contactAccess === "locked" && !isHiring && (
-          <section
-            className="mt-5 rounded-2xl border border-border bg-muted/40 p-5 sm:p-6"
-            aria-label="Contact details locked"
-          >
-            <div className="flex items-start gap-4">
-              <div className="w-12 h-12 rounded-2xl bg-muted flex items-center justify-center shrink-0">
-                <Lock className="w-6 h-6 text-muted-foreground" />
+        {contactAccess === "locked" && !isHiring && (() => {
+          const firstName = candidateFirstName(profile?.full_name || displayName);
+          const inviteState = inviteCardState(invites, false, inviteJobTitles);
+          const canInvite = viewerIsHiring && !!currentUserId && !isSelf;
+          if (canInvite && inviteState.kind !== "applied") {
+            return (
+              <section
+                className="mt-5 rounded-2xl border border-border bg-muted/40 p-5 sm:p-6"
+                aria-label="Invite to apply"
+              >
+                <div className="flex items-start gap-4">
+                  <div className="w-12 h-12 rounded-2xl bg-muted flex items-center justify-center shrink-0">
+                    <Lock className="w-6 h-6 text-muted-foreground" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    {inviteState.kind === "sent" ? (
+                      <>
+                        <h2 className="font-heading font-bold text-base text-foreground">
+                          Invite sent
+                        </h2>
+                        <p className="text-sm text-muted-foreground mt-1 leading-relaxed">
+                          Invite sent for {inviteState.jobTitles.join(", ")}. Waiting for{" "}
+                          {firstName} to apply. When they apply, you can see their full
+                          profile and CV.
+                        </p>
+                        <Button
+                          type="button"
+                          className="mt-3"
+                          onClick={() => setInviteDialogOpen(true)}
+                        >
+                          Invite to another job
+                        </Button>
+                      </>
+                    ) : inviteState.kind === "declined" ? (
+                      <>
+                        <h2 className="font-heading font-bold text-base text-foreground">
+                          Invite declined
+                        </h2>
+                        <p className="text-sm text-muted-foreground mt-1 leading-relaxed">
+                          {firstName} declined the invite. Candidates share their CV and
+                          contact details only with employers they apply to, so you can
+                          invite them again if a better fitting job opens.
+                        </p>
+                        <Button
+                          type="button"
+                          className="mt-3"
+                          onClick={() => setInviteDialogOpen(true)}
+                        >
+                          Invite to apply
+                        </Button>
+                      </>
+                    ) : (
+                      <>
+                        <h2 className="font-heading font-bold text-base text-foreground">
+                          Full profile is private
+                        </h2>
+                        <p className="text-sm text-muted-foreground mt-1 leading-relaxed">
+                          Candidates share their CV and contact details only with employers
+                          they apply to. Invite {firstName} to apply to one of your jobs.
+                          When they apply, you can see their full profile and CV.
+                        </p>
+                        <Button
+                          type="button"
+                          className="mt-3"
+                          onClick={() => setInviteDialogOpen(true)}
+                        >
+                          Invite to apply
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </section>
+            );
+          }
+          return (
+            <section
+              className="mt-5 rounded-2xl border border-border bg-muted/40 p-5 sm:p-6"
+              aria-label="Contact details locked"
+            >
+              <div className="flex items-start gap-4">
+                <div className="w-12 h-12 rounded-2xl bg-muted flex items-center justify-center shrink-0">
+                  <Lock className="w-6 h-6 text-muted-foreground" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="font-heading font-bold text-base text-foreground">
+                    Contact details unlock after they apply
+                  </h2>
+                  <p className="text-sm text-muted-foreground mt-1 leading-relaxed">
+                    Their CV and contact details stay private until they apply to one of your jobs.
+                  </p>
+                </div>
               </div>
-              <div className="min-w-0">
-                <h2 className="font-heading font-bold text-base text-foreground">
-                  Contact details unlock after they apply
-                </h2>
-                <p className="text-sm text-muted-foreground mt-1 leading-relaxed">
-                  Their CV and contact details stay private until they apply to one of your jobs.
-                </p>
-              </div>
-            </div>
-          </section>
+            </section>
+          );
+        })()}
+        {userId && (
+          <InviteToApplyDialog
+            open={inviteDialogOpen}
+            onOpenChange={setInviteDialogOpen}
+            candidateId={userId}
+            candidateName={profile?.full_name || displayName}
+            onSent={() => void refreshInvites()}
+          />
         )}
 
         {/* About */}
