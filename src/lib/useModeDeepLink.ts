@@ -5,7 +5,9 @@ import { useAuth } from "@/lib/authCache";
 import { useUserMode, type UserMode } from "@/lib/userMode";
 import { useProfileStore } from "@/lib/profileStore";
 import {
+  afterDestinationSettles,
   modeSwitchToast,
+  modeSwitchToastOptions,
   parseModeParam,
   resolveModeSwitch,
   routeModeRequirement,
@@ -50,6 +52,18 @@ export function useModeDeepLink() {
   useEffect(() => {
     if (!ready || loading || !userId || mode === null) return;
 
+    // The side pop-up waits until the destination page has
+    // settled, so its full display time runs while the user
+    // is looking at the final page. On a cold landing the
+    // toast timer otherwise runs during boot and loading,
+    // and the pop-up is gone before the page is readable
+    // (Muhammad, 2026-12-20).
+    const showLandingToast = (targetMode: UserMode) => {
+      afterDestinationSettles(() => {
+        toast.success(modeSwitchToast(targetMode), modeSwitchToastOptions());
+      });
+    };
+
     const runSwitch = (targetMode: UserMode) => {
       void (async () => {
         const { error } = await switchMode(targetMode);
@@ -57,7 +71,7 @@ export function useModeDeepLink() {
           toast.error(error);
           return;
         }
-        toast.success(modeSwitchToast(targetMode));
+        showLandingToast(targetMode);
         // Refresh shell data for the new side in the
         // background; a slow reload must never block the
         // landing or the toast.
@@ -96,7 +110,7 @@ export function useModeDeepLink() {
         // on the link's side still confirms which side he is
         // on. Invalid params stay silent.
         const targetMode = parseModeParam(param);
-        if (targetMode) toast.success(modeSwitchToast(targetMode));
+        if (targetMode) showLandingToast(targetMode);
       }
       return;
     }

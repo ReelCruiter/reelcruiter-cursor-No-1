@@ -18,7 +18,7 @@ import { jobListingStatus } from "@/lib/applications";
 import { postKindOf, postBadge } from "@/lib/feedCards";
 import { useAuth } from "@/lib/authCache";
 import { useUserMode } from "@/lib/userMode";
-import { modeSwitchToast } from "@/lib/modeSwitch";
+import { modeSwitchToast, modeSwitchToastOptions } from "@/lib/modeSwitch";
 import { isEmployerPost } from "@/lib/posts";
 import { formatRelativeTime } from "@/lib/time";
 import { toast } from "sonner";
@@ -312,7 +312,7 @@ const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPos
         toast.error(error);
         return;
       }
-      toast.success(modeSwitchToast("job_seeker"));
+      toast.success(modeSwitchToast("job_seeker"), modeSwitchToastOptions());
       await Promise.all([loadProfileFromDb(), loadPostsFromDb()]);
     }
     setPendingConfirm(applyState.action);

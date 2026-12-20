@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UserMode } from "@/lib/userMode";
 import { useModeDeepLink } from "@/lib/useModeDeepLink";
 
@@ -69,6 +69,34 @@ function renderAt(path: string) {
   });
 }
 
+// The landing pop-up is deferred until the destination
+// settles (two animation frames). Tests drive the frames
+// manually so "not yet shown" and "shown once" are exact.
+const frames: Array<() => void> = [];
+let rafSpy: ReturnType<typeof vi.spyOn>;
+
+beforeEach(() => {
+  frames.length = 0;
+  rafSpy = vi
+    .spyOn(globalThis, "requestAnimationFrame")
+    .mockImplementation((cb: FrameRequestCallback) => {
+      frames.push(() => cb(0));
+      return frames.length;
+    });
+});
+
+afterEach(() => {
+  rafSpy.mockRestore();
+});
+
+async function flushSettledFrames() {
+  await act(async () => {
+    while (frames.length > 0) {
+      frames.shift()?.();
+    }
+  });
+}
+
 describe("useModeDeepLink cold landing", () => {
   it("completes the switch and strips the param when the mode flips mid-flight", async () => {
     state.mode = "job_seeker";
@@ -90,8 +118,16 @@ describe("useModeDeepLink cold landing", () => {
 
     expect(state.switchMode).toHaveBeenCalledTimes(1);
     expect(state.switchMode).toHaveBeenCalledWith("hiring");
-    expect(state.toastSuccess).toHaveBeenCalledWith("You're viewing as an employer");
     expect(result.current).toBe("/my-jobs");
+
+    // The pop-up waits for the destination to settle, then
+    // shows exactly once for 3000ms.
+    expect(state.toastSuccess).not.toHaveBeenCalled();
+    await flushSettledFrames();
+    expect(state.toastSuccess).toHaveBeenCalledTimes(1);
+    expect(state.toastSuccess).toHaveBeenCalledWith("You're viewing as an employer", {
+      duration: 3000,
+    });
   });
 
   it("switches for a mode-specific route without a parameter", async () => {
@@ -107,7 +143,33 @@ describe("useModeDeepLink cold landing", () => {
 
     expect(state.switchMode).toHaveBeenCalledTimes(1);
     expect(state.switchMode).toHaveBeenCalledWith("job_seeker");
-    expect(state.toastSuccess).toHaveBeenCalledWith("You're viewing as a job seeker");
+    expect(state.toastSuccess).not.toHaveBeenCalled();
+    await flushSettledFrames();
+    expect(state.toastSuccess).toHaveBeenCalledTimes(1);
+    expect(state.toastSuccess).toHaveBeenCalledWith("You're viewing as a job seeker", {
+      duration: 3000,
+    });
+  });
+
+  it("shows the pop-up on an already-there landing, after settle, once", async () => {
+    state.mode = "job_seeker";
+    state.switchMode.mockClear();
+    state.toastSuccess.mockClear();
+
+    const { result, rerender } = renderAt("/post/abc?mode=seeker");
+    rerender();
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(state.switchMode).not.toHaveBeenCalled();
+    expect(result.current).toBe("/post/abc");
+    expect(state.toastSuccess).not.toHaveBeenCalled();
+    await flushSettledFrames();
+    expect(state.toastSuccess).toHaveBeenCalledTimes(1);
+    expect(state.toastSuccess).toHaveBeenCalledWith("You're viewing as a job seeker", {
+      duration: 3000,
+    });
   });
 
   it("does not switch on a shared route", async () => {
