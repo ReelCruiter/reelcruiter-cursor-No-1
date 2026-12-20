@@ -427,6 +427,18 @@ describe("edge function and migration mirror this module", () => {
     expect(fn).toContain('await markDone(admin, notificationId, "type not emailable");');
   });
 
+  it("edge function claims each outbox row atomically before sending", () => {
+    // One invite once produced two emails: overlapping drains both
+    // passed the unsent read. The claim update sets sent_at only
+    // while it is still NULL, so exactly one run may send.
+    expect(fn).toContain(".update({ sent_at: new Date().toISOString() })");
+    expect(fn).toContain('.is("sent_at", null)');
+    expect(fn).toContain('reason: "claimed by another run"');
+    expect(fn.indexOf("claimed by another run")).toBeLessThan(
+      fn.indexOf("api.resend.com"),
+    );
+  });
+
   it("edge function sends the unsubscribe header and footer, no sandbox sender", () => {
     expect(fn).toContain("List-Unsubscribe");
     expect(fn).toContain("Turn them off anytime in Settings");
