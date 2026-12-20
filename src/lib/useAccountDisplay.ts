@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { getCurrentUser } from "@/lib/authCache";
 import { useProfileStore } from "@/lib/profileStore";
 import { useUserMode } from "@/lib/userMode";
+import { accountDisplayName } from "@/lib/avatarDisplay";
 
 export function useAccountDisplay() {
   const { mode, loading: modeLoading } = useUserMode();
@@ -19,9 +20,12 @@ export function useAccountDisplay() {
     user?.email?.split("@")[0] ||
     "Your profile";
 
-  const displayName = isHiring
-    ? profile.companyName?.trim() || profile.name?.trim() || fallback
-    : profile.name?.trim() || fallback;
+  const displayName = accountDisplayName({
+    name: profile.name,
+    companyName: profile.companyName,
+    isHiring,
+    fallback,
+  });
 
   const displayAvatar = isHiring
     ? profile.companyLogoUrl || profile.avatarUrl

@@ -493,7 +493,18 @@ export function useConversationMessages(
       .eq("conversation_id", conversationId)
       .eq("recipient_id", currentUserId)
       .eq("read", false);
-  }, [conversationId, currentUserId]);
+    // Reading the conversation also clears its message
+    // notifications, so the Alerts badge never lags behind.
+    if (otherUserId) {
+      await supabase
+        .from("notifications")
+        .update({ read: true, seen: true })
+        .eq("recipient_id", currentUserId)
+        .eq("actor_id", otherUserId)
+        .eq("type", "message")
+        .eq("read", false);
+    }
+  }, [conversationId, currentUserId, otherUserId]);
 
   useEffect(() => {
     if (!conversationId) {

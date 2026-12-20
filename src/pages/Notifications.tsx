@@ -9,12 +9,13 @@ import { Button } from "@/components/ui/button";
 import {
   countUnreadNotifications,
   isDecisionNotification,
-  markReadLocally,
   notificationHeadline,
   notificationPath,
   type AppNotificationType,
 } from "@/lib/notificationCopy";
 import { refreshNotificationBadge } from "@/lib/notificationsCount";
+import { titleCaseName } from "@/lib/avatarDisplay";
+import { dedupeNotifications, notificationsHeaderText } from "@/lib/notificationDisplay";
 
 type NotificationType = AppNotificationType;
 
@@ -74,6 +75,11 @@ const Notifications = () => {
   const [loading, setLoading] = useState(true);
   const [userId, setUserId] = useState<string | null>(null);
   const [markingAll, setMarkingAll] = useState(false);
+  // Notifications that were unread when this visit loaded.
+  // The header and dots describe this visit's arrivals even
+  // though opening Alerts already marked them read in the
+  // database for the badge.
+  const [arrivedUnread, setArrivedUnread] = useState<Set<string>>(new Set());
 
   // Mark read (and seen). Pre-migration the `seen` column does not exist
   // yet, so fall back to a read-only update rather than failing the tap.
@@ -92,7 +98,9 @@ const Notifications = () => {
   // If the update fails, local state reverts so the header and the
   // "Mark all as read" button stay honest.
   const markAllReadOnOpen = (uid: string, loaded: NotificationRow[]) => {
-    setItems(markReadLocally(loaded));
+    setArrivedUnread(
+      new Set(loaded.filter((r) => r.type !== "message" && !r.read).map((r) => r.id)),
+    );
     void persistRead((patch) =>
       supabase
         .from("notifications")
@@ -178,10 +186,10 @@ const Notifications = () => {
           // A notification arriving while Alerts is open is read at
           // once (Step 4.2b), so the badge and header stay at zero.
           const isMessage = row.type === "message";
-          setItems((prev) => [
-            isMessage ? row : { ...row, read: true, seen: true },
-            ...prev,
-          ]);
+          if (!isMessage) {
+            setArrivedUnread((prev) => new Set(prev).add(row.id));
+          }
+          setItems((prev) => [row, ...prev]);
           if (!isMessage) {
             void persistRead((patch) =>
               supabase.from("notifications").update(patch).eq("id", row.id),
@@ -252,8 +260,14 @@ const Notifications = () => {
   // Notifications tab excludes messages (handled in Messages tab).
   // All other activity (follows, likes, comments, applications and
   // application decisions) is shown together.
-  const visible = items.filter((n) => n.type !== "message");
+  const visible = dedupeNotifications(items.filter((n) => n.type !== "message"));
   const unread = countUnreadNotifications(visible);
+  const newThisVisit = visible.filter((n) => arrivedUnread.has(n.id) && !n.read).length;
+  const headerText = notificationsHeaderText({
+    visibleCount: visible.length,
+    newCount: newThisVisit,
+    unreadCount: unread,
+  });
 
   return (
     <Layout>
@@ -264,7 +278,7 @@ const Notifications = () => {
               <Bell className="w-7 h-7" /> Notifications
             </h1>
             <p className="text-muted-foreground mt-1 text-sm">
-              {unread > 0 ? `${unread} unread` : "You're all caught up"}
+              {headerText}
             </p>
           </div>
           {unread > 0 && (
@@ -298,9 +312,10 @@ const Notifications = () => {
               const decision = isDecisionNotification(n.type);
               // Decision notifications come from an employer: prefer the
               // company name so "Cafe Central decided…" reads naturally.
-              const name =
+              const name = titleCaseName(
                 (decision ? actor?.company_name?.trim() || actor?.full_name : actor?.full_name) ||
-                "Someone";
+                  "Someone",
+              );
               const job = n.post_id ? jobs[n.post_id] : undefined;
               // Decision notifications store the job title as a snapshot in
               // `message`, so the headline survives post edits/deletes.

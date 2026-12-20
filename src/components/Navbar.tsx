@@ -5,6 +5,7 @@ import { useUnreadNotificationCount } from "@/lib/notificationsCount";
 import { formatBadgeCount } from "@/lib/notificationCopy";
 import { useUserMode } from "@/lib/userMode";
 import { bottomTabs, isFeedTabActive, isPrimaryTabActive } from "@/lib/navTabs";
+import { requestTabSwitch } from "@/lib/tabNavigation";
 
 const Navbar = () => {
   const location = useLocation();
@@ -58,21 +59,19 @@ const Navbar = () => {
               key={link.key}
               to={link.to}
               replace
+              onClick={(e) => {
+                e.preventDefault();
+                requestTabSwitch(link.to);
+              }}
               className={`flex flex-col items-center justify-center gap-0.5 flex-1 min-w-0 py-1 rounded-lg transition-colors ${
-                link.highlight && !isActive
-                  ? "text-primary"
-                  : isActive
-                  ? "text-primary"
-                  : "text-muted-foreground"
+                isActive ? "text-primary" : "text-muted-foreground"
               }`}
               aria-current={isActive ? "page" : undefined}
             >
               <div
                 className={`relative flex items-center justify-center w-10 h-10 rounded-full transition-colors ${
-                  link.highlight
-                    ? isActive
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-primary/10 text-primary"
+                  link.highlight && isActive
+                    ? "bg-primary text-primary-foreground"
                     : isActive
                     ? "bg-primary/10"
                     : ""

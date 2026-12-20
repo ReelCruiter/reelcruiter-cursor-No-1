@@ -26,6 +26,8 @@ import { communityPostVisibilityCopy } from "@/lib/communityPostCopy";
 import CommunityPostInfoBanner from "@/components/CommunityPostInfoBanner";
 import { PROFILE_INTRO_VIDEO_GUIDANCE } from "@/lib/uploadVideoGuidance";
 import ProfileVideosEmptyState from "@/components/ProfileVideosEmptyState";
+import { accountDisplayName } from "@/lib/avatarDisplay";
+import { getCurrentUser } from "@/lib/authCache";
 
 const normalizeUrl = (u: string) => {
   const v = u.trim();
@@ -103,7 +105,10 @@ const Profile = () => {
 
   const { followers, following } = useFollow(userId);
   const { savedIds } = useSavedJobs();
-  const [appsCount, setAppsCount] = useState<number>(0);
+  const [appsCount, setAppsCount] = useState<number | null>(null);
+  const [postsReady, setPostsReady] = useState(false);
+  const [experiencesReady, setExperiencesReady] = useState(false);
+  const profileLoaded = useProfileStore((s) => s.profileLoaded);
   const { mode } = useUserMode();
   const isHiring = mode === "hiring";
 
@@ -135,12 +140,22 @@ const Profile = () => {
 
   useEffect(() => {
     loadProfileFromDb();
-    void useProfileStore.getState().loadMyExperiencesFromDb();
+    void useProfileStore
+      .getState()
+      .loadMyExperiencesFromDb()
+      .finally(() => setExperiencesReady(true));
   }, [loadProfileFromDb]);
 
   // Load this user's real feed posts from the database
   useEffect(() => {
-    if (userId) loadMyPostsFromDb();
+    if (!userId) return;
+    let cancelled = false;
+    void loadMyPostsFromDb().finally(() => {
+      if (!cancelled) setPostsReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [userId, loadMyPostsFromDb]);
 
   const userPosts = userId ? posts.filter((p) => p.userId === userId) : [];
@@ -149,9 +164,16 @@ const Profile = () => {
   const displayAvatar = isHiring
     ? profile.companyLogoUrl || profile.avatarUrl
     : profile.avatarUrl;
-  const displayName = isHiring
-    ? profile.companyName?.trim() || "Add your company name"
-    : profile.name;
+  const authUser = getCurrentUser();
+  const displayName = accountDisplayName({
+    name: profile.name,
+    companyName: profile.companyName,
+    isHiring,
+    fallback:
+      (authUser?.user_metadata?.full_name as string | undefined)?.trim() ||
+      authUser?.email?.split("@")[0] ||
+      undefined,
+  });
   const employerByline = isHiring
     ? employerProfileByline(profile.name, !!profile.companyName?.trim())
     : null;
@@ -179,6 +201,33 @@ const Profile = () => {
   const workplacePosts = userPosts.filter((p) => kindOf(p) === "workplace");
   const communityPosts = userPosts.filter((p) => kindOf(p) === "community");
 
+  if (!profileLoaded) {
+    return (
+      <Layout>
+        <div className="container py-6 max-w-2xl bg-background" aria-busy="true" aria-label="Loading profile">
+          <div className="bg-background rounded-2xl card-shadow px-5 py-6">
+            <div className="flex items-center gap-4">
+              <div className="w-[88px] h-[88px] rounded-full bg-muted animate-pulse flex-shrink-0" />
+              <div className="flex-1 space-y-2">
+                <div className="h-5 w-40 rounded bg-muted animate-pulse" />
+                <div className="h-4 w-28 rounded bg-muted animate-pulse" />
+                <div className="h-4 w-24 rounded bg-muted animate-pulse" />
+              </div>
+            </div>
+            <div className="mt-5 space-y-2">
+              <div className="h-4 w-full rounded bg-muted animate-pulse" />
+              <div className="h-4 w-2/3 rounded bg-muted animate-pulse" />
+            </div>
+          </div>
+          <div className="mt-6 grid grid-cols-2 gap-3">
+            <div className="h-20 rounded-2xl bg-muted animate-pulse" />
+            <div className="h-20 rounded-2xl bg-muted animate-pulse" />
+          </div>
+        </div>
+      </Layout>
+    );
+  }
+
   return (
     <Layout>
       <div className="container py-6 max-w-2xl bg-background">
@@ -194,7 +243,7 @@ const Profile = () => {
               <div className="min-w-0 flex-1">
                 <div className="flex items-start gap-1.5 min-w-0">
                   <h1 className="text-[22px] leading-tight font-heading font-extrabold text-foreground break-words">
-                    {displayName || (isHiring ? "Your company" : "Your name")}
+                    {displayName}
                   </h1>
                   <BadgeCheck className="w-4 h-4 text-primary flex-shrink-0 mt-1.5" />
                 </div>
@@ -262,7 +311,7 @@ const Profile = () => {
         <div className="mt-4 grid grid-cols-2 gap-3">
           {isHiring ? (
             <>
-              <TileLink to="/my-jobs" icon={<Briefcase className="w-5 h-5" />} title="My Jobs" value={appsCount === 0 ? "Manage posts" : `${appsCount} applicants`} />
+              <TileLink to="/my-jobs" icon={<Briefcase className="w-5 h-5" />} title="My Jobs" value={appsCount === null ? "Loading…" : appsCount === 0 ? "Manage posts" : `${appsCount} applicants`} />
               <TileLink to="/messages" icon={<MessageSquare className="w-5 h-5" />} title="Messages" value="Chat with applicants" />
             </>
           ) : (
@@ -391,25 +440,25 @@ const Profile = () => {
           {isHiring ? (
             <>
               <TabBtn active={tab === "hiring_posts"} onClick={() => setTab("hiring_posts")}>
-                Active Job Posts ({hiringPosts.length})
+                Active Job Posts{postsReady ? ` (${hiringPosts.length})` : ""}
               </TabBtn>
               <TabBtn active={tab === "workplace"} onClick={() => setTab("workplace")}>
-                Workplace Videos ({workplacePosts.length})
+                Workplace Videos{postsReady ? ` (${workplacePosts.length})` : ""}
               </TabBtn>
               <TabBtn active={tab === "community"} onClick={() => setTab("community")}>
-                Community Posts ({communityPosts.length})
+                Community Posts{postsReady ? ` (${communityPosts.length})` : ""}
               </TabBtn>
             </>
           ) : (
             <>
               <TabBtn active={tab === "experience"} onClick={() => setTab("experience")}>
-                Experience Videos ({experiences.length})
+                Experience Videos{experiencesReady ? ` (${experiences.length})` : ""}
               </TabBtn>
               <TabBtn active={tab === "open_to_work"} onClick={() => setTab("open_to_work")}>
-                Open to Work ({openToWorkPosts.length})
+                Open to Work{postsReady ? ` (${openToWorkPosts.length})` : ""}
               </TabBtn>
               <TabBtn active={tab === "community"} onClick={() => setTab("community")}>
-                Community Posts ({communityPosts.length})
+                Community Posts{postsReady ? ` (${communityPosts.length})` : ""}
               </TabBtn>
             </>
           )}

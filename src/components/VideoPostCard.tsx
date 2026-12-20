@@ -1,4 +1,5 @@
-import { Heart, MessageCircle, Play, Pause, Bookmark, MapPin, Briefcase, Clock, DollarSign, Send, Volume2, VolumeX, Share2, Settings2 } from "lucide-react";
+import { Heart, MessageCircle, Play, Pause, Bookmark, MapPin, Briefcase, Clock, Euro, Send, Volume2, VolumeX, Share2, Settings2 } from "lucide-react";
+import { formatLocationLabel, joinLocation } from "@/lib/avatarDisplay";
 import type { VideoPost } from "@/lib/models";
 import { formatJobTypeLabels } from "@/lib/posts";
 import { useProfileStore } from "@/lib/profileStore";
@@ -160,6 +161,10 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
   const listingStatus = isJobListing ? jobListingStatus(post) : "active";
   const isExpired = listingStatus === "expired";
   const payLabel = displayPay(post);
+  const typeLabel = formatJobTypeLabels(post.jobType);
+  const titleHasType =
+    typeLabel.length > 0 &&
+    post.jobTitle.toLowerCase().includes(typeLabel.toLowerCase());
   const { savedIds, toggleSave, userId } = useSavedJobs();
   const saved = savedIds.has(post.id);
 
@@ -513,7 +518,7 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
             Step 3.3: the overlay is a real button so the tap always
             reaches the play/pause handler (and is keyboard/screen-reader
             reachable) instead of relying on click pass-through. */}
-        {!videoUnsupported && post.videoUrl && (
+        {!videoUnsupported && post.videoUrl && (!shouldMountVideo || videoReady) && (
           <button
             type="button"
             onClick={togglePlayPause}
@@ -565,7 +570,7 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
           </Link>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
-              <Link to={`/user/${post.userId}`} className="font-heading font-bold text-sm text-card-foreground truncate hover:text-primary transition-colors">
+              <Link to={`/user/${post.userId}`} title={post.userName} className="font-heading font-bold text-sm text-card-foreground truncate min-w-0 max-w-full hover:text-primary transition-colors">
                 {post.userName}
               </Link>
               <span
@@ -594,17 +599,19 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
               <span className="flex items-center gap-1">
                 <MapPin className="w-3 h-3" />
                 <span className="font-medium text-card-foreground/80">Preferred:</span>{" "}
-                {post.preferredLocation || `${post.location.city}, ${post.location.country}`}
+                {formatLocationLabel(post.preferredLocation) || joinLocation(post.location.city, post.location.country)}
               </span>
             )}
-            <span className="flex items-center gap-1">
-              <Briefcase className="w-3 h-3" />
-              <span className="font-medium text-card-foreground/80">Looking for:</span>{" "}
-              {formatJobTypeLabels(post.jobType)}
-            </span>
+            {!titleHasType && (
+              <span className="flex items-center gap-1">
+                <Briefcase className="w-3 h-3" />
+                <span className="font-medium text-card-foreground/80">Looking for:</span>{" "}
+                {typeLabel}
+              </span>
+            )}
             {payLabel && (
               <span className="flex items-center gap-1">
-                <DollarSign className="w-3 h-3" />
+                <Euro className="w-3 h-3" />
                 <span className="font-medium text-card-foreground/80">Expected:</span>{" "}
                 {payLabel}
               </span>
@@ -625,15 +632,17 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
           <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
             <span className="flex items-center gap-1">
               <MapPin className="w-3 h-3" />
-              {post.location.city}, {post.location.country}
+              {joinLocation(post.location.city, post.location.country)}
             </span>
-            <span className="flex items-center gap-1">
-              <Briefcase className="w-3 h-3" />
-              {formatJobTypeLabels(post.jobType)}
-            </span>
+            {!titleHasType && (
+              <span className="flex items-center gap-1">
+                <Briefcase className="w-3 h-3" />
+                {typeLabel}
+              </span>
+            )}
             {payLabel && (
               <span className="flex items-center gap-1">
-                <DollarSign className="w-3 h-3" />
+                <Euro className="w-3 h-3" />
                 {payLabel}
               </span>
             )}

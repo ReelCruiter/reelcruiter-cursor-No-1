@@ -16,6 +16,7 @@ import MonthYearPicker from "@/components/MonthYearPicker";
 import { normalizeYearMonth } from "@/lib/experienceDates";
 import SecureVideo from "@/components/SecureVideo";
 import VideoRecorderDialog from "@/components/VideoRecorderDialog";
+import { useModalHistory } from "@/lib/useModalHistory";
 import {
   CAMERA_DID_NOT_OPEN_MESSAGE,
   CAMERA_UNSUPPORTED_MESSAGE,
@@ -53,6 +54,11 @@ const ExperienceDialog = ({ trigger, initial }: Props) => {
   const addExperience = useProfileStore((s) => s.addExperience);
   const updateExperience = useProfileStore((s) => s.updateExperience);
   const [open, setOpen] = useState(false);
+  const closeDialog = useModalHistory(open, () => setOpen(false), "experience-dialog");
+  const handleOpenChange = (next: boolean) => {
+    if (next) setOpen(true);
+    else closeDialog();
+  };
   const [form, setForm] = useState<Omit<Experience, "id">>(() => formFromInitial(initial));
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [localPreview, setLocalPreview] = useState<string>("");
@@ -183,7 +189,7 @@ const ExperienceDialog = ({ trigger, initial }: Props) => {
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>

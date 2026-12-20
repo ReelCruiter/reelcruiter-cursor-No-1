@@ -181,24 +181,30 @@ const MyJobs = () => {
                   to={`/my-jobs/${j.id}/applications`}
                   className="group flex items-stretch gap-3 bg-card rounded-xl card-shadow p-3 sm:p-4 hover:shadow-md transition-shadow pr-10 sm:pr-12"
                 >
-                  <div className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-lg bg-muted flex-shrink-0 overflow-hidden flex items-center justify-center">
+                  <div className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-lg flex-shrink-0 overflow-hidden flex items-center justify-center" style={{ backgroundColor: "#1A2744" }}>
+                    {/* Branded fallback behind the preview: a missing
+                        or slow thumbnail never shows a blank block. */}
+                    <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-white/90" aria-hidden>
+                      <Briefcase className="w-6 h-6" />
+                      <span className="text-[9px] font-bold tracking-wide px-1 text-center leading-tight line-clamp-2">
+                        {j.title}
+                      </span>
+                    </span>
                     {j.videoUrl ? (
                       <VideoFramePreview
                         videoUrl={j.videoUrl}
                         posterUrl={j.thumbnailUrl}
-                        className="w-full h-full object-cover"
+                        className="relative w-full h-full object-cover"
                       />
                     ) : j.thumbnailUrl ? (
-                      <img src={j.thumbnailUrl} alt="" className="w-full h-full object-cover" />
+                      <img src={j.thumbnailUrl} alt="" className="relative w-full h-full object-cover" />
                     ) : j.companyLogoUrl ? (
-                      <img src={j.companyLogoUrl} alt="" className="w-full h-full object-cover" />
-                    ) : (
-                      <Briefcase className="w-6 h-6 text-muted-foreground" />
-                    )}
+                      <img src={j.companyLogoUrl} alt="" className="relative w-full h-full object-cover" />
+                    ) : null}
                   </div>
                   <div className="min-w-0 flex-1 flex flex-col">
                     <div className="flex items-start justify-between gap-2">
-                      <h3 className="font-heading font-extrabold text-base sm:text-lg leading-tight tracking-tight text-card-foreground line-clamp-2 group-hover:text-primary transition-colors">
+                      <h3 title={j.title} className="font-heading font-extrabold text-base sm:text-lg leading-tight tracking-tight text-card-foreground line-clamp-2 break-words group-hover:text-primary transition-colors">
                         {j.title}
                       </h3>
                       <div className="flex items-center gap-1.5 flex-shrink-0">

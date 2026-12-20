@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/utils";
+import { requestTabSwitch } from "@/lib/tabNavigation";
 
 type LogoSize = "sm" | "md" | "lg" | "xl";
 type LogoVariant = "full" | "icon";
@@ -107,7 +108,19 @@ export default function Logo({
 
   if (href) {
     return (
-      <Link to={href} replace={replace} className="inline-flex w-fit focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg">
+      <Link
+        to={href}
+        replace={replace}
+        onClick={
+          replace && href === "/feed"
+            ? (e) => {
+                e.preventDefault();
+                requestTabSwitch("/feed");
+              }
+            : undefined
+        }
+        className="inline-flex w-fit focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg"
+      >
         {content}
       </Link>
     );

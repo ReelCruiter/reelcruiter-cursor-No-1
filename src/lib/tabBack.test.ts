@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  TabBackMachine,
   isBackToFeedTabRoot,
   isTabRootPath,
   isTabRootSentinel,
   shouldGoFeedOnPop,
+  type TabBackAction,
 } from "./tabBack";
 
 describe("tab root paths", () => {
@@ -34,8 +36,13 @@ describe("popstate decision", () => {
     expect(shouldGoFeedOnPop({ idx: 3 }, "/upload")).toBe(true);
   });
 
-  it("stays put when back lands on the sentinel (arriving from a detail page)", () => {
-    expect(shouldGoFeedOnPop({ rcTabRoot: "/messages" }, "/messages")).toBe(false);
+  it("stays put when back lands on the guard (arriving from a detail page)", () => {
+    expect(shouldGoFeedOnPop({ rcGuard: "/messages" }, "/messages")).toBe(false);
+  });
+
+  it("stays put on the conversation list view but treats an open chat as detail", () => {
+    expect(shouldGoFeedOnPop(null, "/messages", "")).toBe(true);
+    expect(shouldGoFeedOnPop(null, "/messages", "?c=conv-1")).toBe(false);
   });
 
   it("never redirects from Feed, so back can exit naturally", () => {
@@ -48,9 +55,167 @@ describe("popstate decision", () => {
   });
 });
 
-describe("sentinel state", () => {
-  it("recognises only the tab-root marker", () => {
-    expect(isTabRootSentinel({ rcTabRoot: "/profile" })).toBe(true);
+/**
+ * A tiny history simulator that executes machine actions the
+ * way Layout does, so the exact audit sequences can be
+ * replayed: tab taps, detail pushes and browser backs.
+ */
+class HistorySim {
+  entries: { url: string; state: unknown }[] = [];
+  index = 0;
+  exited = false;
+  machine = new TabBackMachine();
+
+  constructor(startUrl: string) {
+    this.entries = [{ url: startUrl, state: null }];
+    const { pathname, search } = split(startUrl);
+    this.run(this.machine.onLocation(pathname, search, null, "REPLACE"));
+  }
+
+  get url(): string {
+    return this.entries[this.index].url;
+  }
+
+  private run(actions: TabBackAction[]): void {
+    for (const action of actions) {
+      if (action.type === "navigate") {
+        this.entries[this.index] = { url: action.to, state: null };
+        const { pathname, search } = split(action.to);
+        this.run(this.machine.onLocation(pathname, search, null, "REPLACE"));
+      } else if (action.type === "pushGuard") {
+        this.entries = this.entries.slice(0, this.index + 1);
+        this.entries.push({ url: action.url, state: { rcGuard: action.root } });
+        this.index += 1;
+        this.machine.noteGuardPushed(action.root);
+      } else if (action.type === "back") {
+        this.move(-1);
+      } else if (action.type === "go") {
+        this.move(action.delta);
+      }
+    }
+  }
+
+  private move(delta: number): void {
+    const next = this.index + delta;
+    if (next < 0) {
+      this.exited = true;
+      return;
+    }
+    this.index = next;
+    const entry = this.entries[this.index];
+    const { pathname, search } = split(entry.url);
+    const actions = this.machine.onPop(entry.state, pathname, search);
+    this.run(actions);
+    if (!this.exited) {
+      const now = this.entries[this.index];
+      const parts = split(now.url);
+      this.run(this.machine.onLocation(parts.pathname, parts.search, now.state, "POP"));
+    }
+  }
+
+  tapTab(target: string): void {
+    this.run(this.machine.tabTap(target));
+  }
+
+  pushDetail(url: string): void {
+    this.entries = this.entries.slice(0, this.index + 1);
+    this.entries.push({ url, state: null });
+    this.index += 1;
+    const { pathname, search } = split(url);
+    this.run(this.machine.onLocation(pathname, search, null, "PUSH"));
+  }
+
+  back(): void {
+    this.move(-1);
+  }
+}
+
+const split = (url: string): { pathname: string; search: string } => {
+  const q = url.indexOf("?");
+  return q === -1 ? { pathname: url, search: "" } : { pathname: url.slice(0, q), search: url.slice(q) };
+};
+
+describe("audit back sequences", () => {
+  it("tab hopping never resurrects a previous tab on back", () => {
+    const sim = new HistorySim("/feed");
+    sim.tapTab("/feed?segment=open_to_work");
+    sim.tapTab("/upload");
+    sim.tapTab("/messages");
+    sim.tapTab("/notifications");
+    sim.tapTab("/feed");
+    expect(sim.url).toBe("/feed");
+    sim.back();
+    // Back from Feed exits naturally; it must never land on Alerts.
+    expect(sim.exited).toBe(true);
+    expect(sim.url).toBe("/feed");
+  });
+
+  it("back from a non-Feed tab root goes to Feed, then exits", () => {
+    const sim = new HistorySim("/feed");
+    sim.tapTab("/messages");
+    expect(sim.url).toBe("/messages");
+    sim.back();
+    expect(sim.url).toBe("/feed");
+    sim.back();
+    expect(sim.exited).toBe(true);
+  });
+
+  it("back from an open chat returns to the conversation list, then Feed", () => {
+    const sim = new HistorySim("/feed");
+    sim.tapTab("/messages");
+    sim.pushDetail("/messages?c=conv-1");
+    expect(sim.url).toBe("/messages?c=conv-1");
+    sim.back();
+    expect(sim.url).toBe("/messages");
+    sim.back();
+    expect(sim.url).toBe("/feed");
+  });
+
+  it("back from Settings returns to Profile and stays there", () => {
+    const sim = new HistorySim("/feed");
+    sim.tapTab("/profile");
+    sim.pushDetail("/settings");
+    sim.back();
+    expect(sim.url).toBe("/profile");
+    sim.back();
+    expect(sim.url).toBe("/feed");
+  });
+
+  it("back from a profile opened from search returns to the Feed entry", () => {
+    const sim = new HistorySim("/feed?segment=open_to_work");
+    sim.pushDetail("/user/emma-1");
+    sim.back();
+    expect(sim.url).toBe("/feed?segment=open_to_work");
+  });
+
+  it("tapping a tab from a detail page collapses the stack", () => {
+    const sim = new HistorySim("/feed");
+    sim.tapTab("/messages");
+    sim.pushDetail("/messages?c=conv-1");
+    sim.tapTab("/feed");
+    expect(sim.url).toBe("/feed");
+    sim.back();
+    expect(sim.exited).toBe(true);
+  });
+
+  it("repeated backs never cycle tabs", () => {
+    const sim = new HistorySim("/feed");
+    sim.tapTab("/upload");
+    sim.tapTab("/notifications");
+    sim.tapTab("/profile");
+    const seen: string[] = [];
+    for (let i = 0; i < 5 && !sim.exited; i += 1) {
+      sim.back();
+      if (!sim.exited) seen.push(sim.url);
+    }
+    expect(seen).toEqual(["/feed"]);
+    expect(sim.exited).toBe(true);
+  });
+});
+
+describe("guard state", () => {
+  it("recognises only the tab guard marker", () => {
+    expect(isTabRootSentinel({ rcGuard: "/profile" })).toBe(true);
     expect(isTabRootSentinel(null)).toBe(false);
     expect(isTabRootSentinel({ idx: 1 })).toBe(false);
     expect(isTabRootSentinel("rcTabRoot")).toBe(false);

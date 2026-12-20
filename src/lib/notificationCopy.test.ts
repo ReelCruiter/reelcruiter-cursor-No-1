@@ -212,14 +212,17 @@ describe("Notifications page wiring (Step 4.2b)", () => {
 
   it("opening the page marks notifications read, not only seen", () => {
     expect(page).toContain("markAllReadOnOpen(uid, rows)");
-    expect(page).toContain("markReadLocally(loaded)");
     expect(page).not.toContain("markSeenLocally");
     // The read state is persisted, with local revert on failure.
     expect(page).toContain('if (!ok) {\n        setItems(loaded);');
+    // Audit fix: this visit's arrivals are remembered so the
+    // header never claims "caught up" over unread alerts.
+    expect(page).toContain("setArrivedUnread(");
   });
 
-  it("header shows the caught-up copy when nothing is unread", () => {
-    expect(page).toContain('unread > 0 ? `${unread} unread` : "You\'re all caught up"');
+  it("header shows the caught-up copy only when nothing is unread", () => {
+    expect(page).toContain("notificationsHeaderText({");
+    expect(page).toContain("{headerText}");
     // "Mark all as read" only appears while something is unread.
     expect(page).toContain("{unread > 0 && (");
   });
@@ -229,8 +232,9 @@ describe("Notifications page wiring (Step 4.2b)", () => {
     expect(page).toContain("if (!n.read) markNotificationRead(n.id);");
   });
 
-  it("notifications arriving while the page is open are read at once", () => {
-    expect(page).toContain("isMessage ? row : { ...row, read: true, seen: true }");
+  it("notifications arriving while the page is open count as new and persist read", () => {
+    expect(page).toContain("setArrivedUnread((prev) => new Set(prev).add(row.id))");
+    expect(page).toContain("setItems((prev) => [row, ...prev])");
   });
 });
 

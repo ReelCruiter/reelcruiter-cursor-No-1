@@ -102,17 +102,20 @@ export function normalizeJobTypesForDb(
 
 export function parseJobTypesFromDb(raw?: string | null): VideoPost["jobType"][] {
   if (!raw) return [];
-  return raw
+  const valid = raw
     .split(",")
     .map((s) => s.trim())
     .filter((p): p is VideoPost["jobType"] => JOB_TYPES.has(p as VideoPost["jobType"]));
+  // Stored values can repeat a type ("full-time,full-time");
+  // a label must never print twice on a card.
+  return Array.from(new Set(valid));
 }
 
 export function formatJobTypeLabels(
   raw?: string | VideoPost["jobType"] | VideoPost["jobType"][] | null,
 ): string {
   const parts = Array.isArray(raw)
-    ? raw.filter((p): p is VideoPost["jobType"] => JOB_TYPES.has(p))
+    ? Array.from(new Set(raw.filter((p): p is VideoPost["jobType"] => JOB_TYPES.has(p))))
     : parseJobTypesFromDb(typeof raw === "string" ? raw : null);
   if (parts.length) return parts.map((t) => jobTypeLabels[t]).join(", ");
   return typeof raw === "string" ? raw : "";
@@ -196,7 +199,10 @@ export function resolvePostAuthorDisplay(
   return {
     userName: author?.full_name?.trim() || "Member",
     userAvatar: author?.avatar_url || "",
-    userTitle: postAuthorSubtitle(false, postKind),
+    userTitle:
+      postKind === "open_to_work" && row.desired_role?.trim()
+        ? row.desired_role.trim()
+        : postAuthorSubtitle(false, postKind),
   };
 }
 

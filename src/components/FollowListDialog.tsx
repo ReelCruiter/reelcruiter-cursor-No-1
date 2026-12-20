@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useModalHistory } from "@/lib/useModalHistory";
 import { Link } from "react-router-dom";
 import UserAvatar from "@/components/UserAvatar";
 import { fetchFollowers, fetchFollowing, type FollowUser } from "@/lib/follows";
@@ -15,6 +16,11 @@ interface Props {
 }
 
 const FollowListDialog = ({ open, onOpenChange, userId, mode }: Props) => {
+  const closeDialog = useModalHistory(open, () => onOpenChange(false), "follow-list");
+  const handleOpenChange = (next: boolean) => {
+    if (next) onOpenChange(true);
+    else closeDialog();
+  };
   const [users, setUsers] = useState<FollowUser[]>([]);
   const [loading, setLoading] = useState(false);
   const { userId: currentUserId } = useAuth();
@@ -29,7 +35,7 @@ const FollowListDialog = ({ open, onOpenChange, userId, mode }: Props) => {
   }, [open, userId, mode]);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle className="capitalize">{mode}</DialogTitle>
@@ -49,7 +55,7 @@ const FollowListDialog = ({ open, onOpenChange, userId, mode }: Props) => {
                 <li key={u.user_id}>
                   <Link
                     to={`/user/${u.user_id}`}
-                    onClick={() => onOpenChange(false)}
+                    onClick={closeDialog}
                     className="flex items-center gap-3 py-3 hover:bg-muted/50 -mx-6 px-6 transition-colors"
                   >
                     <UserAvatar src={u.avatar_url} name={u.full_name} className="w-10 h-10" />
