@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import VideoPostCard from "@/components/VideoPostCard";
+import { usePostCardData } from "@/lib/usePostCardData";
 import BlockReportMenu from "@/components/BlockReportMenu";
 import UserAvatar from "@/components/UserAvatar";
 import SecureVideo from "@/components/SecureVideo";
@@ -247,6 +248,8 @@ const UserProfile = () => {
 
   const kindOf = (p: VideoPost) =>
     p.postKind || (p.tag === "hiring" ? "hiring" : "community");
+  // Batched stats + posters for every card on this page.
+  const { statsById, posterById } = usePostCardData(userPosts);
   const openToWorkPosts = userPosts.filter((p) => kindOf(p) === "open_to_work");
   // Step 3.4: expired jobs stay visible with an Expired state; filled
   // and paused jobs stay hidden from the public profile.
@@ -642,7 +645,7 @@ const UserProfile = () => {
             openToWorkPosts.length > 0 ? (
               <div className="grid sm:grid-cols-2 gap-4">
                 {openToWorkPosts.map((post) => (
-                  <VideoPostCard key={post.id} post={post} />
+                  <VideoPostCard key={post.id} post={post} stats={statsById[post.id]} signedPoster={posterById[post.id]} />
                 ))}
               </div>
             ) : isSelf ? (
@@ -656,7 +659,7 @@ const UserProfile = () => {
             hiringPosts.length > 0 ? (
               <div className="grid sm:grid-cols-2 gap-4">
                 {hiringPosts.map((post) => (
-                  <VideoPostCard key={post.id} post={brandEmployerPost(post)} />
+                  <VideoPostCard key={post.id} post={brandEmployerPost(post)} stats={statsById[post.id]} signedPoster={posterById[post.id]} />
                 ))}
               </div>
             ) : isSelf ? (
@@ -670,7 +673,7 @@ const UserProfile = () => {
             workplacePosts.length > 0 ? (
               <div className="grid sm:grid-cols-2 gap-4">
                 {workplacePosts.map((post) => (
-                  <VideoPostCard key={post.id} post={brandEmployerPost(post)} />
+                  <VideoPostCard key={post.id} post={brandEmployerPost(post)} stats={statsById[post.id]} signedPoster={posterById[post.id]} />
                 ))}
               </div>
             ) : isSelf ? (
@@ -686,7 +689,7 @@ const UserProfile = () => {
               {communityPosts.length > 0 ? (
                 <div className="grid sm:grid-cols-2 gap-4">
                   {communityPosts.map((post) => (
-                    <VideoPostCard key={post.id} post={post} />
+                    <VideoPostCard key={post.id} post={post} stats={statsById[post.id]} signedPoster={posterById[post.id]} />
                   ))}
                 </div>
               ) : isSelf ? (

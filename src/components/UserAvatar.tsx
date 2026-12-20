@@ -1,12 +1,15 @@
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
 import { initialsForName } from "@/lib/avatarDisplay";
+import { resolveAvatarUrl } from "@/lib/avatarImage";
 
 interface UserAvatarProps {
   src?: string | null;
   name?: string | null;
   className?: string;
   alt?: string;
+  /** Avatars lazy-load by default; the top bar passes "eager". */
+  loading?: "lazy" | "eager";
 }
 
 const getInitials = initialsForName;
@@ -31,16 +34,20 @@ const colorFor = (name?: string | null) => {
  * when src is missing or fails to load. Used app-wide so users never
  * see broken images.
  */
-const UserAvatar = ({ src, name, className, alt }: UserAvatarProps) => {
+const UserAvatar = ({ src, name, className, alt, loading = "lazy" }: UserAvatarProps) => {
   const initials = getInitials(name);
   const gradient = colorFor(name);
+  // Stored avatars may be storage paths (new) or legacy data:
+  // URLs / full URLs; resolve paths to public bucket URLs.
+  const resolvedSrc = resolveAvatarUrl(src);
   return (
     <Avatar className={cn("h-10 w-10 rounded-full", className)}>
-      {src ? (
+      {resolvedSrc ? (
         <AvatarImage
-          src={src}
+          src={resolvedSrc}
           alt={alt ?? name ?? "User avatar"}
           className="object-cover"
+          loading={loading}
           draggable={false}
           onContextMenu={(e) => e.preventDefault()}
         />

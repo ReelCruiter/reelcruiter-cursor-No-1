@@ -58,6 +58,104 @@ export async function getSignedVideoUrl(urlOrPath: string): Promise<string> {
   return data.signedUrl;
 }
 
+/** One entry of a createSignedUrls batch response. */
+export interface SignedUrlResult {
+  path?: string | null;
+  signedUrl?: string | null;
+  error?: unknown;
+}
+
+/**
+ * Fold a createSignedUrls batch response into a path-to-URL map.
+ * Paths the batch could not sign are listed as missing so the
+ * caller can fall back to signing them one by one.
+ */
+export function mapSignedPosterResults(
+  paths: readonly string[],
+  results: readonly SignedUrlResult[] | null | undefined
+): { signed: Record<string, string>; missing: string[] } {
+  const signed: Record<string, string> = {};
+  const byPath = new Map<string, SignedUrlResult>();
+  for (const r of results ?? []) {
+    if (r?.path) byPath.set(r.path, r);
+  }
+  const missing: string[] = [];
+  for (const path of paths) {
+    const hit = byPath.get(path);
+    if (hit?.signedUrl && !hit.error) signed[path] = hit.signedUrl;
+    else missing.push(path);
+  }
+  return { signed, missing };
+}
+
+export interface PosterSigningDeps {
+  batch: (paths: string[]) => Promise<SignedUrlResult[] | null>;
+  single: (path: string) => Promise<string>;
+}
+
+/**
+ * Sign many posters in one createSignedUrls call per chunk,
+ * falling back to one-by-one signing for any path the batch
+ * missed (or when the batch call itself fails). Returns a map
+ * keyed by the original thumbnail value; values that are not
+ * bucket files (external URLs, data: previews) pass through
+ * unchanged, and bucket files that cannot be signed are left
+ * out (fail closed, same as single signing).
+ */
+export async function signPosterUrls(
+  thumbnails: readonly (string | null | undefined)[],
+  deps?: PosterSigningDeps
+): Promise<Record<string, string>> {
+  const batch =
+    deps?.batch ??
+    (async (paths: string[]) => {
+      const { data, error } = await supabase.storage
+        .from(BUCKET)
+        .createSignedUrls(paths, SIGNED_TTL_SECONDS);
+      return error ? null : (data as SignedUrlResult[] | null);
+    });
+  const single = deps?.single ?? getSignedVideoUrl;
+
+  const out: Record<string, string> = {};
+  const pathByThumb = new Map<string, string>();
+  for (const raw of thumbnails) {
+    const thumb = raw?.trim();
+    if (!thumb || thumb in out || pathByThumb.has(thumb)) continue;
+    const path = extractStoragePath(thumb);
+    if (!path) {
+      out[thumb] = thumb;
+    } else {
+      pathByThumb.set(thumb, path);
+    }
+  }
+
+  const paths = [...new Set(pathByThumb.values())];
+  if (paths.length === 0) return out;
+
+  let missing = paths;
+  try {
+    const results = await batch(paths);
+    const mapped = mapSignedPosterResults(paths, results);
+    for (const [thumb, path] of pathByThumb) {
+      if (mapped.signed[path]) out[thumb] = mapped.signed[path];
+    }
+    missing = mapped.missing;
+  } catch {
+    missing = paths;
+  }
+
+  if (missing.length > 0) {
+    const fallback = await Promise.all(
+      missing.map(async (path) => ({ path, url: await single(path) }))
+    );
+    const byPath = new Map(fallback.map((f) => [f.path, f.url]));
+    for (const [thumb, path] of pathByThumb) {
+      if (!(thumb in out) && byPath.get(path)) out[thumb] = byPath.get(path)!;
+    }
+  }
+  return out;
+}
+
 /**
  * Step 1.2: thumbnails/posters live in the same private bucket as the
  * videos, so they must be signed the same way (1 hour). Returns undefined

@@ -1,4 +1,5 @@
 import Layout from "@/components/Layout";
+import { resolveAvatarUrl } from "@/lib/avatarImage";
 import { Link, useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
 import {
@@ -197,9 +198,9 @@ const MyJobs = () => {
                         className="relative w-full h-full object-cover"
                       />
                     ) : j.thumbnailUrl ? (
-                      <img src={j.thumbnailUrl} alt="" className="relative w-full h-full object-cover" />
+                      <img src={j.thumbnailUrl} alt="" loading="lazy" className="relative w-full h-full object-cover" />
                     ) : j.companyLogoUrl ? (
-                      <img src={j.companyLogoUrl} alt="" className="relative w-full h-full object-cover" />
+                      <img src={resolveAvatarUrl(j.companyLogoUrl)} alt="" loading="lazy" className="relative w-full h-full object-cover" />
                     ) : null}
                   </div>
                   <div className="min-w-0 flex-1 flex flex-col">

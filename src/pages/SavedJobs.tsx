@@ -1,17 +1,55 @@
 import Layout from "@/components/Layout";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, Bookmark } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import VideoPostCard from "@/components/VideoPostCard";
 import { useProfileStore } from "@/lib/profileStore";
 import { useSavedJobs } from "@/lib/savedJobs";
+import { fetchPostsByIds } from "@/lib/posts";
+import { usePostCardData } from "@/lib/usePostCardData";
+import type { VideoPost } from "@/lib/models";
 
 const SavedJobs = () => {
   const navigate = useNavigate();
   const posts = useProfileStore((s) => s.posts);
   const { savedIds, loading } = useSavedJobs();
+  // Saved posts may not be on a loaded feed page yet (the feed
+  // is paginated now), so fetch any missing ones by id.
+  const [fetchedPosts, setFetchedPosts] = useState<VideoPost[]>([]);
 
-  const savedPosts = posts.filter((p) => savedIds.has(p.id));
+  const missingIds = useMemo(() => {
+    const known = new Set(posts.map((p) => p.id));
+    return [...savedIds].filter((id) => !known.has(id));
+  }, [posts, savedIds]);
+
+  useEffect(() => {
+    if (missingIds.length === 0) return;
+    let cancelled = false;
+    void fetchPostsByIds(missingIds).then((rows) => {
+      if (cancelled) return;
+      setFetchedPosts((prev) => {
+        const byId = new Map(prev.map((p) => [p.id, p]));
+        rows.forEach((p) => byId.set(p.id, p));
+        return [...byId.values()];
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [missingIds]);
+
+  const savedPosts = useMemo(() => {
+    const byId = new Map<string, VideoPost>();
+    for (const p of posts) if (savedIds.has(p.id)) byId.set(p.id, p);
+    for (const p of fetchedPosts) if (savedIds.has(p.id)) byId.set(p.id, p);
+    return [...byId.values()].sort((a, b) =>
+      (b.createdAtIso ?? "").localeCompare(a.createdAtIso ?? "")
+    );
+  }, [posts, fetchedPosts, savedIds]);
+
+  const { statsById, posterById } = usePostCardData(savedPosts);
+  const stillLoading = loading || (missingIds.length > 0 && savedPosts.length === 0);
 
   return (
     <Layout>
@@ -26,7 +64,7 @@ const SavedJobs = () => {
           </h1>
         </div>
 
-        {loading ? (
+        {stillLoading ? (
           <p className="text-sm text-muted-foreground text-center py-12">Loading…</p>
         ) : savedPosts.length === 0 ? (
           <div className="text-center py-16 bg-card rounded-xl card-shadow">
@@ -42,7 +80,12 @@ const SavedJobs = () => {
         ) : (
           <div className="grid sm:grid-cols-2 gap-4">
             {savedPosts.map((post) => (
-              <VideoPostCard key={post.id} post={post} />
+              <VideoPostCard
+                key={post.id}
+                post={post}
+                stats={statsById[post.id]}
+                signedPoster={posterById[post.id]}
+              />
             ))}
           </div>
         )}

@@ -12,8 +12,32 @@ import { emptyExperiences as mockExperiences, emptyPosts as mockPosts } from "./
 import type { Experience, VideoPost } from "./models";
 import { supabase } from "@/integrations/supabase/client";
 import { awaitCurrentUserId, getCurrentUser } from "@/lib/authCache";
-import { fetchAllPosts, fetchUserPosts, deletePost as deletePostDb } from "./posts";
-import { dedupePostsById } from "./feedCards";
+import {
+  dbRowToVideoPost,
+  fetchAuthorMeta,
+  fetchAuthorProfiles,
+  fetchFeedPage,
+  fetchFeedSearch,
+  fetchUserPosts,
+  deletePost as deletePostDb,
+  INITIAL_FEED_CURSOR,
+  type AuthorProfile,
+  type FeedCursor,
+  type FeedQuery,
+} from "./posts";
+import { dedupePostsById, countByKind, type FeedCounts, type FeedSegment } from "./feedCards";
+import {
+  FEED_PAGE_SIZE,
+  feedKeyOf,
+  mergeFeedPages,
+  usesClientOnlyFilters,
+  type PostStats,
+} from "./feedData";
+import { fetchPostStats } from "./interactions";
+import { signPosterUrls } from "./videoUrl";
+import { isRealThumbnail } from "./videoPoster";
+import { ensureAvatarUploaded, migrateLegacyAvatars } from "./avatarImage";
+import type { AuthorMeta, FeedFilters } from "./searchFilters";
 import {
   fetchUserExperiences,
   createExperience,
@@ -100,12 +124,43 @@ export const sortExperiencesByDate = (items: Experience[]): Experience[] => {
   });
 };
 
+/** Everything the Feed needs to (re)load one view of the feed. */
+export interface FeedViewInput {
+  isHiring: boolean;
+  segment: FeedSegment;
+  search: string;
+  filters: FeedFilters;
+  viewerCity: string;
+  userId: string | null;
+}
+
 interface ProfileStore {
   profile: ProfileData;
   experiences: Experience[];
   posts: VideoPost[];
   userId: string | null;
   loading: boolean;
+  // Paginated feed cache (Performance PR A). Loaded pages stay
+  // here across tab returns; a segment/search/filter change
+  // resets them. `posts` holds the loaded feed posts (plus the
+  // viewer's own posts merged by loadMyPostsFromDb).
+  feedKey: string | null;
+  feedLoaded: boolean;
+  feedMode: "browse" | "search";
+  feedCursor: FeedCursor;
+  feedHasMore: boolean;
+  feedTotals: FeedCounts;
+  feedTruncated: boolean;
+  feedVisibleCount: number;
+  feedLoading: boolean;
+  feedLoadingMore: boolean;
+  feedStats: Record<string, PostStats>;
+  feedPosters: Record<string, string>;
+  authorMeta: Record<string, AuthorMeta>;
+  feedAuthors: Record<string, AuthorProfile>;
+  feedQuery: (FeedQuery & { search: string; viewerCity: string }) | null;
+  ensureFeed: (input: FeedViewInput) => Promise<void>;
+  loadMoreFeed: () => Promise<void>;
   /** True once the first profile load finished (success or
    * failure). Pages show skeletons until then instead of
    * placeholder names and counts. */
@@ -223,6 +278,50 @@ async function ensureResumeUploaded(
   }
 }
 
+/** Guards against a slow feed load landing after a newer one. */
+let feedLoadToken = 0;
+
+/** Turn raw feed rows into posts, fetching only uncached authors. */
+async function buildFeedPosts(
+  rows: Parameters<typeof dbRowToVideoPost>[0][],
+  cachedAuthors: Record<string, AuthorProfile>
+): Promise<{
+  posts: VideoPost[];
+  authors: Record<string, AuthorProfile>;
+  newAuthorIds: string[];
+}> {
+  const authorIds = [...new Set(rows.map((r) => r.user_id))];
+  const newAuthorIds = authorIds.filter((id) => !cachedAuthors[id]);
+  const fetched = newAuthorIds.length ? await fetchAuthorProfiles(newAuthorIds) : {};
+  const authors = { ...cachedAuthors, ...fetched };
+  return {
+    posts: rows.map((r) => dbRowToVideoPost(r, authors[r.user_id])),
+    authors,
+    newAuthorIds,
+  };
+}
+
+/** Batched stats + signed posters for a page of posts. */
+async function batchCardData(posts: VideoPost[]): Promise<{
+  stats: Record<string, PostStats>;
+  posters: Record<string, string>;
+}> {
+  if (posts.length === 0) return { stats: {}, posters: {} };
+  const thumbs = posts
+    .map((p) => (isRealThumbnail(p.thumbnail) ? p.thumbnail : null))
+    .filter(Boolean) as string[];
+  const [stats, signed] = await Promise.all([
+    fetchPostStats(posts.map((p) => p.id)),
+    signPosterUrls(thumbs),
+  ]);
+  const posters: Record<string, string> = {};
+  for (const p of posts) {
+    const url = signed[p.thumbnail?.trim() ?? ""];
+    if (url) posters[p.id] = url;
+  }
+  return { stats, posters };
+}
+
 export const useProfileStore = create<ProfileStore>((set, get) => ({
   profile: {
     name: "",
@@ -260,6 +359,21 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
   posts: [],
   userId: null,
   loading: false,
+  feedKey: null,
+  feedLoaded: false,
+  feedMode: "browse",
+  feedCursor: INITIAL_FEED_CURSOR,
+  feedHasMore: true,
+  feedTotals: { jobs: 0, openToWork: 0, workplace: 0, community: 0, total: 0 },
+  feedTruncated: false,
+  feedVisibleCount: FEED_PAGE_SIZE,
+  feedLoading: false,
+  feedLoadingMore: false,
+  feedStats: {},
+  feedPosters: {},
+  authorMeta: {},
+  feedAuthors: {},
+  feedQuery: null,
   profileLoaded: false,
   resumeText: "",
   setResumeText: (text) => set({ resumeText: text }),
@@ -374,6 +488,33 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
       }
     }
 
+    // Best-effort silent self-migration: a legacy base64 avatar
+    // or logo is re-uploaded resized to the avatars bucket in
+    // the background. Local state only changes when the value
+    // is still the legacy one we migrated.
+    const legacyAvatar = data?.avatar_url || "";
+    const legacyLogo = (data as any)?.company_logo_url || "";
+    void migrateLegacyAvatars({
+      userId,
+      avatarUrl: legacyAvatar,
+      companyLogoUrl: legacyLogo,
+    }).then((migrated) => {
+      if (!migrated) return;
+      set((s) => ({
+        profile: {
+          ...s.profile,
+          avatarUrl:
+            migrated.avatarUrl && s.profile.avatarUrl === legacyAvatar
+              ? migrated.avatarUrl
+              : s.profile.avatarUrl,
+          companyLogoUrl:
+            migrated.companyLogoUrl && s.profile.companyLogoUrl === legacyLogo
+              ? migrated.companyLogoUrl
+              : s.profile.companyLogoUrl,
+        },
+      }));
+    });
+
     // Load this user's experiences from the database
     await get().loadMyExperiencesFromDb();
   },
@@ -410,6 +551,16 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
       set((s) => ({ profile: { ...s.profile, resumeUrl } }));
     }
 
+    // 1c. Upload avatar / company logo data: URLs to the avatars
+    // bucket (resized) and store the path. A failed upload keeps
+    // the data URL so saving still works before the bucket
+    // migration is applied; legacy data URLs keep rendering.
+    const avatarUrl = await ensureAvatarUploaded(profile.avatarUrl, userId);
+    const companyLogoUrl = await ensureAvatarUploaded(profile.companyLogoUrl, userId);
+    if (avatarUrl !== profile.avatarUrl || companyLogoUrl !== profile.companyLogoUrl) {
+      set((s) => ({ profile: { ...s.profile, avatarUrl, companyLogoUrl } }));
+    }
+
     const payload = {
       user_id: userId,
       full_name: validation.name,
@@ -417,13 +568,13 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
       bio_user_edited: profile.bioUserEdited,
       location: formatLocation(profile.city, profile.country),
       company_location: formatLocation(profile.companyCity, profile.companyCountry) || null,
-      avatar_url: profile.avatarUrl,
+      avatar_url: avatarUrl,
       company_name: profile.companyName || null,
       company_description: profile.companyDescription || null,
       company_website: validation.companyWebsite,
       company_industry: profile.companyIndustry || null,
       company_size: profile.companySize || null,
-      company_logo_url: profile.companyLogoUrl || null,
+      company_logo_url: companyLogoUrl || null,
       company_linkedin: profile.companyLinkedin || null,
       company_twitter: profile.companyTwitter || null,
       company_instagram: profile.companyInstagram || null,
@@ -716,13 +867,145 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
   removePost: async (id) => {
     // Try delete in DB (no-op for legacy mock IDs); always remove locally.
     try { await deletePostDb(id); } catch {}
-    set((s) => ({ posts: s.posts.filter((p) => p.id !== id) }));
+    set((s) => {
+      const feedStats = { ...s.feedStats };
+      const feedPosters = { ...s.feedPosters };
+      delete feedStats[id];
+      delete feedPosters[id];
+      return { posts: s.posts.filter((p) => p.id !== id), feedStats, feedPosters };
+    });
   },
 
   loadPostsFromDb: async () => {
-    const real = await fetchAllPosts();
-    // Step 3.1: never hold the same post twice.
-    set({ posts: dedupePostsById(real) });
+    // Compatibility shim (mode switch, older callers): drop the
+    // cached feed view so the Feed reloads its first page for
+    // the new context. Loaded posts stay until then.
+    set({ feedKey: null, feedLoaded: false });
+  },
+
+  ensureFeed: async (input) => {
+    const key = feedKeyOf(input);
+    const state = get();
+    if (state.feedKey === key && state.feedLoaded) return;
+    if (state.feedKey === key && state.feedLoading) return;
+
+    const token = ++feedLoadToken;
+    const mode = usesClientOnlyFilters(input.filters, input.search) ? "search" : "browse";
+    const query: FeedQuery & { search: string; viewerCity: string } = {
+      isHiring: input.isHiring,
+      segment: input.segment,
+      filters: input.filters,
+      userId: input.userId,
+      search: input.search,
+      viewerCity: input.viewerCity,
+    };
+    // Keep the viewer's own posts (Profile reads them from this
+    // store); the Feed itself filters them out of display.
+    const ownKept = state.posts.filter((p) => input.userId && p.userId === input.userId);
+    set({
+      feedKey: key,
+      feedLoaded: false,
+      feedMode: mode,
+      feedQuery: query,
+      feedCursor: INITIAL_FEED_CURSOR,
+      feedHasMore: true,
+      feedTruncated: false,
+      feedVisibleCount: FEED_PAGE_SIZE,
+      feedLoading: true,
+      feedLoadingMore: false,
+      feedStats: {},
+      feedPosters: {},
+      posts: ownKept,
+    });
+
+    try {
+      if (mode === "search") {
+        const result = await fetchFeedSearch(query);
+        if (token !== feedLoadToken) return;
+        const cardData = await batchCardData(result.posts);
+        if (token !== feedLoadToken) return;
+        set((s) => ({
+          posts: mergeFeedPages(result.posts, ownKept),
+          feedStats: cardData.stats,
+          feedPosters: cardData.posters,
+          authorMeta: { ...s.authorMeta, ...result.authorMeta },
+          feedTotals: countByKind(result.posts),
+          feedTruncated: result.truncated,
+          feedHasMore: result.posts.length > FEED_PAGE_SIZE,
+          feedLoaded: true,
+          feedLoading: false,
+        }));
+        return;
+      }
+
+      const page = await fetchFeedPage(query, INITIAL_FEED_CURSOR, { withTotals: true });
+      if (token !== feedLoadToken) return;
+      const built = await buildFeedPosts(page.rows, get().feedAuthors);
+      if (token !== feedLoadToken) return;
+      const cardData = await batchCardData(built.posts);
+      if (token !== feedLoadToken) return;
+      const meta = await fetchAuthorMeta(built.newAuthorIds);
+      if (token !== feedLoadToken) return;
+      set((s) => ({
+        posts: mergeFeedPages(built.posts, ownKept),
+        feedAuthors: built.authors,
+        feedStats: cardData.stats,
+        feedPosters: cardData.posters,
+        authorMeta: { ...s.authorMeta, ...meta },
+        feedCursor: page.cursor,
+        feedHasMore: page.hasMore,
+        feedTotals: page.totals,
+        feedLoaded: true,
+        feedLoading: false,
+      }));
+    } catch {
+      if (token === feedLoadToken) {
+        set({ feedLoading: false, feedLoaded: true, feedHasMore: false });
+      }
+    }
+  },
+
+  loadMoreFeed: async () => {
+    const state = get();
+    if (!state.feedQuery || state.feedLoading || state.feedLoadingMore) return;
+    if (state.feedMode === "search") {
+      const feedCount = state.posts.filter(
+        (p) => !state.feedQuery?.userId || p.userId !== state.feedQuery.userId
+      ).length;
+      if (state.feedVisibleCount >= feedCount) {
+        set({ feedHasMore: false });
+        return;
+      }
+      const next = state.feedVisibleCount + FEED_PAGE_SIZE;
+      set({ feedVisibleCount: next, feedHasMore: next < feedCount });
+      return;
+    }
+    if (!state.feedHasMore) return;
+    const token = feedLoadToken;
+    const query = state.feedQuery;
+    set({ feedLoadingMore: true });
+    try {
+      const page = await fetchFeedPage(query, state.feedCursor);
+      if (token !== feedLoadToken) return;
+      const built = await buildFeedPosts(page.rows, get().feedAuthors);
+      if (token !== feedLoadToken) return;
+      const cardData = await batchCardData(built.posts);
+      if (token !== feedLoadToken) return;
+      const meta = await fetchAuthorMeta(built.newAuthorIds);
+      if (token !== feedLoadToken) return;
+      set((s) => ({
+        posts: mergeFeedPages(s.posts, built.posts),
+        feedAuthors: built.authors,
+        feedStats: { ...s.feedStats, ...cardData.stats },
+        feedPosters: { ...s.feedPosters, ...cardData.posters },
+        authorMeta: { ...s.authorMeta, ...meta },
+        feedCursor: page.cursor,
+        feedHasMore: page.hasMore,
+        feedLoadingMore: false,
+      }));
+    } catch {
+      if (token === feedLoadToken) set({ feedLoadingMore: false });
+    }
   },
 
   loadMyPostsFromDb: async () => {

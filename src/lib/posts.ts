@@ -6,6 +6,23 @@ import { captureVideoThumbnailFrame } from "@/lib/videoPoster";
 import { expiryForNewJob } from "@/lib/jobExpiry";
 import { formatStructuredPay, type StructuredPay } from "@/lib/jobPay";
 import { recordEmployerUsage } from "@/lib/employerUsage";
+import {
+  FEED_PAGE_SIZE,
+  SEARCH_MATCH_CAP,
+  SEARCH_SCAN_CAP,
+  SEARCH_SCAN_PAGE,
+  chunkIds,
+  expiryGuardOr,
+  filterFeedPostsClient,
+  groupOrFilter,
+  isExpiringJobPost,
+  jobTypeOrFilter,
+  segmentGroups,
+  type FeedKindGroup,
+} from "@/lib/feedData";
+import { isJobAcceptingApplications } from "@/lib/applications";
+import { postKindOf, type FeedCounts, type FeedSegment } from "@/lib/feedCards";
+import type { AuthorMeta, FeedFilters, SeekerPostMeta } from "@/lib/searchFilters";
 
 export interface CreatePostInput {
   tag: "job-seeker" | "hiring";
@@ -505,30 +522,348 @@ export async function createWorkplaceVideo(
   return { id: data.id, error: null };
 }
 
-export async function fetchAllPosts(): Promise<VideoPost[]> {
-  const { data: rows, error } = await supabase
-    .from("posts")
-    .select("*")
-    .eq("is_public", true)
-    .order("created_at", { ascending: false });
-  if (error || !rows) return [];
+/**
+ * Columns a feed card needs. Explicit instead of select("*") so
+ * feed pages never haul columns no card reads.
+ */
+export const FEED_POST_SELECT =
+  "id, user_id, tag, job_title, description, category, job_type, salary, " +
+  "pay_amount, pay_amount_max, pay_currency, pay_period, expires_at, " +
+  "city, country, video_url, thumbnail_url, is_public, hidden_from_feed, " +
+  "created_at, post_kind, is_workplace_video, work_arrangement, " +
+  "experience_level, openings, apply_url, deadline, immediate_start, " +
+  "desired_role, preferred_location, full_address, address_visibility";
 
-  const userIds = Array.from(new Set((rows as unknown as DbPostRow[]).map((r) => r.user_id)));
+const AUTHOR_SELECT =
+  "user_id, full_name, avatar_url, role, company_name, company_logo_url, active_mode";
+
+/** Author profiles for a set of user ids, chunked to 100 per query. */
+export async function fetchAuthorProfiles(
+  userIds: readonly string[]
+): Promise<Record<string, AuthorProfile>> {
   const authors: Record<string, AuthorProfile> = {};
-  if (userIds.length) {
+  for (const chunk of chunkIds(userIds)) {
     const { data: profs } = await supabase
       .from("profiles")
-      .select("user_id, full_name, avatar_url, role, company_name, company_logo_url, active_mode")
-      .in("user_id", userIds);
-    (profs || []).forEach((p) => { authors[p.user_id] = p as AuthorProfile; });
+      .select(AUTHOR_SELECT)
+      .in("user_id", chunk);
+    (profs || []).forEach((p) => {
+      authors[p.user_id] = p as AuthorProfile;
+    });
   }
-  return (rows as DbPostRow[]).map((r) => dbRowToVideoPost(r, authors[r.user_id]));
+  return authors;
+}
+
+/**
+ * Author filter facts (languages, availability, intro video) for
+ * the given authors only, chunked. Falls back to the pre-4.2
+ * columns while that migration is not applied yet.
+ */
+export async function fetchAuthorMeta(
+  userIds: readonly string[]
+): Promise<Record<string, AuthorMeta>> {
+  const map: Record<string, AuthorMeta> = {};
+  interface MetaRow {
+    user_id: string;
+    languages?: string[] | null;
+    availability?: string | null;
+    intro_video_url?: string | null;
+  }
+  for (const chunk of chunkIds(userIds)) {
+    const first = await supabase
+      .from("profiles")
+      .select("user_id, languages, availability, intro_video_url")
+      .in("user_id", chunk);
+    let data = first.data as MetaRow[] | null;
+    if (first.error) {
+      const fallback = await supabase
+        .from("profiles")
+        .select("user_id, intro_video_url")
+        .in("user_id", chunk);
+      data = fallback.data as MetaRow[] | null;
+    }
+    for (const row of data ?? []) {
+      map[row.user_id] = {
+        languages: Array.isArray(row.languages) ? row.languages : [],
+        availability: row.availability || "",
+        hasIntroVideo: Boolean(row.intro_video_url),
+      };
+    }
+  }
+  return map;
+}
+
+/**
+ * Open-to-work post facts for the candidate directory, fetched
+ * for the listed seekers directly (chunked) instead of derived
+ * from every loaded feed post.
+ */
+export async function fetchSeekerPostMeta(
+  seekerIds: readonly string[]
+): Promise<Record<string, SeekerPostMeta>> {
+  const map: Record<string, SeekerPostMeta> = {};
+  for (const chunk of chunkIds(seekerIds)) {
+    const { data } = await supabase
+      .from("posts")
+      .select("user_id, category, job_type, video_url, created_at")
+      .eq("post_kind", "open_to_work")
+      .in("user_id", chunk)
+      .order("created_at", { ascending: false });
+    interface MetaPostRow {
+      user_id: string;
+      category: string | null;
+      job_type: string | null;
+      video_url: string | null;
+    }
+    for (const row of (data ?? []) as MetaPostRow[]) {
+      if (!map[row.user_id]) {
+        map[row.user_id] = {
+          category: row.category || "",
+          jobType: String(row.job_type || ""),
+          hasVideo: Boolean(row.video_url),
+        };
+      }
+    }
+  }
+  return map;
+}
+
+export interface FeedQuery {
+  isHiring: boolean;
+  segment: FeedSegment;
+  filters: FeedFilters;
+  userId: string | null;
+}
+
+/** Pagination cursor across the segment's priority groups. */
+export interface FeedCursor {
+  groupIndex: number;
+  offset: number;
+}
+
+export const INITIAL_FEED_CURSOR: FeedCursor = { groupIndex: 0, offset: 0 };
+
+interface GroupPageResult {
+  rows: DbPostRow[];
+  total: number;
+}
+
+/** Shared feed filters: visibility, segment kinds, expiry, structured filters. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function applyFeedFilters(q: any, query: FeedQuery, group: FeedKindGroup): any {
+  let out = q
+    .eq("is_public", true)
+    .eq("hidden_from_feed", false)
+    .or(groupOrFilter(group))
+    .or(expiryGuardOr());
+  if (query.userId) out = out.neq("user_id", query.userId);
+  const f = query.filters;
+  if (f.country) out = out.eq("country", f.country);
+  if (f.city) out = out.eq("city", f.city);
+  if (f.category) out = out.eq("category", f.category);
+  if (f.jobType) out = out.or(jobTypeOrFilter(f.jobType));
+  return out;
+}
+
+/**
+ * One server page inside one priority group. Segment kinds,
+ * structured filters (country, city, category, job type) and
+ * the job-expiry rule are applied in the query; the exact total
+ * rides along for honest counts.
+ */
+async function fetchGroupPage(
+  query: FeedQuery,
+  group: FeedKindGroup,
+  offset: number,
+  limit: number
+): Promise<GroupPageResult> {
+  const q = applyFeedFilters(
+    supabase.from("posts").select(FEED_POST_SELECT, { count: "exact" }),
+    query,
+    group
+  );
+  const { data, count, error } = await q
+    .order("created_at", { ascending: false })
+    .range(offset, offset + limit - 1);
+  if (error || !data) return { rows: [], total: 0 };
+  return { rows: data as unknown as DbPostRow[], total: count ?? data.length };
+}
+
+/** Exact head count for one kind under the feed filters. */
+async function fetchKindTotal(query: FeedQuery, kind: FeedKindGroup["kinds"][number]): Promise<number> {
+  const q = applyFeedFilters(
+    supabase.from("posts").select("id", { count: "exact", head: true }),
+    query,
+    { kinds: [kind] }
+  );
+  const { count, error } = await q;
+  return error ? 0 : count ?? 0;
+}
+
+/** Client-side re-check of one server row (defence in depth). */
+function rowPassesFeedGuards(row: DbPostRow, query: FeedQuery, group: FeedKindGroup): boolean {
+  if (row.hidden_from_feed) return false;
+  if (query.userId && row.user_id === query.userId) return false;
+  const post = dbRowToVideoPost(row);
+  if (!group.kinds.includes(postKindOf(post))) return false;
+  if (isExpiringJobPost(post)) {
+    return isJobAcceptingApplications({
+      deadline: row.deadline ?? null,
+      expires_at: row.expires_at ?? null,
+      created_at: row.created_at ?? null,
+      is_public: true,
+      hidden_from_feed: false,
+    });
+  }
+  return true;
+}
+
+export interface FeedPageResult {
+  rows: DbPostRow[];
+  cursor: FeedCursor;
+  hasMore: boolean;
+  /** Exact per-kind totals across all groups (server head counts). */
+  totals: FeedCounts;
+}
+
+/**
+ * Fetch the next feed page (20 posts) in priority order, topping
+ * up across priority groups so a page is full whenever more
+ * posts exist. Rows are returned raw; the caller batches author
+ * profiles, stats and posters for the page. Exact per-kind
+ * totals are counted on the first page only (withTotals) and
+ * reused by the caller afterwards.
+ */
+export async function fetchFeedPage(
+  query: FeedQuery,
+  cursor: FeedCursor,
+  options?: { pageSize?: number; withTotals?: boolean }
+): Promise<FeedPageResult> {
+  const pageSize = options?.pageSize ?? FEED_PAGE_SIZE;
+  const groups = segmentGroups(query.isHiring, query.segment);
+  const totals: FeedCounts = { jobs: 0, openToWork: 0, workplace: 0, community: 0, total: 0 };
+  const rows: DbPostRow[] = [];
+  let { groupIndex, offset } = cursor;
+  const groupTotals: number[] = [];
+
+  while (rows.length < pageSize && groupIndex < groups.length) {
+    const group = groups[groupIndex];
+    const wanted = pageSize - rows.length;
+    const page = await fetchGroupPage(query, group, offset, wanted);
+    groupTotals[groupIndex] = page.total;
+    offset += page.rows.length;
+    for (const row of page.rows) {
+      if (rowPassesFeedGuards(row, query, group)) rows.push(row);
+    }
+    if (page.rows.length < wanted || offset >= page.total) {
+      groupIndex += 1;
+      offset = 0;
+    }
+    // The offset advances by raw rows, so the loop always makes
+    // progress even if the client re-check drops a row.
+  }
+
+  if (options?.withTotals) {
+    const kinds = [...new Set(groups.flatMap((g) => g.kinds))];
+    const counts = await Promise.all(kinds.map((kind) => fetchKindTotal(query, kind)));
+    kinds.forEach((kind, i) => {
+      if (kind === "hiring") totals.jobs = counts[i];
+      else if (kind === "open_to_work") totals.openToWork = counts[i];
+      else if (kind === "workplace") totals.workplace = counts[i];
+      else totals.community = counts[i];
+      totals.total += counts[i];
+    });
+  }
+
+  const hasMore =
+    groupIndex < groups.length &&
+    (groupIndex < groups.length - 1 ||
+      offset < (groupTotals[groupIndex] ?? Number.POSITIVE_INFINITY));
+
+  return {
+    rows,
+    cursor: { groupIndex, offset },
+    hasMore,
+    totals,
+  };
+}
+
+export interface FeedSearchResult {
+  posts: VideoPost[];
+  authorMeta: Record<string, AuthorMeta>;
+  /** True when a cap stopped the scan before the server ran out. */
+  truncated: boolean;
+}
+
+/**
+ * Search mode: scan server pages newest-first (segment and
+ * structured filters in the query), then apply the exact old
+ * client pipeline (expiry, author filters, tokenised search,
+ * priority sort). Stops at 200 matches or 1000 scanned posts.
+ * Author profiles and meta are fetched chunked for scanned
+ * authors only.
+ */
+export async function fetchFeedSearch(
+  query: FeedQuery & { search: string; viewerCity: string }
+): Promise<FeedSearchResult> {
+  const groups = segmentGroups(query.isHiring, query.segment);
+  const scanned: DbPostRow[] = [];
+  let truncated = false;
+
+  outer: for (const group of groups) {
+    let offset = 0;
+    for (;;) {
+      const page = await fetchGroupPage(query, group, offset, SEARCH_SCAN_PAGE);
+      offset += page.rows.length;
+      for (const row of page.rows) {
+        if (rowPassesFeedGuards(row, query, group)) scanned.push(row);
+      }
+      if (scanned.length >= SEARCH_SCAN_CAP) {
+        truncated = offset < page.total;
+        break outer;
+      }
+      if (page.rows.length < SEARCH_SCAN_PAGE || offset >= page.total) break;
+    }
+  }
+
+  const authorIds = scanned.map((r) => r.user_id);
+  const [authors, authorMeta] = await Promise.all([
+    fetchAuthorProfiles(authorIds),
+    fetchAuthorMeta(authorIds),
+  ]);
+  const posts = scanned.map((r) => dbRowToVideoPost(r, authors[r.user_id]));
+  const matches = filterFeedPostsClient(posts, {
+    userId: query.userId,
+    isHiring: query.isHiring,
+    segment: query.segment,
+    search: query.search,
+    filters: query.filters,
+    authorMeta,
+    viewerCity: query.viewerCity,
+  });
+  if (matches.length > SEARCH_MATCH_CAP) truncated = true;
+  return { posts: matches.slice(0, SEARCH_MATCH_CAP), authorMeta, truncated };
+}
+
+/** Posts by id (Saved Jobs backfill), chunked, newest first. */
+export async function fetchPostsByIds(ids: readonly string[]): Promise<VideoPost[]> {
+  const rows: DbPostRow[] = [];
+  for (const chunk of chunkIds(ids)) {
+    const { data } = await supabase
+      .from("posts")
+      .select(FEED_POST_SELECT)
+      .in("id", chunk)
+      .order("created_at", { ascending: false });
+    if (data) rows.push(...(data as unknown as DbPostRow[]));
+  }
+  const authors = await fetchAuthorProfiles(rows.map((r) => r.user_id));
+  return rows.map((r) => dbRowToVideoPost(r, authors[r.user_id]));
 }
 
 export async function fetchUserPosts(userId: string): Promise<VideoPost[]> {
   const { data: rows, error } = await supabase
     .from("posts")
-    .select("*")
+    .select(FEED_POST_SELECT)
     .eq("user_id", userId)
     .order("created_at", { ascending: false });
   if (error || !rows) return [];
@@ -548,7 +883,7 @@ export async function deletePost(id: string): Promise<{ error: string | null }> 
 export async function fetchPostById(id: string): Promise<DbPostRow | null> {
   const { data, error } = await supabase
     .from("posts")
-    .select("*")
+    .select(FEED_POST_SELECT)
     .eq("id", id)
     .maybeSingle();
   if (error || !data) return null;

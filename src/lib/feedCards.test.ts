@@ -7,6 +7,7 @@ import {
   withoutPosts,
   countByKind,
   feedCountLabel,
+  feedCountLabelFromCounts,
 } from "./feedCards";
 import { withApplied, selectHasApplied } from "./appliedJobs";
 
@@ -87,6 +88,31 @@ describe("feed counts", () => {
     );
     expect(feedCountLabel([], { segment: "all", isHiring: true })).toBe("0 posts");
     expect(feedCountLabel([], { segment: "all", isHiring: false })).toBe("0 jobs found");
+  });
+});
+
+describe("feedCountLabelFromCounts (paginated totals)", () => {
+  const counts = { jobs: 45, openToWork: 12, workplace: 3, community: 7, total: 67 };
+
+  it("labels exact server totals like the in-memory label", () => {
+    expect(feedCountLabelFromCounts(counts, { segment: "jobs", isHiring: false })).toBe(
+      "45 jobs found"
+    );
+    expect(feedCountLabelFromCounts(counts, { segment: "all", isHiring: true })).toBe(
+      "12 open to work · 7 community posts"
+    );
+  });
+
+  it("marks capped search counts with a plus instead of faking a total", () => {
+    expect(
+      feedCountLabelFromCounts(counts, { segment: "jobs", isHiring: false, truncated: true })
+    ).toBe("45+ jobs found");
+    expect(
+      feedCountLabelFromCounts(
+        { ...counts, jobs: 1 },
+        { segment: "jobs", isHiring: false, truncated: true }
+      )
+    ).toBe("1+ jobs found");
   });
 });
 

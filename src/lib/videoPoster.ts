@@ -64,18 +64,34 @@ function frameIsBlack(video: HTMLVideoElement): boolean {
   }
 }
 
+/** Posters render in cards at most about 640px wide; full-res frames waste bandwidth. */
+export const POSTER_MAX_WIDTH = 640;
+export const POSTER_JPEG_QUALITY = 0.75;
+
+/** Downscale dimensions to at most maxWidth wide, keeping aspect. Pure: unit-tested. */
+export function posterDimensions(
+  width: number,
+  height: number,
+  maxWidth = POSTER_MAX_WIDTH
+): { width: number; height: number } {
+  if (!width || !height || width <= maxWidth) return { width, height };
+  const scale = maxWidth / width;
+  return { width: maxWidth, height: Math.max(1, Math.round(height * scale)) };
+}
+
 function captureFrame(video: HTMLVideoElement): Promise<Blob | null> {
   return new Promise((resolve) => {
     const w = video.videoWidth;
     const h = video.videoHeight;
     if (!w || !h) return resolve(null);
+    const size = posterDimensions(w, h);
     const canvas = document.createElement("canvas");
-    canvas.width = w;
-    canvas.height = h;
+    canvas.width = size.width;
+    canvas.height = size.height;
     const ctx = canvas.getContext("2d");
     if (!ctx) return resolve(null);
-    ctx.drawImage(video, 0, 0, w, h);
-    canvas.toBlob((blob) => resolve(blob), "image/jpeg", 0.82);
+    ctx.drawImage(video, 0, 0, size.width, size.height);
+    canvas.toBlob((blob) => resolve(blob), "image/jpeg", POSTER_JPEG_QUALITY);
   });
 }
 

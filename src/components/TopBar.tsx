@@ -190,7 +190,7 @@ const TopBar = () => {
           className="shrink-0 ml-auto lg:ml-0 flex items-center h-10 rounded-full focus:outline-none focus:ring-2 focus:ring-primary/30"
           aria-label={`Profile, ${displayName}`}
         >
-          <UserAvatar src={displayAvatar} name={displayName} className="rounded-full !w-10 !h-10 ring-2 ring-background" />
+          <UserAvatar src={displayAvatar} name={displayName} loading="eager" className="rounded-full !w-10 !h-10 ring-2 ring-background" />
         </Link>
       </div>
     </header>

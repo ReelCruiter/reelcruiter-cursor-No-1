@@ -8,7 +8,8 @@ import { useRef, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import UserAvatar from "@/components/UserAvatar";
 import SecureVideo from "@/components/SecureVideo";
-import { fetchLikeStats, fetchCommentCount, toggleLike } from "@/lib/interactions";
+import { toggleLike } from "@/lib/interactions";
+import type { PostStats } from "@/lib/feedData";
 import { applyToPost, reapplyToPost, withdrawApplication, manageJobApplicationsPath } from "@/lib/applications";
 import { useAppliedJobsStore } from "@/lib/appliedJobsStore";
 import { candidateApplyState } from "@/lib/appliedJobs";
@@ -123,18 +124,38 @@ function ensureVisibilityListener() {
   document.addEventListener("visibilitychange", recomputeFeedAutoplay);
 }
 
-const VideoPostCard = ({ post }: { post: VideoPost }) => {
+interface VideoPostCardProps {
+  post: VideoPost;
+  /**
+   * Batched like/comment stats from the list page. The card
+   * never fires its own stats queries on mount; list pages
+   * fetch stats for the whole page in two queries.
+   */
+  stats?: PostStats;
+  /** Batched signed poster URL from the list page, when signed. */
+  signedPoster?: string;
+}
+
+const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPostCardProps) => {
   // Step 1.2: posters are private-bucket files — sign them like the video.
-  const signedPoster = useSignedPosterUrl(
-    isRealThumbnail(post.thumbnail) ? post.thumbnail : undefined
+  // List pages sign posters in one batch and pass the result in;
+  // the single-sign hook only runs when no batch result exists.
+  const fallbackPoster = useSignedPosterUrl(
+    signedPosterProp === undefined && isRealThumbnail(post.thumbnail)
+      ? post.thumbnail
+      : undefined
   );
+  const signedPoster = signedPosterProp ?? fallbackPoster;
   const [shouldMountVideo, setShouldMountVideo] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
   const [videoUnsupported, setVideoUnsupported] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [liked, setLiked] = useState(false);
-  const [likeCount, setLikeCount] = useState(0);
-  const [commentCount, setCommentCount] = useState(0);
+  const [liked, setLiked] = useState(stats?.likedByMe ?? false);
+  const [likeCount, setLikeCount] = useState(stats?.likes ?? 0);
+  const commentCount = stats?.comments ?? 0;
+  // Once the viewer toggles the like, local optimistic state wins
+  // over later prop refreshes for this card.
+  const likeTouchedRef = useRef(false);
   const { userId: currentUserId } = useAuth();
   // Step 3.1: Applied state comes from the shared store so every copy of
   // this job (feed, recommended, post page) always agrees.
@@ -173,21 +194,19 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
     if (isJobListing) void hydrateApplied(currentUserId ?? null);
   }, [currentUserId, isJobListing, hydrateApplied]);
 
-  // Hydrate like + comment counts from DB
+  // Adopt batched stats when they arrive or refresh, until the
+  // viewer toggles the like (then optimistic state wins).
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const [stats, cCount] = await Promise.all([
-        fetchLikeStats(post.id),
-        fetchCommentCount(post.id),
-      ]);
-      if (cancelled) return;
-      setLiked(stats.likedByMe);
-      setLikeCount(stats.count);
-      setCommentCount(cCount);
-    })();
-    return () => { cancelled = true; };
-  }, [post.id, post.tag]);
+    likeTouchedRef.current = false;
+    setLiked(stats?.likedByMe ?? false);
+    setLikeCount(stats?.likes ?? 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [post.id]);
+  useEffect(() => {
+    if (!stats || likeTouchedRef.current) return;
+    setLiked(stats.likedByMe);
+    setLikeCount(stats.likes);
+  }, [stats]);
 
   const handleToggleLike = async (e?: React.MouseEvent) => {
     e?.stopPropagation();
@@ -196,6 +215,7 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
       navigate("/signin");
       return;
     }
+    likeTouchedRef.current = true;
     const next = !liked;
     setLiked(next);
     setLikeCount((c) => c + (next ? 1 : -1));
@@ -505,7 +525,7 @@ const VideoPostCard = ({ post }: { post: VideoPost }) => {
           signedPoster ? (
             // Step 2.3: show the real poster frame while the video mounts,
             // instead of a blank pulse block.
-            <img src={signedPoster} alt="" className="w-full h-full object-cover" />
+            <img src={signedPoster} alt="" loading="lazy" className="w-full h-full object-cover" />
           ) : (
             <div className="w-full h-full bg-muted animate-pulse" aria-hidden />
           )

@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { awaitCurrentUserId } from "@/lib/authCache";
+import { buildPostStats, chunkIds, type PostStats } from "@/lib/feedData";
 
 export interface PostComment {
   id: string;
@@ -210,37 +211,26 @@ export async function toggleCommentLike(
   return { liked: !error, error: error?.message || null };
 }
 
-// Bulk fetch counts for many posts (used in feed lists).
+/**
+ * Batched stats for a page of posts: one likes query (counts
+ * plus the viewer's own likes) and one comments query per chunk
+ * of 100 ids, instead of three queries per card.
+ */
 export async function fetchPostStats(
   postIds: string[]
-): Promise<Record<string, { likes: number; comments: number; likedByMe: boolean }>> {
+): Promise<Record<string, PostStats>> {
   const ids = postIds.filter(isUuid);
-  const out: Record<string, { likes: number; comments: number; likedByMe: boolean }> = {};
-  if (ids.length === 0) return out;
-  ids.forEach((id) => (out[id] = { likes: 0, comments: 0, likedByMe: false }));
-
-  const [{ data: likes }, { data: comments }, { data: auth }] = await Promise.all([
-    supabase.from("post_likes").select("post_id").in("post_id", ids),
-    supabase.from("post_comments").select("post_id").in("post_id", ids),
-    Promise.resolve({ data: { user: null } }),
-  ]);
-  (likes || []).forEach((l: { post_id: string }) => {
-    if (out[l.post_id]) out[l.post_id].likes += 1;
-  });
-  (comments || []).forEach((c: { post_id: string }) => {
-    if (out[c.post_id]) out[c.post_id].comments += 1;
-  });
-
-  const userId = await awaitCurrentUserId();
-  if (userId) {
-    const { data: mine } = await supabase
-      .from("post_likes")
-      .select("post_id")
-      .eq("user_id", userId)
-      .in("post_id", ids);
-    (mine || []).forEach((l: { post_id: string }) => {
-      if (out[l.post_id]) out[l.post_id].likedByMe = true;
-    });
+  if (ids.length === 0) return {};
+  const myUserId = await awaitCurrentUserId();
+  const likeRows: { post_id: string; user_id: string }[] = [];
+  const commentRows: { post_id: string }[] = [];
+  for (const chunk of chunkIds(ids)) {
+    const [{ data: likes }, { data: comments }] = await Promise.all([
+      supabase.from("post_likes").select("post_id, user_id").in("post_id", chunk),
+      supabase.from("post_comments").select("post_id").in("post_id", chunk),
+    ]);
+    if (likes) likeRows.push(...(likes as { post_id: string; user_id: string }[]));
+    if (comments) commentRows.push(...(comments as { post_id: string }[]));
   }
-  return out;
+  return buildPostStats(ids, likeRows, commentRows, myUserId);
 }

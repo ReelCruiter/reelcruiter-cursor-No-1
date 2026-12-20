@@ -39,6 +39,7 @@ import {
   isRecorderSupported,
   pickRecordRoute,
 } from "@/lib/videoCapture";
+import { resolveAvatarUrl, resizeImageFileToDataUrl } from "@/lib/avatarImage";
 
 interface Props {
   open: boolean;
@@ -97,7 +98,9 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
   const onAvatarChange = async (f: File | null) => {
     if (!f) return;
     if (!f.type.startsWith("image/")) return toast.error("Please choose an image file");
-    const url = await fileToDataUrl(f);
+    // Resize to avatar size right away; Save uploads it to the
+    // avatars bucket and stores the path instead of base64.
+    const url = (await resizeImageFileToDataUrl(f)) ?? (await fileToDataUrl(f));
     updateProfile({ avatarUrl: url });
     toast.success("Profile photo updated");
   };
@@ -105,7 +108,7 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
   const onCompanyLogoChange = async (f: File | null) => {
     if (!f) return;
     if (!f.type.startsWith("image/")) return toast.error("Please choose an image file");
-    const url = await fileToDataUrl(f);
+    const url = (await resizeImageFileToDataUrl(f)) ?? (await fileToDataUrl(f));
     updateProfile({ companyLogoUrl: url });
     toast.success("Company logo updated");
   };
@@ -188,7 +191,7 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
               <Label>Profile photo</Label>
               <div className="flex items-center gap-4">
                 {profile.avatarUrl ? (
-                  <img src={profile.avatarUrl} alt="" className="w-20 h-20 rounded-xl object-cover border-2 border-border" />
+                  <img src={resolveAvatarUrl(profile.avatarUrl)} alt="" loading="lazy" className="w-20 h-20 rounded-xl object-cover border-2 border-border" />
                 ) : (
                   <div className="w-20 h-20 rounded-xl border-2 border-border bg-gradient-to-br from-primary/80 to-primary text-primary-foreground flex items-center justify-center font-heading font-bold text-xl">
                     {(profile.name?.trim()?.[0] || "?").toUpperCase()}
@@ -214,7 +217,7 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
               </p>
               <div className="flex items-center gap-4">
                 {profile.companyLogoUrl ? (
-                  <img src={profile.companyLogoUrl} alt="" className="w-20 h-20 rounded-xl object-cover border-2 border-border bg-muted" />
+                  <img src={resolveAvatarUrl(profile.companyLogoUrl)} alt="" loading="lazy" className="w-20 h-20 rounded-xl object-cover border-2 border-border bg-muted" />
                 ) : (
                   <div className="w-20 h-20 rounded-xl border-2 border-dashed border-border bg-muted flex items-center justify-center text-muted-foreground">
                     <Building2 className="w-7 h-7" />
