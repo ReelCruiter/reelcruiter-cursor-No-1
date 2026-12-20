@@ -340,6 +340,26 @@ export function countActiveFilters(filters: FeedFilters): number {
   return activeFilterChips(filters, (v) => v).length;
 }
 
+/**
+ * Signature for one search/filter combination. Candidate
+ * directory pages, reveal counts and Feed scroll anchors are
+ * keyed by it, so returning from a profile restores the exact
+ * list and position, while a new search starts again.
+ */
+export function candidateSignature(search: string, filters: FeedFilters): string {
+  return JSON.stringify({
+    q: search.trim().toLowerCase(),
+    category: filters.category,
+    jobType: filters.jobType,
+    distanceKm: filters.distanceKm,
+    country: filters.country,
+    city: filters.city,
+    language: filters.language.toLowerCase(),
+    availability: filters.availability,
+    hasVideo: filters.hasVideo,
+  });
+}
+
 /** Clear one filter by chip key, returning the next filter state. */
 export function clearFilter(filters: FeedFilters, key: keyof FeedFilters): FeedFilters {
   const next = { ...filters };

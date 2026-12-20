@@ -29,6 +29,35 @@ export function isDecisionNotification(type: AppNotificationType): boolean {
 export interface NotificationCopyContext {
   /** Job title snapshot (from the post, or the notification message). */
   jobTitle?: string | null;
+  /** Invite only: the inviting employer's personal name. */
+  inviterPersonName?: string | null;
+  /** Invite only: the inviting employer's company name. */
+  inviterCompanyName?: string | null;
+}
+
+/**
+ * Who invited the candidate, for candidate-facing invite copy.
+ * Muhammad's format (2026-12-20): "Abbas from reelcruiter.com
+ * invited you...", person and company together. Fallbacks:
+ * person missing gives the company alone, company missing
+ * gives the person alone, both missing gives null so callers
+ * use their generic wording. Placeholder display names count
+ * as missing. Pure: unit-tested, mirrored in the email edge
+ * function.
+ */
+export function inviterLabel(
+  personName: string | null | undefined,
+  companyName: string | null | undefined,
+): string | null {
+  const clean = (value: string | null | undefined): string | null => {
+    const name = (value ?? "").trim();
+    if (!name || name === "Someone" || name === "Member" || name === "Company") return null;
+    return name;
+  };
+  const person = clean(personName);
+  const company = clean(companyName);
+  if (person && company) return `${person} from ${company}`;
+  return person ?? company;
 }
 
 export function notificationHeadline(
@@ -56,10 +85,21 @@ export function notificationHeadline(
       return jobTitle
         ? `${actorName} decided not to move forward for ${jobTitle} this time`
         : `${actorName} decided not to move forward this time`;
-    case "invite":
+    case "invite": {
+      // Name the person and their company: "Abbas from
+      // reelcruiter.com invited you to apply for Barista".
+      const label =
+        inviterLabel(context.inviterPersonName, context.inviterCompanyName) ??
+        inviterLabel(actorName, null);
+      if (!label) {
+        return jobTitle
+          ? `You were invited to apply for ${jobTitle}`
+          : "You were invited to apply for a job";
+      }
       return jobTitle
-        ? `${actorName} invited you to apply for ${jobTitle}`
-        : `${actorName} invited you to apply for a job`;
+        ? `${label} invited you to apply for ${jobTitle}`
+        : `${label} invited you to apply for a job`;
+    }
   }
 }
 

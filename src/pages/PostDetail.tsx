@@ -7,11 +7,11 @@ import { Heart, MessageCircle, Bookmark, MapPin, Briefcase, Clock, Euro, Send, A
 import { useEffect, useState } from "react";
 import UserAvatar from "@/components/UserAvatar";
 import SecureVideo from "@/components/SecureVideo";
-import { joinLocation } from "@/lib/avatarDisplay";
+import { joinLocation, titleCaseName } from "@/lib/avatarDisplay";
 import { useSavedJobs } from "@/lib/savedJobs";
 import { addComment, deleteComment, fetchComments, fetchLikeStats, toggleCommentLike, toggleLike, type PostComment } from "@/lib/interactions";
 import { applyToPost, reapplyToPost, withdrawApplication, fetchApplicantCount, formatApplicantCount, manageJobApplicationsPath, jobListingStatus } from "@/lib/applications";
-import { declineInviteForJob, fetchPendingInviteForJob } from "@/lib/jobInvites";
+import { declineInviteForJob, fetchPendingInviteForJob, inviteBannerText } from "@/lib/jobInvites";
 import { displayPay } from "@/lib/jobPay";
 import { useAppliedJobsStore } from "@/lib/appliedJobsStore";
 import { candidateApplyState } from "@/lib/appliedJobs";
@@ -87,6 +87,32 @@ const PostDetail = () => {
   // flips the invite to applied by trigger.
   const [hasPendingInvite, setHasPendingInvite] = useState(false);
   const [decliningInvite, setDecliningInvite] = useState(false);
+  // The banner names the person and their company ("Abbas
+  // from reelcruiter.com invited you..."), so resolve both
+  // names from the job author's profile.
+  const [inviterNames, setInviterNames] = useState<{
+    person: string | null;
+    company: string | null;
+  }>({ person: null, company: null });
+  useEffect(() => {
+    if (!hasPendingInvite || !post?.userId) return;
+    let cancelled = false;
+    void supabase
+      .from("profiles")
+      .select("full_name, company_name")
+      .eq("user_id", post.userId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (cancelled) return;
+        setInviterNames({
+          person: titleCaseName(data?.full_name) || null,
+          company: data?.company_name?.trim() || null,
+        });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [hasPendingInvite, post?.userId]);
   useEffect(() => {
     if (!id || !currentUserId || isOwnPost) {
       setHasPendingInvite(false);
@@ -549,7 +575,7 @@ const PostDetail = () => {
                 {hasPendingInvite && !isOwnPost && !applied && (
                   <div className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2.5">
                     <p className="flex-1 min-w-[12rem] text-sm font-medium text-foreground">
-                      You were invited to apply for this job.
+                      {inviteBannerText(inviterNames.person, inviterNames.company)}
                     </p>
                     <button
                       type="button"

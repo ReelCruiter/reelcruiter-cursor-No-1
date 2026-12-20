@@ -352,7 +352,14 @@ const Notifications = () => {
               const jobTitle =
                 job?.job_title?.trim() ||
                 (decision || invite ? n.message?.trim() || null : null);
-              const headline = notificationHeadline(n.type, name, { jobTitle });
+              const headline = notificationHeadline(n.type, name, {
+                jobTitle,
+                // Invite headlines name the person and their
+                // company: "Abbas from reelcruiter.com invited
+                // you to apply for Barista".
+                inviterPersonName: invite ? titleCaseName(actor?.full_name) : null,
+                inviterCompanyName: invite ? actor?.company_name?.trim() || null : null,
+              });
               let secondary: string | null = null;
               if (n.type === "application") {
                 secondary = jobTitle ? `Job: ${jobTitle}` : null;

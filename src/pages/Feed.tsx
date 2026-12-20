@@ -18,7 +18,7 @@ import {
   type CandidateProfile,
 } from "@/lib/candidateDirectory";
 import { useCandidateDirectoryStore } from "@/lib/candidateDirectoryStore";
-import { useState, useMemo, useEffect, useRef } from "react";
+import { useState, useMemo, useEffect, useLayoutEffect, useRef } from "react";
 import { Search, SlidersHorizontal, X, MapPin, Briefcase, Tag, Users, Sparkles, Rss } from "lucide-react";
 import { useUserMode } from "@/lib/userMode";
 import { useFeedSearchStore } from "@/lib/feedSearchStore";
@@ -45,6 +45,15 @@ import {
   tokeniseQuery,
 } from "@/lib/searchFilters";
 import { mergeLanguageFilterOptions } from "@/lib/languages";
+import {
+  anchorScrollTarget,
+  decideRestore,
+  feedViewKey,
+  pickTopmostAnchor,
+  shouldRetryRestore,
+  type AnchorCandidate,
+  type ScrollAnchor,
+} from "@/lib/feedScrollAnchor";
 
 type SeekerProfile = CandidateProfile;
 
@@ -202,6 +211,93 @@ const Feed = () => {
     if (rect.top < window.innerHeight + 600) void loadMoreFeed();
   }, [feedLoadingMore, feedHasMore, feedLoaded, loadMoreFeed, allPosts.length]);
 
+  // Anchor-based scroll restoration (feedScrollAnchor.ts).
+  // Cards render with estimated heights until they first
+  // paint, so the browser's raw scrollY restore lands on the
+  // wrong card after back navigation. The Feed instead saves
+  // the topmost visible card (post or candidate) per exact
+  // view and, on return, scrolls that card back to its stored
+  // offset once the cached pages render, with one settle
+  // retry that never fights a user who already scrolled.
+  const viewKey = feedViewKey({
+    userId,
+    isHiring,
+    segment,
+    search: debouncedSearch,
+    filters,
+  });
+  const viewKeyRef = useRef(viewKey);
+  useEffect(() => {
+    viewKeyRef.current = viewKey;
+  }, [viewKey]);
+  // The view this mount may restore: captured once, so typing
+  // in search while a restore is pending cancels it instead
+  // of yanking the page under the user.
+  const restoreKeyRef = useRef(viewKey);
+  const restorePhaseRef = useRef<"pending" | "applied" | "done">("pending");
+  const restoredScrollYRef = useRef(0);
+  const restoringRef = useRef(false);
+
+  const findAnchorElement = (anchor: ScrollAnchor): HTMLElement | null => {
+    const attr = anchor.kind === "post" ? "data-feed-post-id" : "data-candidate-id";
+    return document.querySelector<HTMLElement>(`[${attr}="${CSS.escape(anchor.id)}"]`);
+  };
+
+  const captureAnchor = () => {
+    if (restoringRef.current) return;
+    const items: AnchorCandidate[] = [];
+    document
+      .querySelectorAll<HTMLElement>("[data-feed-post-id],[data-candidate-id]")
+      .forEach((el) => {
+        const rect = el.getBoundingClientRect();
+        const postId = el.dataset.feedPostId;
+        const candidateId = el.dataset.candidateId;
+        if (postId) items.push({ kind: "post", id: postId, top: rect.top, bottom: rect.bottom });
+        else if (candidateId)
+          items.push({ kind: "candidate", id: candidateId, top: rect.top, bottom: rect.bottom });
+      });
+    const anchor = pickTopmostAnchor(items, window.scrollY);
+    if (anchor) useFeedSearchStore.getState().saveScrollAnchor(viewKeyRef.current, anchor);
+  };
+
+  // While the Feed is mounted, restoration is ours: native
+  // restore would replay scrollY against placeholder heights.
+  useEffect(() => {
+    const previous = window.history.scrollRestoration;
+    window.history.scrollRestoration = "manual";
+    return () => {
+      window.history.scrollRestoration = previous ?? "auto";
+    };
+  }, []);
+
+  // Keep the anchor current while scrolling (rAF-throttled),
+  // and capture once more on the way out. The layout-effect
+  // cleanup runs while the cards are still in the DOM.
+  useEffect(() => {
+    let ticking = false;
+    const onScroll = () => {
+      if (ticking) return;
+      ticking = true;
+      window.requestAnimationFrame(() => {
+        ticking = false;
+        captureAnchor();
+      });
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+    // captureAnchor reads refs and the store only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const restoreTimersRef = useRef<number[]>([]);
+  useLayoutEffect(() => {
+    return () => {
+      captureAnchor();
+      restoreTimersRef.current.forEach((t) => window.clearTimeout(t));
+      restoreTimersRef.current = [];
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Candidate directory mode: browse (server pages of 10) when
   // no search or filters are active; otherwise the capped scan
   // behind search/filter, revealed 10 at a time.
@@ -307,6 +403,53 @@ const Feed = () => {
     if (candidateBrowseMode) void loadMoreBrowse();
     else revealMoreCandidates(candidateSig);
   };
+
+  // Restore the saved anchor once the cached pages render.
+  // Browse mode renders every loaded page (page 2 included)
+  // from the store, and search mode renders its revealed
+  // count, so the anchor card is in the DOM before we scroll.
+  // One retry after posters settle corrects any remaining
+  // shift from cards rendering at true heights.
+  useEffect(() => {
+    if (restorePhaseRef.current !== "pending") return;
+    if (viewKey !== restoreKeyRef.current) {
+      restorePhaseRef.current = "done";
+      return;
+    }
+    const anchor = useFeedSearchStore.getState().scrollAnchors[restoreKeyRef.current];
+    if (!anchor) {
+      if (feedLoaded) restorePhaseRef.current = "done";
+      return;
+    }
+    if (!feedLoaded || visiblePosts.length === 0) return;
+    const el = findAnchorElement(anchor);
+    // A candidate anchor may need the directory to finish.
+    if (!el && anchor.kind === "candidate" && seekersLoading) return;
+    restorePhaseRef.current = "applied";
+    restoringRef.current = true;
+    const apply = () => {
+      const target = findAnchorElement(anchor);
+      const plan = decideRestore(anchor, !!target);
+      if (plan === "anchor" && target) {
+        window.scrollTo(
+          0,
+          anchorScrollTarget(window.scrollY, target.getBoundingClientRect().top, anchor),
+        );
+      } else if (plan === "scrollY") {
+        window.scrollTo(0, anchor.scrollY);
+      }
+      restoredScrollYRef.current = window.scrollY;
+    };
+    window.requestAnimationFrame(apply);
+    const retry = window.setTimeout(() => {
+      if (shouldRetryRestore(restoredScrollYRef.current, window.scrollY)) apply();
+      restoringRef.current = false;
+      restorePhaseRef.current = "done";
+    }, 450);
+    restoreTimersRef.current.push(retry);
+    // findAnchorElement reads the DOM only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [feedLoaded, visiblePosts.length, visibleSeekers.length, seekersLoading, viewKey]);
 
   const clearFilters = () => {
     useFeedSearchStore.getState().clearFilters();
@@ -661,6 +804,7 @@ const Feed = () => {
                   <Link
                     key={s.user_id}
                     to={`/user/${s.user_id}`}
+                    data-candidate-id={s.user_id}
                     className="flex items-start gap-3 bg-card rounded-2xl p-4 card-shadow hover:shadow-md transition-shadow"
                   >
                     <UserAvatar src={s.avatar_url} name={s.full_name || "Member"} className="w-12 h-12 flex-shrink-0" />

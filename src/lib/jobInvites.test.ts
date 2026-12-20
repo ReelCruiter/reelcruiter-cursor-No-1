@@ -7,6 +7,7 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
 vi.mock("@/lib/authCache", () => ({ awaitCurrentUserId: async () => null }));
 import {
   candidateFirstName,
+  inviteBannerText,
   inviteCardState,
   type JobInvite,
 } from "./jobInvites";
@@ -100,9 +101,32 @@ describe("invite copy and wiring", () => {
 
   it("job page banner offers Decline and keeps Apply unchanged", () => {
     const detail = readFileSync("src/pages/PostDetail.tsx", "utf8");
-    expect(detail).toContain("You were invited to apply for this job.");
+    // The banner names the person and their company
+    // (Muhammad, 2026-12-20).
+    expect(detail).toContain("inviteBannerText(inviterNames.person, inviterNames.company)");
     expect(detail).toContain("declineInviteForJob");
     expect(detail).toContain("handleApply");
+  });
+
+  it("banner text names person and company with plain fallbacks", () => {
+    expect(inviteBannerText("Abbas", "reelcruiter.com")).toBe(
+      "Abbas from reelcruiter.com invited you to apply for this job.",
+    );
+    expect(inviteBannerText(null, "Cafe Central")).toBe(
+      "Cafe Central invited you to apply for this job.",
+    );
+    expect(inviteBannerText("Abbas", null)).toBe(
+      "Abbas invited you to apply for this job.",
+    );
+    expect(inviteBannerText("  Abbas  ", "  Cafe Central  ")).toBe(
+      "Abbas from Cafe Central invited you to apply for this job.",
+    );
+    for (const missing of [null, undefined, "", "  ", "Company", "Member", "Someone"]) {
+      expect(inviteBannerText(missing, missing)).toBe(
+        "You were invited to apply for this job.",
+      );
+    }
+    expect(inviteBannerText("Abbas", "reelcruiter.com")).not.toMatch(/[—–]/);
   });
 
   it("migration keeps triggers failure-contained with v_ variables", () => {

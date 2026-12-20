@@ -5,6 +5,7 @@ import {
   countUnseenNotifications,
   decisionNotificationFor,
   formatBadgeCount,
+  inviterLabel,
   isBadgeCounted,
   isDecisionNotification,
   markReadLocally,
@@ -187,6 +188,45 @@ describe("decision copy and deep-links", () => {
   it("decision notifications open the candidate's applications", () => {
     expect(notificationPath("application_shortlisted", "emp-1", "post-1")).toBe("/applications");
     expect(notificationPath("application_rejected", "emp-1", "post-1")).toBe("/applications");
+  });
+
+  it("invite headline names the person and their company", () => {
+    expect(
+      notificationHeadline("invite", "reelcruiter.com", {
+        jobTitle: "Barista",
+        inviterPersonName: "Abbas",
+        inviterCompanyName: "reelcruiter.com",
+      }),
+    ).toBe("Abbas from reelcruiter.com invited you to apply for Barista");
+    expect(
+      notificationHeadline("invite", "Cafe Central", {
+        inviterCompanyName: "Cafe Central",
+      }),
+    ).toBe("Cafe Central invited you to apply for a job");
+    expect(
+      notificationHeadline("invite", "Abbas", {
+        jobTitle: "Barista",
+        inviterPersonName: "Abbas",
+      }),
+    ).toBe("Abbas invited you to apply for Barista");
+    expect(notificationHeadline("invite", "Someone", { jobTitle: "Barista" })).toBe(
+      "You were invited to apply for Barista",
+    );
+    expect(notificationHeadline("invite", "Someone")).toBe(
+      "You were invited to apply for a job",
+    );
+  });
+
+  it("inviterLabel joins person and company with plain fallbacks", () => {
+    expect(inviterLabel("Abbas", "reelcruiter.com")).toBe("Abbas from reelcruiter.com");
+    expect(inviterLabel(null, "Cafe Central")).toBe("Cafe Central");
+    expect(inviterLabel("Abbas", null)).toBe("Abbas");
+    expect(inviterLabel("  Abbas ", " Cafe Central ")).toBe("Abbas from Cafe Central");
+    expect(inviterLabel(null, null)).toBeNull();
+    expect(inviterLabel("", "  ")).toBeNull();
+    expect(inviterLabel("Someone", "Company")).toBeNull();
+    expect(inviterLabel("Member", "Cafe Central")).toBe("Cafe Central");
+    expect(inviterLabel("Abbas", "reelcruiter.com")).not.toMatch(/[—–]/);
   });
 
   it("existing deep-links are unchanged", () => {
