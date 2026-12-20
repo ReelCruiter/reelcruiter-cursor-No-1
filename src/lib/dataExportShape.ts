@@ -1,7 +1,8 @@
 /**
- * Step 1.4: pure shape of the "Download my data" export.
+ * Pure shape of the "Download my data" JSON export.
  * Kept free of Supabase imports so it can be unit-tested directly;
- * src/lib/dataExport.ts does the fetching and downloading.
+ * src/lib/dataExport.ts does the fetching and downloading, and
+ * src/lib/dataExportReadable.ts builds the plain-English file.
  */
 
 export interface ExportFileLink {
@@ -24,8 +25,12 @@ export interface ReelcruiterDataExport {
   posts: unknown[];
   /** Metadata of applications received on this user's posts. */
   applications_received: unknown[];
+  /** Job invites this user received. */
+  invites_received: unknown[];
   conversations: unknown[];
   messages: unknown[];
+  /** Notifications addressed to this user (most recent first, capped). */
+  notifications: unknown[];
   files: ExportFileLink[];
   notes: string[];
 }
@@ -40,8 +45,10 @@ export interface ExportParts {
   applicationsSent: unknown[];
   posts: unknown[];
   applicationsReceived: unknown[];
+  invitesReceived?: unknown[];
   conversations: unknown[];
   messages: unknown[];
+  notifications?: unknown[];
   files: ExportFileLink[];
   exportedAt?: string;
 }
@@ -58,8 +65,10 @@ export function assembleExportData(parts: ExportParts): ReelcruiterDataExport {
     applications_sent: parts.applicationsSent,
     posts: parts.posts,
     applications_received: parts.applicationsReceived,
+    invites_received: parts.invitesReceived ?? [],
     conversations: parts.conversations,
     messages: parts.messages,
+    notifications: parts.notifications ?? [],
     files: parts.files,
     notes: [
       "File links are signed and stop working about one hour after export. Download the files themselves if you want to keep them.",
@@ -67,4 +76,3 @@ export function assembleExportData(parts: ExportParts): ReelcruiterDataExport {
     ],
   };
 }
-

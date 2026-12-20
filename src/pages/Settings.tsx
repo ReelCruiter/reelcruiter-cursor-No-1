@@ -242,17 +242,17 @@ const Settings = () => {
     resetSupportForm();
   };
 
-  const [exporting, setExporting] = useState(false);
-  const handleDownloadData = async () => {
-    setExporting(true);
+  const [exporting, setExporting] = useState<"readable" | "json" | null>(null);
+  const handleDownloadData = async (format: "readable" | "json") => {
+    setExporting(format);
     try {
       const { downloadMyData } = await import("@/lib/dataExport");
-      await downloadMyData();
+      await downloadMyData(format);
       toast.success("Your data download has started");
     } catch (e: any) {
       toast.error(e.message || "We couldn't prepare your download. Please try again.");
     } finally {
-      setExporting(false);
+      setExporting(null);
     }
   };
 
@@ -384,9 +384,15 @@ const Settings = () => {
           />
           <Row
             icon={<Download className="w-4 h-4" />}
-            label={exporting ? "Preparing your download…" : "Download my data"}
-            description="Get a copy of your profile, applications, messages and file list"
-            onClick={exporting ? undefined : handleDownloadData}
+            label={exporting === "readable" ? "Preparing your download…" : "Download my data"}
+            description="Get a copy of your profile, applications, jobs and messages in a file you can open and read"
+            onClick={exporting ? undefined : () => handleDownloadData("readable")}
+          />
+          <Row
+            icon={<Download className="w-4 h-4" />}
+            label={exporting === "json" ? "Preparing your download…" : "Download as JSON (for technical use)"}
+            description="The same information in a format computers can read"
+            onClick={exporting ? undefined : () => handleDownloadData("json")}
           />
           <Row
             icon={<Trash2 className="w-4 h-4" />}
