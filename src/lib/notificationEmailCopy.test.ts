@@ -235,7 +235,102 @@ describe("copy hygiene", () => {
       const copy = notificationEmailCopy(type, { ...base, preview: "Hi" });
       expect(copy?.subject).not.toMatch(/[—–]/);
       expect(copy?.body).not.toMatch(/[—–]/);
+      expect(copy?.html).not.toMatch(/[—–]/);
     }
+  });
+});
+
+describe("branded html", () => {
+  it("every emailable type has html with the real logo mark and wordmark", () => {
+    for (const type of EMAILABLE_NOTIFICATION_TYPES) {
+      const copy = notificationEmailCopy(type, base);
+      expect(copy?.html).toBeTruthy();
+      expect(copy?.html).toContain(`src="${SITE}/reelcruiter-logo.png"`);
+      expect(copy?.html).toContain('alt="ReelCruiter"');
+      expect(copy?.html).toContain("#1A2744");
+      expect(copy?.html).toContain("Cruiter");
+    }
+  });
+
+  it("invite html has the button, privacy note and no visible raw job link", () => {
+    const copy = notificationEmailCopy("invite", {
+      ...base,
+      inviterPersonName: "Abbas",
+      inviterCompanyName: "reelcruiter.com",
+    });
+    expect(copy?.html).toContain("Abbas from reelcruiter.com invited you to apply");
+    expect(copy?.html).toContain("View job and apply");
+    expect(copy?.html).toContain(`href="${SITE}/post/post-1"`);
+    expect(copy?.html).not.toContain(`>${SITE}/post/post-1<`);
+    expect(copy?.html).toContain(
+      "Your CV and contact details stay private until you choose to apply.",
+    );
+    expect(copy?.html).toContain(
+      "Not interested? You can ignore this invite. Nothing is shared with the employer unless you apply.",
+    );
+  });
+
+  it("footer links to settings with tidy link text", () => {
+    const copy = notificationEmailCopy("invite", base);
+    expect(copy?.html).toContain("Manage email settings");
+    expect(copy?.html).toContain(`href="${SITE}/settings"`);
+    expect(copy?.html).toContain(
+      "You are receiving this because email notifications are on.",
+    );
+  });
+
+  it("greets the recipient by first name when known", () => {
+    const copy = notificationEmailCopy("invite", { ...base, recipientName: "Muhammad Abbas" });
+    expect(copy?.html).toContain("Hi Muhammad,");
+    const anonymous = notificationEmailCopy("invite", base);
+    expect(anonymous?.html).not.toContain("Hi ,");
+  });
+
+  it("escapes actor names and previews in html", () => {
+    const copy = notificationEmailCopy("message", {
+      ...base,
+      actorName: '<script>alert("x")</script>',
+      preview: 'He said "hi" <b>now</b>',
+    });
+    expect(copy?.html).not.toContain("<script>");
+    expect(copy?.html).toContain("&lt;script&gt;");
+    expect(copy?.html).toContain("&quot;x&quot;");
+    expect(copy?.html).toContain("&lt;b&gt;now&lt;/b&gt;");
+  });
+
+  it("job card shows location, type and pay when provided", () => {
+    const copy = notificationEmailCopy("invite", {
+      ...base,
+      jobLocation: "Amsterdam, Netherlands",
+      jobType: "Part time",
+      payLabel: "€15 per hour",
+    });
+    expect(copy?.html).toContain("Barista");
+    expect(copy?.html).toContain("Amsterdam, Netherlands · Part time · €15 per hour");
+  });
+
+  it("job card omits the meta line and the card cleanly when details are absent", () => {
+    const noMeta = notificationEmailCopy("invite", base);
+    expect(noMeta?.html).toContain("Barista");
+    expect(noMeta?.html).not.toContain("Amsterdam");
+    const noJob = notificationEmailCopy("invite", { ...base, jobTitle: null, postId: null });
+    expect(noJob?.html).not.toContain("#F8FAFC");
+    expect(noJob?.html).toContain(`href="${SITE}/feed?segment=jobs"`);
+  });
+
+  it("each type has its own call to action", () => {
+    expect(notificationEmailCopy("message", base)?.html).toContain("Open your inbox");
+    expect(notificationEmailCopy("application", base)?.html).toContain("Review applications");
+    expect(notificationEmailCopy("follow", base)?.html).toContain("View profile");
+    expect(notificationEmailCopy("application_shortlisted", base)?.html).toContain("View job");
+    expect(notificationEmailCopy("application_rejected", base)?.html).toContain("Browse jobs");
+    expect(notificationEmailCopy("invite", base)?.html).toContain("View job and apply");
+  });
+
+  it("shortlisted without a post links to applications", () => {
+    const copy = notificationEmailCopy("application_shortlisted", { ...base, postId: null });
+    expect(copy?.html).toContain("View your applications");
+    expect(copy?.html).toContain(`href="${SITE}/applications"`);
   });
 });
 
@@ -315,6 +410,24 @@ describe("edge function and migration mirror this module", () => {
     expect(fn).toContain("from ${company}");
     expect(fn).toContain("invited you to apply on ReelCruiter");
     expect(fn).not.toContain("You have been invited to apply on ReelCruiter");
+  });
+
+  it("edge function sends the branded html part with the real logo", () => {
+    expect(fn).toContain("html: copy.html");
+    expect(fn).toContain("View job and apply");
+    expect(fn).toContain("Manage email settings");
+    expect(fn).toContain("reelcruiter-logo.png");
+    expect(fn).toContain('alt="ReelCruiter"');
+    expect(fn).toContain(
+      "Your CV and contact details stay private until you choose to apply.",
+    );
+  });
+
+  it("edge function builds the job card details from the post", () => {
+    expect(fn).toContain("formatPayLabel");
+    expect(fn).toContain("pay_amount_max");
+    expect(fn).toContain("pay_currency");
+    expect(fn).toContain("per hour");
   });
 
   it("no edge function falls back to the Resend sandbox sender", () => {

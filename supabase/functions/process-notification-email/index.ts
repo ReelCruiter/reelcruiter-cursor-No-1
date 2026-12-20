@@ -71,6 +71,114 @@ function withFooter(lines: string[]): string {
   return [...lines.filter(Boolean), "", emailFooter()].join("\n");
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function firstNameOf(name: string | null | undefined): string | null {
+  const first = (name ?? "").trim().split(/\s+/)[0]?.trim();
+  return first ? first : null;
+}
+
+type EmailHtmlParts = {
+  preheader: string;
+  eyebrow: string;
+  heading: string;
+  recipientName?: string | null;
+  paragraphs: string[];
+  quote?: string | null;
+  jobCard?: { title: string; meta: string | null } | null;
+  ctaLabel: string;
+  ctaUrl: string;
+  note?: string | null;
+};
+
+// Branded HTML shell shared by every notification email. Mirrors
+// emailHtmlTemplate in src/lib/notificationEmailCopy.ts. Inline
+// styles only; the wordmark text carries the brand when the hosted
+// logo image is blocked. Values must arrive already escaped.
+function emailHtmlTemplate(parts: EmailHtmlParts): string {
+  const site = escapeHtml(SITE_URL);
+  const greetingName = firstNameOf(parts.recipientName);
+  const greeting = greetingName
+    ? `<p style="margin:0 0 12px;font-size:15px;line-height:1.55;color:#334155;">Hi ${escapeHtml(greetingName)},</p>`
+    : "";
+  const paragraphs = parts.paragraphs
+    .filter(Boolean)
+    .map(
+      (line) =>
+        `<p style="margin:0 0 14px;font-size:15px;line-height:1.55;color:#334155;">${line}</p>`,
+    )
+    .join("");
+  const quote = parts.quote
+    ? `<div style="border-left:3px solid #F97316;background:#FFF7ED;border-radius:8px;padding:12px 14px;margin:0 0 16px;font-size:14px;line-height:1.5;color:#334155;">&ldquo;${parts.quote}&rdquo;</div>`
+    : "";
+  const jobCard = parts.jobCard
+    ? `<div style="border:1px solid #E5E9F2;border-radius:12px;padding:14px 16px;background:#F8FAFC;margin:0 0 18px;"><div style="font-size:16px;font-weight:bold;color:#1A2744;">${parts.jobCard.title}</div>${
+        parts.jobCard.meta
+          ? `<div style="font-size:13px;color:#64748B;margin-top:4px;">${parts.jobCard.meta}</div>`
+          : ""
+      }</div>`
+    : "";
+  const note = parts.note
+    ? `<p style="margin:14px 0 0;font-size:13px;line-height:1.5;color:#64748B;">${parts.note}</p>`
+    : "";
+  return [
+    `<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;">${parts.preheader}</div>`,
+    `<div role="presentation" style="background:#F4F6FA;padding:24px 12px;font-family:Arial,Helvetica,sans-serif;">`,
+    `<div style="max-width:560px;margin:0 auto;background:#FFFFFF;border:1px solid #E5E9F2;border-radius:16px;overflow:hidden;">`,
+    `<div style="background:#1A2744;padding:16px 24px;"><img src="${site}/reelcruiter-logo.png" width="40" height="40" alt="ReelCruiter" style="border:0;border-radius:9px;vertical-align:middle;"><span style="font-size:21px;font-weight:bold;color:#FFFFFF;vertical-align:middle;margin-left:10px;">Reel<span style="color:#FB923C;">Cruiter</span></span></div>`,
+    `<div style="padding:24px;">`,
+    `<div style="font-size:12px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:#F97316;margin:0 0 8px;">${parts.eyebrow}</div>`,
+    `<h1 style="margin:0 0 14px;font-size:23px;line-height:1.25;color:#1A2744;">${parts.heading}</h1>`,
+    greeting,
+    paragraphs,
+    quote,
+    jobCard,
+    `<a href="${escapeHtml(parts.ctaUrl)}" style="display:block;text-align:center;background:#F97316;color:#FFFFFF;text-decoration:none;font-size:16px;font-weight:bold;border-radius:999px;padding:14px 20px;">${parts.ctaLabel}</a>`,
+    note,
+    `<div style="border-top:1px solid #E5E9F2;margin-top:20px;padding-top:14px;font-size:12px;line-height:1.5;color:#64748B;">You are receiving this because email notifications are on. <a href="${site}/settings" style="color:#F97316;font-weight:bold;text-decoration:none;">Manage email settings</a></div>`,
+    `</div>`,
+    `</div>`,
+    `</div>`,
+  ].join("");
+}
+
+function formatPayAmount(amount: number): string {
+  return Number.isInteger(amount) ? String(amount) : String(Math.round(amount * 100) / 100);
+}
+
+function formatPayLabel(
+  amount: number | null | undefined,
+  amountMax: number | null | undefined,
+  currency: string | null | undefined,
+  period: string | null | undefined,
+): string | null {
+  if (amount === null || amount === undefined || Number.isNaN(amount)) return null;
+  const code = (currency ?? "EUR").trim().toUpperCase();
+  const symbol = code === "EUR" ? "€" : code === "GBP" ? "£" : code === "USD" ? "$" : `${code} `;
+  const per =
+    period === "hour"
+      ? "per hour"
+      : period === "month"
+        ? "per month"
+        : period === "year"
+          ? "per year"
+          : period
+            ? `per ${period}`
+            : "";
+  const base =
+    amountMax !== null && amountMax !== undefined && amountMax !== amount
+      ? `${symbol}${formatPayAmount(amount)} to ${symbol}${formatPayAmount(amountMax)}`
+      : `${symbol}${formatPayAmount(amount)}`;
+  return per ? `${base} ${per}` : base;
+}
+
 // Who invited the candidate, for candidate-facing invite copy.
 // Mirrors inviterLabel in src/lib/notificationCopy.ts: person
 // and company together ("Abbas from reelcruiter.com"), then
@@ -98,7 +206,20 @@ function emailCopy(
   postId: string | null,
   preview: string | null,
   inviter: string | null = null,
+  recipientName: string | null = null,
+  jobLocation: string | null = null,
+  jobType: string | null = null,
+  payLabel: string | null = null,
 ) {
+  const actor = escapeHtml(actorName);
+  const job = jobTitle ? escapeHtml(jobTitle) : null;
+  const jobMeta = [jobLocation, jobType, payLabel]
+    .map((value) => value?.trim())
+    .filter(Boolean)
+    .join(" · ");
+  const jobCard = jobTitle
+    ? { title: escapeHtml(jobTitle), meta: jobMeta ? escapeHtml(jobMeta) : null }
+    : null;
   switch (type) {
     case "message":
       return {
@@ -108,6 +229,16 @@ function emailCopy(
           preview ? `Preview: "${preview}"` : "",
           `Open your inbox: ${SITE_URL}/messages`,
         ]),
+        html: emailHtmlTemplate({
+          preheader: `${actor} sent you a message on ReelCruiter.`,
+          eyebrow: "New message",
+          heading: `${actor} sent you a message`,
+          recipientName,
+          paragraphs: [`${actor} sent you a message on ReelCruiter.`],
+          quote: preview ? escapeHtml(preview) : null,
+          ctaLabel: "Open your inbox",
+          ctaUrl: `${SITE_URL}/messages`,
+        }),
       };
     case "application":
       return {
@@ -117,6 +248,21 @@ function emailCopy(
           preview ? `Note: "${preview}"` : "",
           `Review applications: ${SITE_URL}/my-jobs`,
         ]),
+        html: emailHtmlTemplate({
+          preheader: job
+            ? `${actor} applied to ${job}.`
+            : `${actor} applied to your job.`,
+          eyebrow: "New application",
+          heading: `${actor} applied to your job`,
+          recipientName,
+          paragraphs: [
+            `${actor} applied to your job${job ? `: ${job}` : ""}. Review their profile and CV when you are ready.`,
+          ],
+          quote: preview ? escapeHtml(preview) : null,
+          jobCard,
+          ctaLabel: "Review applications",
+          ctaUrl: `${SITE_URL}/my-jobs`,
+        }),
       };
     case "follow":
       return {
@@ -125,6 +271,15 @@ function emailCopy(
           `${actorName} started following you on ReelCruiter.`,
           `View their profile: ${SITE_URL}/user/${actorId}`,
         ]),
+        html: emailHtmlTemplate({
+          preheader: `${actor} started following you on ReelCruiter.`,
+          eyebrow: "New follower",
+          heading: `${actor} started following you`,
+          recipientName,
+          paragraphs: [`${actor} started following you on ReelCruiter.`],
+          ctaLabel: "View profile",
+          ctaUrl: `${SITE_URL}/user/${actorId}`,
+        }),
       };
     case "application_shortlisted":
       return {
@@ -139,6 +294,22 @@ function emailCopy(
             ? `View the job: ${SITE_URL}/post/${postId}`
             : `View your applications: ${SITE_URL}/applications`,
         ]),
+        html: emailHtmlTemplate({
+          preheader: job
+            ? `You were shortlisted for ${job} at ${actor}.`
+            : `You were shortlisted by ${actor}.`,
+          eyebrow: "Good news",
+          heading: "You were shortlisted",
+          recipientName,
+          paragraphs: [
+            job
+              ? `Good news: ${actor} shortlisted you for ${job}. They can now see your full profile and CV. Keep an eye on your messages, they may reach out soon.`
+              : `Good news: ${actor} shortlisted you for a job you applied to. They can now see your full profile and CV. Keep an eye on your messages, they may reach out soon.`,
+          ],
+          jobCard,
+          ctaLabel: postId ? "View job" : "View your applications",
+          ctaUrl: postId ? `${SITE_URL}/post/${postId}` : `${SITE_URL}/applications`,
+        }),
       };
     case "application_rejected":
       return {
@@ -151,6 +322,21 @@ function emailCopy(
             : `Thanks for applying with ${actorName}. They have decided to move forward with other candidates this time. New jobs are added often, take a look at the latest roles near you.`,
           `Browse jobs: ${SITE_URL}/feed?segment=jobs`,
         ]),
+        html: emailHtmlTemplate({
+          preheader: job
+            ? `Update on your application for ${job}.`
+            : "Update on your application.",
+          eyebrow: "Application update",
+          heading: "Update on your application",
+          recipientName,
+          paragraphs: [
+            job
+              ? `Thanks for applying for ${job} at ${actor}. They have decided to move forward with other candidates this time. New jobs are added often, take a look at the latest roles near you.`
+              : `Thanks for applying with ${actor}. They have decided to move forward with other candidates this time. New jobs are added often, take a look at the latest roles near you.`,
+          ],
+          ctaLabel: "Browse jobs",
+          ctaUrl: `${SITE_URL}/feed?segment=jobs`,
+        }),
       };
     case "invite": {
       // Name the person and their company: "Abbas from
@@ -163,6 +349,7 @@ function emailCopy(
         : jobTitle
           ? `You were invited to apply for ${jobTitle} on ReelCruiter.`
           : "You were invited to apply for a job on ReelCruiter.";
+      const labelHtml = label ? escapeHtml(label) : null;
       return {
         subject: label
           ? `${label} invited you to apply on ReelCruiter`
@@ -173,6 +360,23 @@ function emailCopy(
             ? `View the job: ${SITE_URL}/post/${postId}`
             : `Browse jobs: ${SITE_URL}/feed?segment=jobs`,
         ]),
+        html: emailHtmlTemplate({
+          preheader: labelHtml
+            ? `${labelHtml} invited you to apply${job ? ` for ${job}` : ""}.`
+            : `You were invited to apply${job ? ` for ${job}` : ""}.`,
+          eyebrow: "Job invite",
+          heading: labelHtml
+            ? `${labelHtml} invited you to apply`
+            : "You were invited to apply",
+          recipientName,
+          paragraphs: [
+            `${labelHtml ? `${labelHtml} saw your profile` : "An employer saw your profile"} and would like you to apply${job ? ` for ${job}` : " for a job"}. Your CV and contact details stay private until you choose to apply. If you apply, they can see your full profile and CV.`,
+          ],
+          jobCard,
+          ctaLabel: "View job and apply",
+          ctaUrl: postId ? `${SITE_URL}/post/${postId}` : `${SITE_URL}/feed?segment=jobs`,
+          note: "Not interested? You can ignore this invite. Nothing is shared with the employer unless you apply.",
+        }),
       };
     }
     default:
@@ -301,13 +505,25 @@ async function processOne(
     "Someone";
 
   let jobTitle: string | null = null;
+  let jobLocation: string | null = null;
+  let jobType: string | null = null;
+  let payLabel: string | null = null;
   if (row.post_id) {
     const { data: post } = await admin
       .from("posts")
-      .select("job_title")
+      .select("job_title, city, country, job_type, pay_amount, pay_amount_max, pay_currency, pay_period")
       .eq("id", row.post_id)
       .maybeSingle();
     jobTitle = post?.job_title?.trim() || null;
+    jobLocation =
+      [post?.city?.trim(), post?.country?.trim()].filter(Boolean).join(", ") || null;
+    jobType = post?.job_type?.trim() || null;
+    payLabel = formatPayLabel(
+      post?.pay_amount,
+      post?.pay_amount_max,
+      post?.pay_currency,
+      post?.pay_period,
+    );
   }
   // Decision notifications store the job title snapshot in message;
   // it survives post edits and deletions.
@@ -332,6 +548,10 @@ async function processOne(
     row.post_id,
     row.message,
     inviter,
+    profile?.full_name ?? null,
+    jobLocation,
+    jobType,
+    payLabel,
   );
   if (!copy) {
     return { sent: false, skipped: true, reason: "no copy for type" };
@@ -357,6 +577,7 @@ async function processOne(
       to: [recipientEmail],
       subject: copy.subject,
       text: copy.body,
+      html: copy.html,
       headers: {
         "List-Unsubscribe": listUnsubscribeHeader(),
       },

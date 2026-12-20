@@ -17,6 +17,9 @@
  *   List-Unsubscribe header. The per-user email_notifications_enabled
  *   setting still gates everything (enforced in the edge function).
  * - All copy is dash-free (no em-dashes or en-dashes).
+ * - Every email ships a branded HTML part (navy header with the real
+ *   logo mark, one orange button, tidy footer) plus the plain text
+ *   body as the fallback part, so long URLs never show as raw text.
  */
 
 import { inviterLabel } from "@/lib/notificationCopy";
@@ -51,11 +54,20 @@ export interface NotificationEmailContext {
   inviterPersonName?: string | null;
   /** Invite only: the inviting employer's company name. */
   inviterCompanyName?: string | null;
+  /** Recipient display name; the first name greets them in HTML. */
+  recipientName?: string | null;
+  /** Job card detail, for example "Amsterdam, Netherlands". */
+  jobLocation?: string | null;
+  /** Job card detail, for example "Part time". */
+  jobType?: string | null;
+  /** Job card detail, for example "€15 per hour". */
+  payLabel?: string | null;
 }
 
 export interface NotificationEmailCopy {
   subject: string;
   body: string;
+  html: string;
 }
 
 export function emailFooter(siteUrl: string): string {
@@ -117,6 +129,100 @@ function withFooter(siteUrl: string, lines: string[]): string {
   return [...lines.filter(Boolean), "", emailFooter(siteUrl)].join("\n");
 }
 
+/** Escape a value for HTML text and attribute contexts. */
+export function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function firstNameOf(name: string | null | undefined): string | null {
+  const first = (name ?? "").trim().split(/\s+/)[0]?.trim();
+  return first ? first : null;
+}
+
+interface EmailHtmlParts {
+  siteUrl: string;
+  preheader: string;
+  eyebrow: string;
+  heading: string;
+  recipientName?: string | null;
+  paragraphs: string[];
+  quote?: string | null;
+  jobCard?: { title: string; meta: string | null } | null;
+  ctaLabel: string;
+  ctaUrl: string;
+  note?: string | null;
+}
+
+/**
+ * Branded HTML shell shared by every notification email. Inline
+ * styles only, no scripts, no external assets beyond the hosted logo
+ * mark. The wordmark text carries the brand when images are blocked.
+ * All interpolated values must already be escaped by the caller.
+ */
+function emailHtmlTemplate(parts: EmailHtmlParts): string {
+  const site = escapeHtml(parts.siteUrl);
+  const greetingName = firstNameOf(parts.recipientName);
+  const greeting = greetingName
+    ? `<p style="margin:0 0 12px;font-size:15px;line-height:1.55;color:#334155;">Hi ${escapeHtml(greetingName)},</p>`
+    : "";
+  const paragraphs = parts.paragraphs
+    .filter(Boolean)
+    .map(
+      (line) =>
+        `<p style="margin:0 0 14px;font-size:15px;line-height:1.55;color:#334155;">${line}</p>`,
+    )
+    .join("");
+  const quote = parts.quote
+    ? `<div style="border-left:3px solid #F97316;background:#FFF7ED;border-radius:8px;padding:12px 14px;margin:0 0 16px;font-size:14px;line-height:1.5;color:#334155;">&ldquo;${parts.quote}&rdquo;</div>`
+    : "";
+  const jobCard = parts.jobCard
+    ? `<div style="border:1px solid #E5E9F2;border-radius:12px;padding:14px 16px;background:#F8FAFC;margin:0 0 18px;"><div style="font-size:16px;font-weight:bold;color:#1A2744;">${parts.jobCard.title}</div>${
+        parts.jobCard.meta
+          ? `<div style="font-size:13px;color:#64748B;margin-top:4px;">${parts.jobCard.meta}</div>`
+          : ""
+      }</div>`
+    : "";
+  const note = parts.note
+    ? `<p style="margin:14px 0 0;font-size:13px;line-height:1.5;color:#64748B;">${parts.note}</p>`
+    : "";
+  return [
+    `<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;">${parts.preheader}</div>`,
+    `<div role="presentation" style="background:#F4F6FA;padding:24px 12px;font-family:Arial,Helvetica,sans-serif;">`,
+    `<div style="max-width:560px;margin:0 auto;background:#FFFFFF;border:1px solid #E5E9F2;border-radius:16px;overflow:hidden;">`,
+    `<div style="background:#1A2744;padding:16px 24px;"><img src="${site}/reelcruiter-logo.png" width="40" height="40" alt="ReelCruiter" style="border:0;border-radius:9px;vertical-align:middle;"><span style="font-size:21px;font-weight:bold;color:#FFFFFF;vertical-align:middle;margin-left:10px;">Reel<span style="color:#FB923C;">Cruiter</span></span></div>`,
+    `<div style="padding:24px;">`,
+    `<div style="font-size:12px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:#F97316;margin:0 0 8px;">${parts.eyebrow}</div>`,
+    `<h1 style="margin:0 0 14px;font-size:23px;line-height:1.25;color:#1A2744;">${parts.heading}</h1>`,
+    greeting,
+    paragraphs,
+    quote,
+    jobCard,
+    `<a href="${escapeHtml(parts.ctaUrl)}" style="display:block;text-align:center;background:#F97316;color:#FFFFFF;text-decoration:none;font-size:16px;font-weight:bold;border-radius:999px;padding:14px 20px;">${parts.ctaLabel}</a>`,
+    note,
+    `<div style="border-top:1px solid #E5E9F2;margin-top:20px;padding-top:14px;font-size:12px;line-height:1.5;color:#64748B;">You are receiving this because email notifications are on. <a href="${site}/settings" style="color:#F97316;font-weight:bold;text-decoration:none;">Manage email settings</a></div>`,
+    `</div>`,
+    `</div>`,
+    `</div>`,
+  ].join("");
+}
+
+function jobCardFor(
+  ctx: NotificationEmailContext,
+  jobTitle: string | null,
+): { title: string; meta: string | null } | null {
+  if (!jobTitle) return null;
+  const meta = [ctx.jobLocation, ctx.jobType, ctx.payLabel]
+    .map((value) => value?.trim())
+    .filter(Boolean)
+    .join(" · ");
+  return { title: escapeHtml(jobTitle), meta: meta ? escapeHtml(meta) : null };
+}
+
 export function notificationEmailCopy(
   type: string,
   ctx: NotificationEmailContext,
@@ -125,6 +231,9 @@ export function notificationEmailCopy(
   const actorName = ctx.actorName.trim() || "Someone";
   const jobTitle = ctx.jobTitle?.trim() || null;
   const preview = ctx.preview?.trim() || null;
+  const actor = escapeHtml(actorName);
+  const job = jobTitle ? escapeHtml(jobTitle) : null;
+  const jobCard = jobCardFor(ctx, jobTitle);
 
   switch (type) {
     case "message":
@@ -135,6 +244,17 @@ export function notificationEmailCopy(
           preview ? `Preview: "${preview}"` : "",
           `Open your inbox: ${siteUrl}/messages`,
         ]),
+        html: emailHtmlTemplate({
+          siteUrl,
+          preheader: `${actor} sent you a message on ReelCruiter.`,
+          eyebrow: "New message",
+          heading: `${actor} sent you a message`,
+          recipientName: ctx.recipientName,
+          paragraphs: [`${actor} sent you a message on ReelCruiter.`],
+          quote: preview ? escapeHtml(preview) : null,
+          ctaLabel: "Open your inbox",
+          ctaUrl: `${siteUrl}/messages`,
+        }),
       };
     case "application":
       return {
@@ -144,6 +264,22 @@ export function notificationEmailCopy(
           preview ? `Note: "${preview}"` : "",
           `Review applications: ${siteUrl}/my-jobs`,
         ]),
+        html: emailHtmlTemplate({
+          siteUrl,
+          preheader: job
+            ? `${actor} applied to ${job}.`
+            : `${actor} applied to your job.`,
+          eyebrow: "New application",
+          heading: `${actor} applied to your job`,
+          recipientName: ctx.recipientName,
+          paragraphs: [
+            `${actor} applied to your job${job ? `: ${job}` : ""}. Review their profile and CV when you are ready.`,
+          ],
+          quote: preview ? escapeHtml(preview) : null,
+          jobCard,
+          ctaLabel: "Review applications",
+          ctaUrl: `${siteUrl}/my-jobs`,
+        }),
       };
     case "follow":
       return {
@@ -152,6 +288,16 @@ export function notificationEmailCopy(
           `${actorName} started following you on ReelCruiter.`,
           `View their profile: ${siteUrl}/user/${ctx.actorId}`,
         ]),
+        html: emailHtmlTemplate({
+          siteUrl,
+          preheader: `${actor} started following you on ReelCruiter.`,
+          eyebrow: "New follower",
+          heading: `${actor} started following you`,
+          recipientName: ctx.recipientName,
+          paragraphs: [`${actor} started following you on ReelCruiter.`],
+          ctaLabel: "View profile",
+          ctaUrl: `${siteUrl}/user/${ctx.actorId}`,
+        }),
       };
     case "application_shortlisted":
       return {
@@ -166,6 +312,23 @@ export function notificationEmailCopy(
             ? `View the job: ${siteUrl}/post/${ctx.postId}`
             : `View your applications: ${siteUrl}/applications`,
         ]),
+        html: emailHtmlTemplate({
+          siteUrl,
+          preheader: job
+            ? `You were shortlisted for ${job} at ${actor}.`
+            : `You were shortlisted by ${actor}.`,
+          eyebrow: "Good news",
+          heading: "You were shortlisted",
+          recipientName: ctx.recipientName,
+          paragraphs: [
+            job
+              ? `Good news: ${actor} shortlisted you for ${job}. They can now see your full profile and CV. Keep an eye on your messages, they may reach out soon.`
+              : `Good news: ${actor} shortlisted you for a job you applied to. They can now see your full profile and CV. Keep an eye on your messages, they may reach out soon.`,
+          ],
+          jobCard,
+          ctaLabel: ctx.postId ? "View job" : "View your applications",
+          ctaUrl: ctx.postId ? `${siteUrl}/post/${ctx.postId}` : `${siteUrl}/applications`,
+        }),
       };
     case "application_rejected":
       return {
@@ -178,6 +341,22 @@ export function notificationEmailCopy(
             : `Thanks for applying with ${actorName}. They have decided to move forward with other candidates this time. New jobs are added often, take a look at the latest roles near you.`,
           `Browse jobs: ${siteUrl}/feed?segment=jobs`,
         ]),
+        html: emailHtmlTemplate({
+          siteUrl,
+          preheader: job
+            ? `Update on your application for ${job}.`
+            : "Update on your application.",
+          eyebrow: "Application update",
+          heading: "Update on your application",
+          recipientName: ctx.recipientName,
+          paragraphs: [
+            job
+              ? `Thanks for applying for ${job} at ${actor}. They have decided to move forward with other candidates this time. New jobs are added often, take a look at the latest roles near you.`
+              : `Thanks for applying with ${actor}. They have decided to move forward with other candidates this time. New jobs are added often, take a look at the latest roles near you.`,
+          ],
+          ctaLabel: "Browse jobs",
+          ctaUrl: `${siteUrl}/feed?segment=jobs`,
+        }),
       };
     case "invite": {
       // Name the person and their company: "Abbas from
@@ -192,6 +371,7 @@ export function notificationEmailCopy(
         : jobTitle
           ? `You were invited to apply for ${jobTitle} on ReelCruiter.`
           : "You were invited to apply for a job on ReelCruiter.";
+      const labelHtml = label ? escapeHtml(label) : null;
       return {
         subject: label
           ? `${label} invited you to apply on ReelCruiter`
@@ -202,6 +382,24 @@ export function notificationEmailCopy(
             ? `View the job: ${siteUrl}/post/${ctx.postId}`
             : `Browse jobs: ${siteUrl}/feed?segment=jobs`,
         ]),
+        html: emailHtmlTemplate({
+          siteUrl,
+          preheader: labelHtml
+            ? `${labelHtml} invited you to apply${job ? ` for ${job}` : ""}.`
+            : `You were invited to apply${job ? ` for ${job}` : ""}.`,
+          eyebrow: "Job invite",
+          heading: labelHtml
+            ? `${labelHtml} invited you to apply`
+            : "You were invited to apply",
+          recipientName: ctx.recipientName,
+          paragraphs: [
+            `${labelHtml ? `${labelHtml} saw your profile` : "An employer saw your profile"} and would like you to apply${job ? ` for ${job}` : " for a job"}. Your CV and contact details stay private until you choose to apply. If you apply, they can see your full profile and CV.`,
+          ],
+          jobCard,
+          ctaLabel: "View job and apply",
+          ctaUrl: ctx.postId ? `${siteUrl}/post/${ctx.postId}` : `${siteUrl}/feed?segment=jobs`,
+          note: "Not interested? You can ignore this invite. Nothing is shared with the employer unless you apply.",
+        }),
       };
     }
     default:
