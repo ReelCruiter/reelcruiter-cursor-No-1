@@ -24,7 +24,7 @@ const NotFound = () => (
             </Link>
           </Button>
           <Button variant="outline" asChild className="rounded-full gap-2">
-            <Link to="/feed">
+            <Link to="/feed" replace>
               <Search className="w-4 h-4" /> Browse feed
             </Link>
           </Button>

@@ -35,7 +35,7 @@ const SavedJobs = () => {
             <p className="text-sm text-muted-foreground mt-1">
               Tap the bookmark on any job post to save it for later.
             </p>
-            <Button className="mt-4" onClick={() => navigate("/feed")}>
+            <Button className="mt-4" onClick={() => navigate("/feed", { replace: true })}>
               Browse jobs
             </Button>
           </div>

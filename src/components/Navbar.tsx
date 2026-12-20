@@ -57,6 +57,7 @@ const Navbar = () => {
             <Link
               key={link.key}
               to={link.to}
+              replace
               className={`flex flex-col items-center justify-center gap-0.5 flex-1 min-w-0 py-1 rounded-lg transition-colors ${
                 link.highlight && !isActive
                   ? "text-primary"
