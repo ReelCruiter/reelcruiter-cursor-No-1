@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Search, SlidersHorizontal } from "lucide-react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { SlidersHorizontal } from "lucide-react";
 import Logo from "@/components/Logo";
+import TopBarSearch from "@/components/TopBarSearch";
 import UserAvatar from "@/components/UserAvatar";
 import { awaitCurrentUserId } from "@/lib/authCache";
 import { useAccountDisplay } from "@/lib/useAccountDisplay";
+import { useFeedSearchStore } from "@/lib/feedSearchStore";
 import { useUserMode } from "@/lib/userMode";
 import {
   TOPBAR_HEIGHT_PX,
@@ -13,32 +15,45 @@ import {
   feedSearchTarget,
   nextTopBarHidden,
   searchPlaceholderForMode,
-  topBarShowsSearch,
+  topBarSearchMode,
 } from "@/lib/navTabs";
 import { cn } from "@/lib/utils";
 
 /**
- * Step 4.1 top bar: profile avatar, a search field that jumps to
- * the Feed search, and a filter button that opens the Feed
- * filters (both roles since Step 4.2). Hides on scroll down and
- * returns on scroll up. On the Feed page itself the search and
- * filter buttons are hidden, because the Feed renders its own
- * real search field there and two searches must never stack.
+ * Step 4.1 top bar: logo, the search field, and the profile
+ * avatar. The search field lives here now: on the Feed page it
+ * is the real input (typing filters the Feed in place through
+ * the shared feed search store), and on every other page it is
+ * a jump button that opens the Feed and focuses that field,
+ * next to a filter button that opens the Feed filters. The
+ * Feed renders no search of its own, so the bar never looks
+ * empty and two searches never stack.
  *
- * Signed-out visitors never see it, so public pages stay untouched.
- * It reads no badge counts and opens no realtime channels, so the
- * shared badge store from Step 3.3b is left exactly as it was.
+ * Hides on scroll down and returns on scroll up, except while
+ * the search field is focused: typing must never slide the
+ * field away. Signed-out visitors never see it, so public
+ * pages stay untouched. It reads no badge counts and opens no
+ * realtime channels, so the shared badge store from Step 3.3b
+ * is left exactly as it was.
  */
 const TopBar = () => {
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { mode } = useUserMode();
   const isHiring = mode === "hiring";
   const { displayName, displayAvatar } = useAccountDisplay();
+  const search = useFeedSearchStore((s) => s.search);
+  const setSearch = useFeedSearchStore((s) => s.setSearch);
+  const clearSearch = useFeedSearchStore((s) => s.clearSearch);
   const [uid, setUid] = useState<string | null>(null);
   const [hidden, setHidden] = useState(false);
   const lastY = useRef(0);
   const hiddenRef = useRef(false);
+  const searchFocusedRef = useRef(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const searchMode = topBarSearchMode(location.pathname);
 
   useEffect(() => {
     let cancelled = false;
@@ -50,11 +65,22 @@ const TopBar = () => {
     };
   }, []);
 
+  // A signed-out top bar leaves no stale query behind for the
+  // next account that signs in on this device.
+  useEffect(() => {
+    if (!uid) clearSearch();
+  }, [uid, clearSearch]);
+
   useEffect(() => {
     if (!uid) return;
     const onScroll = () => {
       const y = window.scrollY;
-      const next = nextTopBarHidden(lastY.current, y, hiddenRef.current);
+      // While the search field is focused the bar stays put, so
+      // typing (and the mobile keyboard resizing the page) can
+      // never slide the field off screen.
+      const next = searchFocusedRef.current
+        ? false
+        : nextTopBarHidden(lastY.current, y, hiddenRef.current);
       lastY.current = y;
       if (next !== hiddenRef.current) {
         hiddenRef.current = next;
@@ -65,8 +91,8 @@ const TopBar = () => {
     return () => window.removeEventListener("scroll", onScroll);
   }, [uid]);
 
-  // Publish the visible height so the Feed sticky search bar can sit
-  // directly below the top bar and slide up when it hides.
+  // Publish the visible height so the Feed sticky chips row can
+  // sit directly below the top bar and slide up when it hides.
   useEffect(() => {
     const root = document.documentElement;
     if (!uid) {
@@ -79,7 +105,32 @@ const TopBar = () => {
     };
   }, [uid, hidden]);
 
+  // The search jump from other pages lands here with
+  // ?focus=search: focus the live field and drop the parameter.
+  const focusParam = searchParams.get("focus");
+  useEffect(() => {
+    if (focusParam !== "search" || searchMode !== "live" || !uid) return;
+    window.scrollTo({ top: 0 });
+    searchInputRef.current?.focus();
+    setSearchParams(
+      (prev) => {
+        const params = new URLSearchParams(prev);
+        params.delete("focus");
+        return params;
+      },
+      { replace: true }
+    );
+  }, [focusParam, searchMode, setSearchParams, uid]);
+
   if (!uid) return null;
+
+  const handleSearchFocusChange = (focused: boolean) => {
+    searchFocusedRef.current = focused;
+    if (focused && hiddenRef.current) {
+      hiddenRef.current = false;
+      setHidden(false);
+    }
+  };
 
   return (
     <header
@@ -93,27 +144,27 @@ const TopBar = () => {
           <Logo variant="icon" size="sm" href="/feed" replace />
         </div>
 
-        {topBarShowsSearch(location.pathname) && (
-          <>
-            <button
-              type="button"
-              onClick={() => navigate(feedSearchTarget(location.search), { replace: true })}
-              className="relative flex-1 max-w-md text-left rounded-2xl border-2 border-border bg-muted/80 pl-9 sm:pl-11 pr-3 py-2 text-[11px] sm:text-sm leading-snug text-muted-foreground shadow-sm hover:border-primary/40 focus:outline-none focus:border-primary/40 focus:ring-2 focus:ring-primary/20 dark:bg-muted dark:border-border truncate"
-              aria-label="Search"
-            >
-              <Search className="absolute left-2.5 sm:left-4 top-1/2 -translate-y-1/2 w-3.5 h-3.5 sm:w-4 sm:h-4 text-muted-foreground pointer-events-none" />
-              {searchPlaceholderForMode(isHiring)}
-            </button>
+        <TopBarSearch
+          mode={searchMode}
+          isHiring={isHiring}
+          placeholder={searchPlaceholderForMode(isHiring)}
+          value={search}
+          onChange={setSearch}
+          onClear={clearSearch}
+          onJump={() => navigate(feedSearchTarget(location.search), { replace: true })}
+          inputRef={searchInputRef}
+          onFocusChange={handleSearchFocusChange}
+        />
 
-            <button
-              type="button"
-              onClick={() => navigate(feedFiltersTarget(location.search), { replace: true })}
-              className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center bg-muted text-foreground hover:bg-muted/70 transition-all active:scale-95"
-              aria-label="Open filters"
-            >
-              <SlidersHorizontal className="w-4 h-4" />
-            </button>
-          </>
+        {searchMode === "jump" && (
+          <button
+            type="button"
+            onClick={() => navigate(feedFiltersTarget(location.search), { replace: true })}
+            className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center bg-muted text-foreground hover:bg-muted/70 transition-all active:scale-95"
+            aria-label="Open filters"
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+          </button>
         )}
 
         <Link

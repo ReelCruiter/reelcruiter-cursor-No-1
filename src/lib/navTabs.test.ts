@@ -12,7 +12,7 @@ import {
   primaryTab,
   searchPlaceholderForMode,
   segmentFromParam,
-  topBarShowsSearch,
+  topBarSearchMode,
 } from "@/lib/navTabs";
 
 describe("primaryTab", () => {
@@ -99,17 +99,17 @@ describe("top bar targets and wording", () => {
   });
 });
 
-describe("topBarShowsSearch (single search on the Feed)", () => {
-  it("hides the top bar search on the Feed, which has its own real search field", () => {
-    expect(topBarShowsSearch("/feed")).toBe(false);
+describe("topBarSearchMode (search lives in the top bar)", () => {
+  it("makes the top bar search the real, live input on the Feed", () => {
+    expect(topBarSearchMode("/feed")).toBe("live");
   });
 
-  it("shows the top bar search everywhere else so it can jump to the Feed search", () => {
-    expect(topBarShowsSearch("/messages")).toBe(true);
-    expect(topBarShowsSearch("/profile")).toBe(true);
-    expect(topBarShowsSearch("/notifications")).toBe(true);
-    expect(topBarShowsSearch("/upload")).toBe(true);
-    expect(topBarShowsSearch("/")).toBe(true);
+  it("keeps the top bar search as a jump button everywhere else", () => {
+    expect(topBarSearchMode("/messages")).toBe("jump");
+    expect(topBarSearchMode("/profile")).toBe("jump");
+    expect(topBarSearchMode("/notifications")).toBe("jump");
+    expect(topBarSearchMode("/upload")).toBe("jump");
+    expect(topBarSearchMode("/")).toBe("jump");
   });
 });
 
