@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import JobSeekerResumeSection from "@/components/JobSeekerResumeSection";
 import { useProfileStore } from "@/lib/profileStore";
@@ -32,7 +32,7 @@ vi.mock("@/lib/uploadResumeFile", () => ({
 }));
 
 vi.mock("@/components/ResumePdfActions", () => ({
-  default: () => <div>pdf actions</div>,
+  default: ({ url }: { url: string }) => <div data-testid="pdf-actions" data-url={url} />,
 }));
 
 function setResume(resumeUrl: string) {
@@ -70,5 +70,58 @@ describe("JobSeekerResumeSection upload variant", () => {
     render(<JobSeekerResumeSection variant="upload" />);
     expect(screen.getByRole("button", { name: /Update your CV/ })).toBeInTheDocument();
     expect(screen.getByText("Live on your profile")).toBeInTheDocument();
+  });
+
+  it("defaults to the candidate's full CV and toggles to the employer preview", () => {
+    setResume("https://example.com/cv.pdf");
+    render(<JobSeekerResumeSection variant="profile" />);
+
+    const fullToggle = screen.getByRole("button", { name: "My full CV" });
+    const employerToggle = screen.getByRole("button", { name: "Employer preview" });
+    expect(fullToggle).toHaveAttribute("aria-pressed", "true");
+    expect(employerToggle).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("pdf-actions")).toHaveAttribute(
+      "data-url",
+      "https://example.com/cv.pdf",
+    );
+
+    fireEvent.click(employerToggle);
+    expect(employerToggle).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("pdf-actions")).toHaveAttribute(
+      "data-url",
+      "user-1/resume-blurred-1.pdf",
+    );
+    expect(
+      screen.getByText(
+        "This is how an employer sees your CV before you apply. Your phone number and email are hidden. After you apply, they see your full CV.",
+      ),
+    ).toBeInTheDocument();
+
+    fireEvent.click(fullToggle);
+    expect(screen.getByTestId("pdf-actions")).toHaveAttribute(
+      "data-url",
+      "https://example.com/cv.pdf",
+    );
+  });
+
+  it("explains the missing preview copy instead of showing the full CV as the preview", async () => {
+    const { ensureBlurredCvCopy } = await import("@/lib/uploadResumeFile");
+    vi.mocked(ensureBlurredCvCopy).mockResolvedValue("needs_reupload");
+    useProfileStore.setState((s) => ({
+      profile: {
+        ...s.profile,
+        resumeUrl: "https://example.com/cv.pdf",
+        resumeBlurredUrl: "",
+        resumeName: "cv.pdf",
+      },
+    }));
+    render(<JobSeekerResumeSection variant="profile" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Employer preview" }));
+    expect(
+      (await screen.findAllByText(/Replace the PDF to enable the preview/)).length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByTestId("pdf-actions")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Preview unavailable" })).toBeDisabled();
   });
 });

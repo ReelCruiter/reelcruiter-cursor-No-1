@@ -7,7 +7,8 @@ import {
   type UploadResumeOutcome,
 } from "@/lib/uploadResumeFile";
 import { useProfileStore } from "@/lib/profileStore";
-import { cvHelperCopy } from "@/lib/resumeCopy";
+import { cvContactHiddenCopy, cvHelperCopy } from "@/lib/resumeCopy";
+import { PAYWALL_ENABLED } from "@/lib/entitlements";
 
 interface ResumeUploadBlockProps {
   compact?: boolean;
@@ -57,9 +58,7 @@ const ResumeUploadBlock = ({
       <div className="rounded-lg border border-border bg-muted/30 px-3 py-3">
         <p className="text-sm font-medium leading-snug">Your contact details stay hidden</p>
         <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
-          Signed-in employers can read your CV with your phone and email hidden.
-          When you apply to their job, they can see the full CV including your
-          contact details.
+          {cvContactHiddenCopy(PAYWALL_ENABLED)}
         </p>
       </div>
 

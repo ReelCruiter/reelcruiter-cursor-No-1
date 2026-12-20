@@ -16,7 +16,13 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useProfileStore } from "@/lib/profileStore";
 import { ensureBlurredCvCopy, uploadResumeFile } from "@/lib/uploadResumeFile";
-import { cvHelperCopy } from "@/lib/resumeCopy";
+import {
+  cvContactHiddenCopy,
+  cvHelperCopy,
+  cvUploadIntroCopy,
+  employerPreviewCopy,
+} from "@/lib/resumeCopy";
+import { PAYWALL_ENABLED } from "@/lib/entitlements";
 
 interface JobSeekerResumeSectionProps {
   variant: "profile" | "edit" | "upload";
@@ -31,6 +37,11 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
   const [deleting, setDeleting] = useState(false);
   const [preparingPreview, setPreparingPreview] = useState(false);
   const [previewNeedsReupload, setPreviewNeedsReupload] = useState(false);
+  const [previewFailed, setPreviewFailed] = useState(false);
+  // Candidates always see their own full CV by default. The employer
+  // preview shows the blurred copy an employer sees before an
+  // application (Muhammad, 2026-12-20).
+  const [viewMode, setViewMode] = useState<"full" | "employer">("full");
 
   const hasResume = Boolean(profile.resumeUrl);
   const hasPreviewCopy = Boolean(profile.resumeBlurredUrl);
@@ -40,23 +51,34 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
   // CVs stored before the preview model have no blurred copy yet.
   // Build one quietly when the owner opens this section; if the stored
   // file cannot be read safely, say so and let a re-upload fix it.
+  const preparePreview = async () => {
+    setPreparingPreview(true);
+    setPreviewFailed(false);
+    const result = await ensureBlurredCvCopy();
+    setPreparingPreview(false);
+    if (result === "needs_reupload") setPreviewNeedsReupload(true);
+    if (result === "failed") setPreviewFailed(true);
+    if (result === "created") {
+      toast.success("Preview copy ready. Your contact details stay hidden until you apply.");
+    }
+  };
+
   useEffect(() => {
     if (!hasResume || hasPreviewCopy || isPublishing) return;
-    let cancelled = false;
-    setPreparingPreview(true);
-    void ensureBlurredCvCopy().then((result) => {
-      if (cancelled) return;
-      setPreparingPreview(false);
-      if (result === "needs_reupload") setPreviewNeedsReupload(true);
-      if (result === "created") {
-        toast.success("Preview copy ready. Your contact details stay hidden until you apply.");
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
+    void preparePreview();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasResume, hasPreviewCopy, isPublishing]);
+
+  const showEmployerPreview = () => {
+    setViewMode("employer");
+    // Build the preview copy on demand if it does not exist yet.
+    if (!hasPreviewCopy && !isPublishing && !preparingPreview) {
+      void preparePreview();
+    }
+  };
+
+  const employerPreviewReady = viewMode === "employer" && hasPreviewCopy;
+  const previewUrl = employerPreviewReady ? profile.resumeBlurredUrl : profile.resumeUrl;
 
   const onFile = async (f: File | null) => {
     if (!f) return;
@@ -97,10 +119,12 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
   // replacing a CV swaps the file and leaves the profile untouched.
   const introCopy =
     variant === "upload"
-      ? "Signed-in employers can read your CV with your phone and email hidden. When you apply, they see the full CV."
+      ? cvUploadIntroCopy(PAYWALL_ENABLED)
       : variant === "edit"
         ? cvHelperCopy(hasResume)
-        : "This is your full CV. Employers see it with contact details hidden until you apply to their job.";
+        : PAYWALL_ENABLED
+          ? "This is your full CV. Employers see it with your contact details hidden until they unlock them."
+          : "This is your full CV. Employers see it with contact details hidden until you apply to their job.";
 
   const body = (
     <>
@@ -109,9 +133,7 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
       <div className="rounded-lg border border-border bg-muted/30 px-3 py-3">
         <p className="text-sm font-medium leading-snug">Your contact details stay hidden</p>
         <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
-          Signed-in employers can read your CV with your phone and email hidden.
-          When you apply to their job, they can see the full CV including your
-          contact details. Nobody needs to ask you for your number in chat.
+          {cvContactHiddenCopy(PAYWALL_ENABLED)}
         </p>
         {preparingPreview && (
           <p className="text-xs text-muted-foreground mt-2 flex items-center gap-1.5">
@@ -151,13 +173,63 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
             </div>
           </div>
 
+          <div className="space-y-2">
+            <div
+              className="grid grid-cols-2 rounded-full border border-border bg-muted/40 p-1"
+              role="group"
+              aria-label="Choose which CV to preview"
+            >
+              <Button
+                type="button"
+                variant={viewMode === "full" ? "default" : "ghost"}
+                aria-pressed={viewMode === "full"}
+                className="h-9 rounded-full text-xs sm:text-sm"
+                onClick={() => setViewMode("full")}
+              >
+                My full CV
+              </Button>
+              <Button
+                type="button"
+                variant={viewMode === "employer" ? "default" : "ghost"}
+                aria-pressed={viewMode === "employer"}
+                className="h-9 rounded-full text-xs sm:text-sm"
+                onClick={showEmployerPreview}
+              >
+                Employer preview
+              </Button>
+            </div>
+            {viewMode === "employer" && (
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                {employerPreviewCopy(PAYWALL_ENABLED)}
+              </p>
+            )}
+            {viewMode === "employer" && !hasPreviewCopy && (
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                {preparingPreview
+                  ? "Preparing your preview copy…"
+                  : previewNeedsReupload
+                    ? "We could not make a preview copy from your saved CV, so employers see it only after you apply. Replace the PDF to enable the preview."
+                    : previewFailed
+                      ? "We could not prepare the preview just now. Switch back to My full CV and try again in a moment."
+                      : "Your preview copy is not ready yet."}
+              </p>
+            )}
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <ResumePdfActions
-              url={profile.resumeUrl}
-              fileName={profile.resumeName || "Resume.pdf"}
-              layout="prominent"
-              previewOnly
-            />
+            {viewMode === "employer" && !hasPreviewCopy ? (
+              <Button type="button" className="h-11 w-full" disabled>
+                Preview unavailable
+              </Button>
+            ) : (
+              <ResumePdfActions
+                key={previewUrl}
+                url={previewUrl}
+                fileName={profile.resumeName || "Resume.pdf"}
+                layout="prominent"
+                previewOnly
+              />
+            )}
             <Button
               type="button"
               variant="secondary"
