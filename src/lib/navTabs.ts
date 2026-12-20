@@ -10,7 +10,7 @@
 
 export type FeedSegment = "all" | "jobs" | "open_to_work" | "community";
 
-/** Height of the top bar in pixels. The Feed sticky search bar sits below it. */
+/** Height of the top bar in pixels. The Feed sticky chips row sits below it. */
 export const TOPBAR_HEIGHT_PX = 56;
 
 /** CSS variable the top bar publishes so sticky bars below it can offset. */
@@ -57,14 +57,17 @@ export function primaryTab(isHiring: boolean): PrimaryTab {
 }
 
 /**
- * The Feed page renders its own real search field (typing filters
- * the feed in place), so the top bar hides its search jump button
- * and filter button there. Everywhere else the top bar search
- * jumps to the Feed search as before. One search on screen at a
- * time, and the functional one stays.
+ * The functional search field lives in the top bar. On the Feed
+ * page it is the real input: typing filters the Feed in place
+ * through the shared feed search store. Everywhere else the top
+ * bar search is a jump button that opens the Feed and focuses
+ * that same field. One search on screen at a time, and on the
+ * Feed it is the working one.
  */
-export function topBarShowsSearch(pathname: string): boolean {
-  return pathname !== "/feed";
+export type TopBarSearchMode = "live" | "jump";
+
+export function topBarSearchMode(pathname: string): TopBarSearchMode {
+  return pathname === "/feed" ? "live" : "jump";
 }
 
 /** Top bar search jumps to the Feed search field and focuses it. */

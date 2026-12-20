@@ -10,13 +10,13 @@ import { useCitiesForCountry } from "@/lib/useCitiesForCountry";
 import { jobCategories } from "@/lib/categories";
 import SearchableCombobox from "@/components/SearchableCombobox";
 import { useProfileStore } from "@/lib/profileStore";
-import { useState, useMemo, useEffect, useRef } from "react";
-import { Search, SlidersHorizontal, X, MapPin, Briefcase, Tag, Users, Sparkles, Rss, UserSearch } from "lucide-react";
+import { useState, useMemo, useEffect } from "react";
+import { Search, SlidersHorizontal, X, MapPin, Briefcase, Tag, Users, Sparkles, Rss } from "lucide-react";
 import { useUserMode } from "@/lib/userMode";
+import { useFeedSearchStore } from "@/lib/feedSearchStore";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   TOPBAR_HEIGHT_VAR,
-  searchPlaceholderForMode,
   segmentFromParam,
   type FeedSegment,
 } from "@/lib/navTabs";
@@ -69,7 +69,10 @@ const Feed = () => {
     setPostsLoading(true);
     loadPostsFromDb().finally(() => setPostsLoading(false));
   }, [loadPostsFromDb, mode]);
-  const [search, setSearch] = useState("");
+  // The search field lives in the top bar now; the Feed reads
+  // the shared store so typing there filters this page in place.
+  const search = useFeedSearchStore((s) => s.search);
+  const setSearch = useFeedSearchStore((s) => s.setSearch);
   // Step 4.2: one filter state for both roles (role, distance,
   // availability, job type, languages, has video, country/city).
   const [filters, setFilters] = useState<FeedFilters>(EMPTY_FILTERS);
@@ -86,8 +89,6 @@ const Feed = () => {
   const [segment, setSegment] = useState<FeedSegment>(() =>
     segmentFromParam(searchParams.get("segment"), isHiring)
   );
-  const searchInputRef = useRef<HTMLInputElement>(null);
-
   // Follow the deep link, and re-validate when the role changes so we
   // never end up with a segment the current role cannot open.
   const segmentParam = searchParams.get("segment");
@@ -108,21 +109,8 @@ const Feed = () => {
     );
   };
 
-  // Step 4.1: the top bar search jumps here with ?focus=search.
-  const focusParam = searchParams.get("focus");
-  useEffect(() => {
-    if (focusParam !== "search") return;
-    window.scrollTo({ top: 0 });
-    searchInputRef.current?.focus();
-    setSearchParams(
-      (prev) => {
-        const params = new URLSearchParams(prev);
-        params.delete("focus");
-        return params;
-      },
-      { replace: true }
-    );
-  }, [focusParam, setSearchParams]);
+  // The ?focus=search jump is handled by the top bar, which owns
+  // the search field now and focuses it on arrival.
 
   // Step 4.1: the top bar filter button jumps here with ?filters=1.
   // Step 4.2: filters exist for both roles, and the segment param
@@ -336,64 +324,21 @@ const Feed = () => {
   const availableCities = useCitiesForCountry(filters.country);
   const chips = activeFilterChips(filters, (v) => jobTypeLabels[v as keyof typeof jobTypeLabels] ?? v);
 
-  const searchPlaceholder = searchPlaceholderForMode(isHiring);
-
   return (
     <Layout>
       <div className="container pt-2 pb-8 sm:py-8">
-        {/* Sticky search + segment filters */}
+        {/* Sticky segment chips + filter button, directly under
+            the top bar search. The Feed renders no search field
+            of its own: the top bar search is the real one. */}
         <div
-          className="sticky z-20 -mx-4 sm:mx-0 px-4 sm:px-0 py-2 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 mb-3 transition-[top] duration-200"
+          className="sticky z-20 -mx-4 sm:mx-0 px-4 sm:px-0 py-1.5 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 mb-2 transition-[top] duration-200"
           style={{ top: `var(${TOPBAR_HEIGHT_VAR}, 0px)` }}
         >
-        {/* Search bar (primary action) with inline filter button (mobile) */}
-        <div className="relative mb-2">
-          {isHiring ? (
-            <UserSearch className="absolute left-2.5 sm:left-4 top-1/2 -translate-y-1/2 w-3.5 h-3.5 sm:w-4 sm:h-4 text-muted-foreground pointer-events-none" />
-          ) : (
-            <Search className="absolute left-2.5 sm:left-4 top-1/2 -translate-y-1/2 w-3.5 h-3.5 sm:w-4 sm:h-4 text-muted-foreground pointer-events-none" />
-          )}
-          <input
-            ref={searchInputRef}
-            id="feed-search-input"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={searchPlaceholder}
-            aria-label={searchPlaceholder.replace(/…$/, "")}
-            className={`w-full rounded-2xl border-2 border-border bg-muted/80 pl-8 sm:pl-11 py-2 sm:py-3 text-[11px] sm:text-sm leading-snug text-foreground shadow-sm placeholder:text-muted-foreground focus:outline-none focus:border-primary/40 focus:ring-2 focus:ring-primary/20 dark:bg-muted dark:border-border ${
-              !search ? "pr-11 sm:pr-12" : "pr-9 sm:pr-12"
-            }`}
-          />
-          {search ? (
-            <button
-              onClick={() => setSearch("")}
-              className="absolute right-2.5 sm:right-4 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-              aria-label="Clear search"
-            >
-              <X className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-            </button>
-          ) : (
-            <button
-              onClick={() => setShowFilters(!showFilters)}
-              className={`sm:hidden absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center transition-all active:scale-95 ${
-                showFilters || hasActiveFilters
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-muted text-foreground hover:bg-muted/70"
-              }`}
-              aria-label="Toggle filters"
-            >
-              <SlidersHorizontal className="w-4 h-4" />
-              {hasActiveFilters && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-accent text-accent-foreground text-[10px] flex items-center justify-center font-bold border-2 border-background">
-                  {activeFilterCount}
-                </span>
-              )}
-            </button>
-          )}
-        </div>
-
-        {/* Segment filter bar — role-aware (directly below search) */}
-        <div className="flex items-center gap-2 overflow-x-auto -mx-1 px-1 pb-1">
+        {/* Segment filter bar, role-aware, with the filter
+            button at the right end on mobile. Desktop keeps its
+            Filters button row below (Step 4.2). */}
+        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 overflow-x-auto -mx-1 px-1 pb-1 flex-1 min-w-0">
           {(isHiring
             ? ([
                 { id: "all", label: "All Posts" },
@@ -423,6 +368,23 @@ const Feed = () => {
             );
           })}
         </div>
+        <button
+          onClick={() => setShowFilters(!showFilters)}
+          className={`sm:hidden relative shrink-0 w-9 h-9 rounded-full flex items-center justify-center transition-all active:scale-95 ${
+            showFilters || hasActiveFilters
+              ? "bg-primary text-primary-foreground"
+              : "bg-muted text-foreground hover:bg-muted/70"
+          }`}
+          aria-label="Toggle filters"
+        >
+          <SlidersHorizontal className="w-4 h-4" />
+          {hasActiveFilters && (
+            <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-accent text-accent-foreground text-[10px] flex items-center justify-center font-bold border-2 border-background">
+              {activeFilterCount}
+            </span>
+          )}
+        </button>
+        </div>
         </div>
 
         {/* Step 4.2: removable chips for every active filter */}
@@ -451,8 +413,9 @@ const Feed = () => {
         )}
 
         {/* Filter button (both roles since Step 4.2). Desktop only:
-            mobile opens filters from the button inside the search
-            field, so the row must not leave an empty gap there. */}
+            mobile opens filters from the button at the right end
+            of the chips row, so this row must not leave an empty
+            gap there. */}
         <div className="hidden sm:flex items-center justify-end gap-2 mb-5">
           <button
             onClick={() => setShowFilters(!showFilters)}
@@ -616,7 +579,7 @@ const Feed = () => {
         {isHiring ? (
           <>
             {/* Employer feed: Open to Work first, then Hiring + Community */}
-            <p className="text-xs text-muted-foreground mb-4">
+            <p className="text-xs text-muted-foreground mb-3">
               {feedCountLabel(filtered, { segment, isHiring: true })}
             </p>
             {postsLoading ? (
@@ -714,7 +677,7 @@ const Feed = () => {
               </section>
             )}
 
-            <p className="text-xs text-muted-foreground mb-4">
+            <p className="text-xs text-muted-foreground mb-3">
               {feedCountLabel(filtered, { segment, isHiring: false })}
             </p>
 
