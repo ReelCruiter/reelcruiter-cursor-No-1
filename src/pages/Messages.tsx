@@ -551,7 +551,7 @@ const Messages = () => {
                 </div>
 
                 {/* Messages */}
-                <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-3 sm:px-5 py-4 space-y-4 bg-gradient-to-b from-background/40 via-background/20 to-background/40">
+                <div className="flex flex-col flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-3 sm:px-5 py-4 space-y-4 bg-gradient-to-b from-background/40 via-background/20 to-background/40">
                   {msgLoading ? (
                     <div className="space-y-3">
                       {Array.from({ length: 4 }).map((_, i) => (
@@ -561,7 +561,7 @@ const Messages = () => {
                       ))}
                     </div>
                   ) : messages.length === 0 ? (
-                    <div className="min-h-full flex flex-col items-center justify-center text-center py-6">
+                    <div className="my-auto flex flex-col items-center text-center py-6">
                       <div className="w-20 h-20 rounded-3xl bg-gradient-to-br from-primary/20 via-accent/15 to-primary/10 flex items-center justify-center mb-4 shadow-lg">
                         <MessageSquarePlus className="w-9 h-9 text-primary" />
                       </div>
