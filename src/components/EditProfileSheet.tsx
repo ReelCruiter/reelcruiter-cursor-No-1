@@ -29,7 +29,10 @@ import VideoRecorderDialog from "@/components/VideoRecorderDialog";
 import { useModalHistory } from "@/lib/useModalHistory";
 import SecureVideo from "@/components/SecureVideo";
 import JobSeekerResumeSection from "@/components/JobSeekerResumeSection";
-import { MAX_VIDEO_BYTES, MAX_VIDEO_MB } from "@/lib/videoCompress";
+import { checkVideoDuration, prepareVideoForUpload } from "@/lib/videoUpload";
+import { SAVED_VIDEO_SUCCESS, type UploadProgressReporter } from "@/lib/videoUploadProgress";
+import { useVideoUpload } from "@/lib/useVideoUpload";
+import VideoUploadProgress from "@/components/VideoUploadProgress";
 import { PROFILE_INTRO_VIDEO_GUIDANCE } from "@/lib/uploadVideoGuidance";
 import { AVAILABILITY_OPTIONS } from "@/lib/searchFilters";
 import LanguagePicker from "@/components/LanguagePicker";
@@ -55,12 +58,18 @@ const fileToDataUrl = (f: File) =>
   });
 
 const EditProfileSheet = ({ open, onOpenChange }: Props) => {
+  const upload = useVideoUpload<void>();
   // Back closes the sheet and stays on Profile instead of
   // leaving the page (audit test 13).
   const closeSheet = useModalHistory(open, () => onOpenChange(false), "edit-profile");
   const handleOpenChange = (next: boolean) => {
-    if (next) onOpenChange(true);
-    else closeSheet();
+    if (next) {
+      onOpenChange(true);
+      return;
+    }
+    // Closing mid-upload asks first; the upload keeps running.
+    if (upload.guardClose(closeSheet)) return;
+    closeSheet();
   };
   const profile = useProfileStore((s) => s.profile);
   const updateProfile = useProfileStore((s) => s.updateProfile);
@@ -84,7 +93,10 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
     }
   };
   const navigate = useNavigate();
-  const [saving, setSaving] = useState(false);
+  const saving = upload.isRunning;
+  const [progressPhase, setProgressPhase] = useState<"pick" | "save">("pick");
+  const [introVideoDirty, setIntroVideoDirty] = useState(false);
+  const introFileRef = useRef<File | null>(null);
   const [socialsOpen, setSocialsOpen] = useState(false);
   const [introRecorderOpen, setIntroRecorderOpen] = useState(false);
   const introRecordRef = useRef<HTMLInputElement>(null);
@@ -116,14 +128,38 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
   const onIntroVideo = async (f: File | null) => {
     if (!f) return;
     if (!f.type.startsWith("video/")) return toast.error("Please choose a video file");
-    if (f.size > MAX_VIDEO_BYTES) return toast.error(`Video must be under ${MAX_VIDEO_MB}MB`);
-    try {
-      const url = await fileToDataUrl(f);
-      updateProfile({ introVideoUrl: url });
-      toast.success("Intro video added. Press Save to upload");
-    } catch {
-      toast.error("Could not process video. Try a shorter clip or different format.");
-    }
+    // Duration is probed up front so an over-long clip is refused now.
+    const check = await checkVideoDuration(f);
+    if (check.ok === false) return toast.error(check.error);
+    introFileRef.current = f;
+    setProgressPhase("pick");
+    // Compress/convert at pick time: the sheet stores the prepared
+    // file as a data URL until Save uploads it, so a raw 65MB phone
+    // clip never sits in memory as a giant base64 string.
+    await upload.run(
+      async (reporter: UploadProgressReporter) => {
+        const file = introFileRef.current;
+        if (!file) return { ok: false as const, error: "Please choose a video file" };
+        const prepared = await prepareVideoForUpload(file, reporter);
+        if (prepared.ok === false) return { ok: false as const, error: prepared.error };
+        reporter.setStage("finishing");
+        try {
+          const url = await fileToDataUrl(prepared.file);
+          updateProfile({ introVideoUrl: url });
+          setIntroVideoDirty(true);
+        } catch {
+          return {
+            ok: false as const,
+            error: "Could not process video. Try a shorter clip or different format.",
+          };
+        }
+        reporter.completeStage();
+        return { ok: true as const, value: undefined };
+      },
+      {
+        onSuccess: () => toast.success("Intro video added. Press Save to upload"),
+      },
+    );
   };
 
   // Step 2.2: same honest routing as the upload page — the recorder first
@@ -492,11 +528,11 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
               <SecureVideo src={profile.introVideoUrl} streamDirectly controls playsInline preload="metadata" className="w-full rounded-lg bg-muted aspect-video" />
             )}
             <div className="grid grid-cols-2 gap-2">
-              <Button type="button" onClick={handleIntroRecord} className="w-full">
+              <Button type="button" disabled={saving} onClick={handleIntroRecord} className="w-full">
                 <Camera className="w-4 h-4 mr-2" />
                 {profile.introVideoUrl ? "Record again" : "Record"}
               </Button>
-              <Button type="button" variant="secondary" onClick={handleIntroUpload} className="w-full">
+              <Button type="button" variant="secondary" disabled={saving} onClick={handleIntroUpload} className="w-full">
                 <UploadIcon className="w-4 h-4 mr-2" />
                 {profile.introVideoUrl ? "Replace" : "Upload"}
               </Button>
@@ -506,11 +542,22 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
                 type="button"
                 variant="ghost"
                 size="sm"
-                onClick={() => { updateProfile({ introVideoUrl: "" }); toast.success("Intro video removed"); }}
+                disabled={saving}
+                onClick={() => { updateProfile({ introVideoUrl: "" }); setIntroVideoDirty(false); toast.success("Intro video removed"); }}
                 className="text-destructive hover:text-destructive"
               >
                 <Trash2 className="w-4 h-4 mr-2" /> Remove video
               </Button>
+            )}
+            {progressPhase === "pick" && (
+              <VideoUploadProgress
+                progress={upload.progress}
+                successMessage="Intro video ready. Press Save to upload."
+                onRetry={upload.retry}
+                leavePromptOpen={upload.leavePromptOpen}
+                onConfirmLeave={upload.confirmLeave}
+                onCancelLeave={upload.cancelLeave}
+              />
             )}
             <div className="rounded-lg bg-muted/40 border border-border/50 px-3 py-2.5 space-y-2">
               <p className="text-xs font-semibold text-foreground">What to say</p>
@@ -524,7 +571,7 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
               </ul>
             </div>
             <p className="text-xs text-muted-foreground">
-              {PROFILE_INTRO_VIDEO_GUIDANCE.fileHint(MAX_VIDEO_MB)}
+              {PROFILE_INTRO_VIDEO_GUIDANCE.fileHint()}
             </p>
 
             {/* Hidden inputs that drive Record / Upload */}
@@ -548,32 +595,52 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
 
         </div>
 
+        {progressPhase === "save" && (
+          <div className="pb-2">
+            <VideoUploadProgress
+              progress={upload.progress}
+              successMessage={SAVED_VIDEO_SUCCESS}
+              onRetry={upload.retry}
+              leavePromptOpen={upload.leavePromptOpen}
+              onConfirmLeave={upload.confirmLeave}
+              onCancelLeave={upload.cancelLeave}
+            />
+          </div>
+        )}
+
         <SheetFooter>
           <Button
             disabled={saving}
             onClick={async () => {
-              setSaving(true);
-              const { error } = await saveProfileToDb();
-              setSaving(false);
-              if (error) {
-                // Not signed in — preserve draft and redirect to sign-in
-                if (/signed in/i.test(error)) {
-                  try {
-                    sessionStorage.setItem("hr_pending_profile", JSON.stringify(profile));
-                  } catch {}
-                  toast.message("Please sign in to save your profile", {
-                    description: "We'll restore your edits after you sign in.",
-                  });
-                  closeSheet();
-                  navigate("/signin", { state: { from: "/profile" } });
-                  return;
-                }
-                toast.error("Could not save profile", { description: error });
-                return;
+              setProgressPhase("save");
+              const hadVideo = introVideoDirty;
+              const result = await upload.run(
+                async (reporter: UploadProgressReporter) => {
+                  const { error } = await saveProfileToDb(reporter);
+                  if (error) return { ok: false as const, error };
+                  return { ok: true as const, value: undefined };
+                },
+                {
+                  onSuccess: () => {
+                    try { sessionStorage.removeItem("hr_pending_profile"); } catch {}
+                    toast.success(hadVideo ? SAVED_VIDEO_SUCCESS : "Profile saved");
+                    setIntroVideoDirty(false);
+                    closeSheet();
+                  },
+                },
+              );
+              if (result.ok === false && /signed in/i.test(result.error)) {
+                // Not signed in: preserve draft and redirect to sign-in
+                upload.reset();
+                try {
+                  sessionStorage.setItem("hr_pending_profile", JSON.stringify(profile));
+                } catch {}
+                toast.message("Please sign in to save your profile", {
+                  description: "We'll restore your edits after you sign in.",
+                });
+                closeSheet();
+                navigate("/signin", { state: { from: "/profile" } });
               }
-              try { sessionStorage.removeItem("hr_pending_profile"); } catch {}
-              toast.success("Profile saved");
-              closeSheet();
             }}
             className="w-full"
           >

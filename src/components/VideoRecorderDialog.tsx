@@ -23,7 +23,7 @@ interface VideoRecorderDialogProps {
   onRecorded: (file: File) => void;
   /** Step 2.2: offered on the camera-error screen so recording never dead-ends. */
   onUploadInstead?: () => void;
-  /** Maximum duration in seconds (defaults to 90) */
+  /** Maximum duration in seconds (defaults to 60, the upload cap) */
   maxSeconds?: number;
 }
 
@@ -37,7 +37,7 @@ const VideoRecorderDialog = ({
   onOpenChange,
   onRecorded,
   onUploadInstead,
-  maxSeconds = 90,
+  maxSeconds = 60,
 }: VideoRecorderDialogProps) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);

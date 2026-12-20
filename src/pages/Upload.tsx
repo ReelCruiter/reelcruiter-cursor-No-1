@@ -44,7 +44,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import UploadStepIndicator from "@/components/UploadStepIndicator";
 import VideoRecorderDialog from "@/components/VideoRecorderDialog";
 import { usePostDraft } from "@/lib/postDrafts";
-import { MAX_VIDEO_BYTES, MAX_VIDEO_MB } from "@/lib/videoCompress";
+import { checkVideoDuration, VIDEO_DURATION_HINT } from "@/lib/videoUpload";
+import { POST_VIDEO_SUCCESS, type UploadProgressReporter } from "@/lib/videoUploadProgress";
+import { useVideoUpload } from "@/lib/useVideoUpload";
+import VideoUploadProgress from "@/components/VideoUploadProgress";
 import { getUploadVideoGuidance, type UploadVideoKind } from "@/lib/uploadVideoGuidance";
 import {
   CAMERA_DID_NOT_OPEN_MESSAGE,
@@ -60,12 +63,15 @@ interface VideoPickerProps {
   onChange: (file: File | null) => void;
   existingVideoUrl?: string | null;
   kind: UploadVideoKind;
+  /** Locked while an upload is running. */
+  disabled?: boolean;
 }
 
-const VideoPicker = ({ file, onChange, existingVideoUrl, kind }: VideoPickerProps) => {
+const VideoPicker = ({ file, onChange, existingVideoUrl, kind, disabled = false }: VideoPickerProps) => {
   const mobileCaptureRef = useRef<HTMLInputElement>(null);
   const galleryRef = useRef<HTMLInputElement>(null);
   const [recorderOpen, setRecorderOpen] = useState(false);
+  const [checking, setChecking] = useState(false);
 
   // Mobile/tablet → native camera capture; desktop → in-browser webcam recorder.
   const isMobile =
@@ -73,13 +79,18 @@ const VideoPicker = ({ file, onChange, existingVideoUrl, kind }: VideoPickerProp
     (window.matchMedia?.("(pointer: coarse)")?.matches ||
       /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || ""));
 
-  const pick = (f: File | null) => {
+  const pick = async (f: File | null) => {
     if (!f) return;
-    if (f.size > MAX_VIDEO_BYTES) {
-      toast.error(`Video is too large. Max ${MAX_VIDEO_MB}MB.`);
+    // Duration is probed from metadata up front so an over-long clip
+    // is refused now, not after a long upload. Large files are fine:
+    // they are compressed before uploading.
+    setChecking(true);
+    const check = await checkVideoDuration(f);
+    setChecking(false);
+    if (check.ok === false) {
+      toast.error(check.error);
       return;
     }
-    // Use the selected file as-is — uploads are capped at 50MB.
     onChange(f);
   };
 
@@ -142,7 +153,7 @@ const VideoPicker = ({ file, onChange, existingVideoUrl, kind }: VideoPickerProp
           ))}
         </ul>
         <p className="mt-2.5 text-xs text-muted-foreground">
-          Aim for <span className="font-medium text-foreground">15 to 90 seconds</span>. Speak clearly and look at the camera.
+          <span className="font-medium text-foreground">{VIDEO_DURATION_HINT}</span>. Speak clearly and look at the camera.
         </p>
       </div>
       {file ? (
@@ -158,8 +169,9 @@ const VideoPicker = ({ file, onChange, existingVideoUrl, kind }: VideoPickerProp
           </div>
           <button
             type="button"
+            disabled={disabled}
             onClick={() => onChange(null)}
-            className="text-xs font-medium text-muted-foreground hover:text-foreground"
+            className="text-xs font-medium text-muted-foreground hover:text-foreground disabled:opacity-50"
           >
             Replace
           </button>
@@ -175,8 +187,9 @@ const VideoPicker = ({ file, onChange, existingVideoUrl, kind }: VideoPickerProp
           </div>
           <button
             type="button"
+            disabled={disabled}
             onClick={() => onChange(null)}
-            className="text-xs font-medium text-muted-foreground hover:text-foreground"
+            className="text-xs font-medium text-muted-foreground hover:text-foreground disabled:opacity-50"
           >
             Replace
           </button>
@@ -185,8 +198,9 @@ const VideoPicker = ({ file, onChange, existingVideoUrl, kind }: VideoPickerProp
         <div className="grid sm:grid-cols-2 gap-3">
           <button
             type="button"
+            disabled={disabled || checking}
             onClick={handleRecordClick}
-            className="flex items-start gap-3 p-4 bg-primary text-primary-foreground rounded-2xl text-left hover:opacity-95 transition-opacity"
+            className="flex items-start gap-3 p-4 bg-primary text-primary-foreground rounded-2xl text-left hover:opacity-95 transition-opacity disabled:opacity-60"
           >
             <div className="w-10 h-10 rounded-xl bg-primary-foreground/20 flex items-center justify-center flex-shrink-0">
               <Camera className="w-5 h-5" />
@@ -200,15 +214,16 @@ const VideoPicker = ({ file, onChange, existingVideoUrl, kind }: VideoPickerProp
           </button>
           <button
             type="button"
+            disabled={disabled || checking}
             onClick={handleUploadClick}
-            className="flex items-start gap-3 p-4 bg-card border-2 border-border/60 rounded-2xl text-left hover:border-foreground/30 transition-colors"
+            className="flex items-start gap-3 p-4 bg-card border-2 border-border/60 rounded-2xl text-left hover:border-foreground/30 transition-colors disabled:opacity-60"
           >
             <div className="w-10 h-10 rounded-xl bg-muted flex items-center justify-center flex-shrink-0">
               <ImagePlus className="w-5 h-5 text-foreground" />
             </div>
             <div>
               <p className="font-semibold text-sm text-card-foreground">Upload Video</p>
-              <p className="text-xs text-muted-foreground mt-0.5">MP4, MOV, WebM (max {MAX_VIDEO_MB}MB)</p>
+              <p className="text-xs text-muted-foreground mt-0.5">MP4, MOV or WebM. Large videos are optimised for you.</p>
             </div>
           </button>
         </div>
@@ -308,16 +323,13 @@ const OpenToWorkForm = () => {
   const navigate = useNavigate();
   const { fields, setField, video, setVideo, clear, restoredFromDraft } =
     usePostDraft<OpenToWorkFields>("open_to_work", OPEN_TO_WORK_INITIAL);
-  const [submitting, setSubmitting] = useState(false);
+  const upload = useVideoUpload<string>();
+  const submitting = upload.isRunning;
 
   const cities = useCitiesForCountry(fields.country);
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!video) return toast.error("Please add a video.");
-    if (!fields.caption.trim()) return toast.error("Add a short caption.");
-
-    setSubmitting(true);
+  const performPost = async (reporter: UploadProgressReporter) => {
+    if (!video) return { ok: false as const, error: "Please add a video." };
     const preferredLocation = [fields.city, fields.country].filter(Boolean).join(", ");
     const { id, error } = await createFeedPost({
       caption: fields.caption.trim(),
@@ -332,12 +344,26 @@ const OpenToWorkForm = () => {
       jobType: fields.jobTypes.length ? fields.jobTypes : undefined,
       immediateStart: fields.immediate,
       salaryExpectation: formatSalaryRange(fields) || undefined,
+      onUploadProgress: reporter,
     });
-    setSubmitting(false);
-    if (error || !id) return toast.error(error || "Could not publish post.");
-    clear();
-    toast.success("Posted. You're now Open to Work");
-    navigate("/feed", { replace: true });
+    if (error || !id) return { ok: false as const, error: error || "Could not publish post." };
+    return { ok: true as const, value: id };
+  };
+  const performRef = useRef(performPost);
+  performRef.current = performPost;
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!video) return toast.error("Please add a video.");
+    if (!fields.caption.trim()) return toast.error("Add a short caption.");
+
+    await upload.run((reporter) => performRef.current(reporter), {
+      onSuccess: () => {
+        clear();
+        toast.success(POST_VIDEO_SUCCESS);
+        navigate("/feed", { replace: true });
+      },
+    });
   };
 
   return (
@@ -351,7 +377,7 @@ const OpenToWorkForm = () => {
 
       {restoredFromDraft && <DraftRestoredBanner onClear={clear} />}
 
-      <VideoPicker file={video} onChange={setVideo} kind="open_to_work" />
+      <VideoPicker file={video} onChange={setVideo} kind="open_to_work" disabled={submitting} />
 
       <section className="space-y-2">
         <label className="block text-sm font-medium text-foreground">Caption</label>
@@ -502,6 +528,15 @@ const OpenToWorkForm = () => {
         </label>
       </section>
 
+      <VideoUploadProgress
+        progress={upload.progress}
+        successMessage={POST_VIDEO_SUCCESS}
+        onRetry={upload.retry}
+        leavePromptOpen={upload.leavePromptOpen}
+        onConfirmLeave={upload.confirmLeave}
+        onCancelLeave={upload.cancelLeave}
+      />
+
       <button
         type="submit"
         disabled={submitting}
@@ -528,26 +563,37 @@ const CommunityForm = ({ tag }: { tag: "job-seeker" | "hiring" }) => {
   // Scope draft to tag so seeker/employer drafts don't collide on the same device.
   const { fields, setField, video, setVideo, clear, restoredFromDraft } =
     usePostDraft<CommunityFields>(`community::${tag}`, COMMUNITY_INITIAL);
-  const [submitting, setSubmitting] = useState(false);
+  const upload = useVideoUpload<string>();
+  const submitting = upload.isRunning;
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!video) return toast.error("Please add a video.");
-    if (!fields.caption.trim()) return toast.error("Add a short caption.");
-
-    setSubmitting(true);
+  const performPost = async (reporter: UploadProgressReporter) => {
+    if (!video) return { ok: false as const, error: "Please add a video." };
     const { id, error } = await createFeedPost({
       caption: fields.caption.trim(),
       hashtags: fields.hashtags.trim(),
       videoFile: video,
       tag,
       postKind: "community",
+      onUploadProgress: reporter,
     });
-    setSubmitting(false);
-    if (error || !id) return toast.error(error || "Could not publish post.");
-    clear();
-    toast.success("Posted to your feed");
-    navigate("/feed", { replace: true });
+    if (error || !id) return { ok: false as const, error: error || "Could not publish post." };
+    return { ok: true as const, value: id };
+  };
+  const performRef = useRef(performPost);
+  performRef.current = performPost;
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!video) return toast.error("Please add a video.");
+    if (!fields.caption.trim()) return toast.error("Add a short caption.");
+
+    await upload.run((reporter) => performRef.current(reporter), {
+      onSuccess: () => {
+        clear();
+        toast.success(POST_VIDEO_SUCCESS);
+        navigate("/feed", { replace: true });
+      },
+    });
   };
 
   return (
@@ -560,6 +606,7 @@ const CommunityForm = ({ tag }: { tag: "job-seeker" | "hiring" }) => {
         file={video}
         onChange={setVideo}
         kind={tag === "hiring" ? "community_employer" : "community_job_seeker"}
+        disabled={submitting}
       />
 
       <section className="space-y-2">
@@ -582,6 +629,15 @@ const CommunityForm = ({ tag }: { tag: "job-seeker" | "hiring" }) => {
           placeholder="career advice motivation"
         />
       </section>
+
+      <VideoUploadProgress
+        progress={upload.progress}
+        successMessage={POST_VIDEO_SUCCESS}
+        onRetry={upload.retry}
+        leavePromptOpen={upload.leavePromptOpen}
+        onConfirmLeave={upload.confirmLeave}
+        onCancelLeave={upload.cancelLeave}
+      />
 
       <button
         type="submit"
@@ -631,7 +687,8 @@ const HiringForm = ({ editId }: { editId?: string }) => {
   const draftId = isEditing ? `hiring::edit::${editId}` : "hiring";
   const { fields, setField, setFields, video, setVideo, clear, restoredFromDraft } =
     usePostDraft<HiringFields>(draftId, HIRING_INITIAL);
-  const [submitting, setSubmitting] = useState(false);
+  const upload = useVideoUpload<string>();
+  const submitting = upload.isRunning;
   const [existingVideoUrl, setExistingVideoUrl] = useState<string | null>(null);
   const [loadingEdit, setLoadingEdit] = useState(false);
 
@@ -677,14 +734,12 @@ const HiringForm = ({ editId }: { editId?: string }) => {
 
   const cities = useCitiesForCountry(fields.country);
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!isEditing && !video) return toast.error("Please add a video.");
-    if (!fields.jobTitle.trim()) return toast.error("Please add a job title.");
-    if (!fields.country || !fields.city) return toast.error("Please add a location.");
-    if (!fields.category) return toast.error("Please pick a category.");
-    if (!fields.jobTypes.length) return toast.error("Please pick at least one job type.");
-
+  const validateForm = (): { ok: true } | { ok: false; error: string } => {
+    if (!isEditing && !video) return { ok: false, error: "Please add a video." };
+    if (!fields.jobTitle.trim()) return { ok: false, error: "Please add a job title." };
+    if (!fields.country || !fields.city) return { ok: false, error: "Please add a location." };
+    if (!fields.category) return { ok: false, error: "Please pick a category." };
+    if (!fields.jobTypes.length) return { ok: false, error: "Please pick at least one job type." };
     // Step 3.4: structured pay is optional but must be valid when given.
     const payCheck = validatePayFields({
       amount: fields.payAmount,
@@ -692,17 +747,27 @@ const HiringForm = ({ editId }: { editId?: string }) => {
       currency: fields.payCurrency,
       period: fields.payPeriod,
     });
-    if (!payCheck.ok) return toast.error(payCheck.error);
+    if (payCheck.ok === false) return { ok: false, error: payCheck.error };
+    return { ok: true };
+  };
+
+  const performSave = async (reporter: UploadProgressReporter) => {
+    const validation = validateForm();
+    if (validation.ok === false) return { ok: false as const, error: validation.error };
+    const payCheck = validatePayFields({
+      amount: fields.payAmount,
+      amountMax: fields.payAmountMax,
+      currency: fields.payCurrency,
+      period: fields.payPeriod,
+    });
+    if (payCheck.ok === false) return { ok: false as const, error: payCheck.error };
     const hasStructuredPay = payCheck.pay.amount != null;
-
-    const finalCategory = fields.category === "Other"
-      ? fields.otherCategory.trim() || "Other"
-      : fields.category;
-
     const baseInput = {
       jobTitle: fields.jobTitle.trim(),
       description: fields.description.trim(),
-      category: finalCategory,
+      category: fields.category === "Other"
+        ? fields.otherCategory.trim() || "Other"
+        : fields.category,
       jobType: fields.jobTypes,
       // Legacy text stays only when no structured pay replaces it.
       salary: hasStructuredPay ? undefined : fields.salary.trim() || undefined,
@@ -718,29 +783,39 @@ const HiringForm = ({ editId }: { editId?: string }) => {
       fullAddress: fields.fullAddress.trim() || undefined,
       addressVisibility: "full" as const,
     };
-
-    setSubmitting(true);
     if (isEditing && editId) {
       const { error } = await updatePost(editId, {
         ...baseInput,
         videoFile: video,
+        onUploadProgress: reporter,
       });
-      setSubmitting(false);
-      if (error) return toast.error(error);
-      toast.success("Changes saved");
-      navigate("/my-jobs");
-    } else {
-      const { id, error } = await createPost({
-        tag: "hiring",
-        ...baseInput,
-        videoFile: video!,
-      });
-      setSubmitting(false);
-      if (error || !id) return toast.error(error || "Could not publish post.");
-      clear();
-      toast.success("Job published");
-      navigate("/my-jobs");
+      if (error) return { ok: false as const, error };
+      return { ok: true as const, value: editId };
     }
+    const { id, error } = await createPost({
+      tag: "hiring",
+      ...baseInput,
+      videoFile: video!,
+      onUploadProgress: reporter,
+    });
+    if (error || !id) return { ok: false as const, error: error || "Could not publish post." };
+    return { ok: true as const, value: id };
+  };
+  const performRef = useRef(performSave);
+  performRef.current = performSave;
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const validation = validateForm();
+    if (validation.ok === false) return toast.error(validation.error);
+
+    await upload.run((reporter) => performRef.current(reporter), {
+      onSuccess: () => {
+        if (!isEditing) clear();
+        toast.success(video ? POST_VIDEO_SUCCESS : "Changes saved");
+        navigate("/my-jobs");
+      },
+    });
   };
 
   if (loadingEdit) {
@@ -759,7 +834,7 @@ const HiringForm = ({ editId }: { editId?: string }) => {
 
       {restoredFromDraft && <DraftRestoredBanner onClear={clear} />}
 
-      <VideoPicker file={video} onChange={setVideo} existingVideoUrl={existingVideoUrl} kind="hiring" />
+      <VideoPicker file={video} onChange={setVideo} existingVideoUrl={existingVideoUrl} kind="hiring" disabled={submitting} />
 
       <section className="space-y-4">
         <div>
@@ -975,6 +1050,15 @@ const HiringForm = ({ editId }: { editId?: string }) => {
         />
       </section>
 
+      <VideoUploadProgress
+        progress={upload.progress}
+        successMessage={video ? POST_VIDEO_SUCCESS : "Changes saved."}
+        onRetry={upload.retry}
+        leavePromptOpen={upload.leavePromptOpen}
+        onConfirmLeave={upload.confirmLeave}
+        onCancelLeave={upload.cancelLeave}
+      />
+
       <button
         type="submit"
         disabled={submitting}
@@ -996,24 +1080,35 @@ const WorkplaceVideoForm = () => {
   const navigate = useNavigate();
   const { fields, setField, video, setVideo, clear, restoredFromDraft } =
     usePostDraft<WorkplaceFields>("workplace", WORKPLACE_INITIAL);
-  const [submitting, setSubmitting] = useState(false);
+  const upload = useVideoUpload<string>();
+  const submitting = upload.isRunning;
+
+  const performPost = async (reporter: UploadProgressReporter) => {
+    if (!video) return { ok: false as const, error: "Please add a video." };
+    const { id, error } = await createWorkplaceVideo({
+      caption: fields.caption.trim(),
+      hashtags: fields.hashtags.trim(),
+      videoFile: video,
+      onUploadProgress: reporter,
+    });
+    if (error || !id) return { ok: false as const, error: error || "Could not publish video." };
+    return { ok: true as const, value: id };
+  };
+  const performRef = useRef(performPost);
+  performRef.current = performPost;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!video) return toast.error("Please add a video.");
     if (!fields.caption.trim()) return toast.error("Add a short caption.");
 
-    setSubmitting(true);
-    const { id, error } = await createWorkplaceVideo({
-      caption: fields.caption.trim(),
-      hashtags: fields.hashtags.trim(),
-      videoFile: video,
+    await upload.run((reporter) => performRef.current(reporter), {
+      onSuccess: () => {
+        clear();
+        toast.success(POST_VIDEO_SUCCESS);
+        navigate("/profile");
+      },
     });
-    setSubmitting(false);
-    if (error || !id) return toast.error(error || "Could not publish video.");
-    clear();
-    toast.success("Workplace video posted");
-    navigate("/profile");
   };
 
   return (
@@ -1027,7 +1122,7 @@ const WorkplaceVideoForm = () => {
 
       {restoredFromDraft && <DraftRestoredBanner onClear={clear} />}
 
-      <VideoPicker file={video} onChange={setVideo} kind="workplace" />
+      <VideoPicker file={video} onChange={setVideo} kind="workplace" disabled={submitting} />
 
       <section className="space-y-2">
         <label className="block text-sm font-medium text-foreground">Caption</label>
@@ -1049,6 +1144,15 @@ const WorkplaceVideoForm = () => {
           placeholder="culture team office"
         />
       </section>
+
+      <VideoUploadProgress
+        progress={upload.progress}
+        successMessage={POST_VIDEO_SUCCESS}
+        onRetry={upload.retry}
+        leavePromptOpen={upload.leavePromptOpen}
+        onConfirmLeave={upload.confirmLeave}
+        onCancelLeave={upload.cancelLeave}
+      />
 
       <button
         type="submit"

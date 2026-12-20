@@ -40,6 +40,13 @@ import {
 } from "@/lib/confirmActions";
 import { classifyPlayRejection } from "@/lib/videoPlaybackError";
 import { sharePost } from "@/lib/sharePost";
+import {
+  UNMOUNT_VIEWPORTS,
+  distanceToViewportPx,
+  registerVideoWindow,
+  reportVideoDistance,
+  requestVideoMount,
+} from "@/lib/videoWindowing";
 
 // Step 2.4: single-video autoplay coordinator.
 // Every mounted feed card reports its visibility ratio; the coordinator
@@ -147,6 +154,9 @@ const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPos
   );
   const signedPoster = signedPosterProp ?? fallbackPoster;
   const [shouldMountVideo, setShouldMountVideo] = useState(false);
+  // Nearing the 60% autoplay line: only then does the mounted video
+  // load its metadata; before that it sits at preload="none".
+  const [nearPlay, setNearPlay] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
   const [videoUnsupported, setVideoUnsupported] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -340,19 +350,37 @@ const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPos
   // card's text below is still off-screen. Two observers: one with a
   // rootMargin only decides mounting; the ratio observer uses the real
   // viewport so ratios are never inflated by the mount margin.
+  // Performance PR B: mounting is windowed. The card reports its
+  // distance to the viewport; the windowing registry mounts the video
+  // only within two viewport heights and caps mounted videos at six,
+  // unmounting far cards back to their poster.
   useEffect(() => {
     ensureVisibilityListener();
     const entry: FeedVideoEntry = { el: null, ratio: 0, ready: false, unplayable: false };
     feedVideos.set(post.id, entry);
-    const mountObserver = new IntersectionObserver(
+    const unregisterWindow = registerVideoWindow(post.id, setShouldMountVideo);
+    const viewportH = typeof window !== "undefined" ? window.innerHeight : 800;
+    const windowObserver = new IntersectionObserver(
       ([e]) => {
-        if (e.isIntersecting) setShouldMountVideo(true);
+        if (!e.isIntersecting) {
+          reportVideoDistance(post.id, null);
+          return;
+        }
+        const vh = typeof window !== "undefined" ? window.innerHeight : viewportH;
+        reportVideoDistance(
+          post.id,
+          distanceToViewportPx(e.boundingClientRect, { top: 0, bottom: vh }),
+        );
       },
-      { threshold: 0, rootMargin: "300px 0px" }
+      {
+        threshold: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1],
+        rootMargin: `${UNMOUNT_VIEWPORTS * viewportH}px 0px`,
+      }
     );
     const ratioObserver = new IntersectionObserver(
       ([e]) => {
         entry.ratio = e.isIntersecting ? e.intersectionRatio : 0;
+        setNearPlay(entry.ratio >= 0.5);
         // Leaving view clears manual overrides so the card can autoplay
         // again next time it scrolls in.
         if (entry.ratio < AUTOPLAY_VISIBILITY_THRESHOLD) {
@@ -365,12 +393,13 @@ const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPos
       { threshold: [0, 0.25, 0.5, 0.6, 0.75, 0.9, 1] }
     );
     if (videoWrapRef.current) {
-      mountObserver.observe(videoWrapRef.current);
+      windowObserver.observe(videoWrapRef.current);
       ratioObserver.observe(videoWrapRef.current);
     }
     return () => {
-      mountObserver.disconnect();
+      windowObserver.disconnect();
       ratioObserver.disconnect();
+      unregisterWindow();
       safePause(entry.el);
       feedVideos.delete(post.id);
       userPausedIds.delete(post.id);
@@ -379,6 +408,24 @@ const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPos
       recomputeFeedAutoplay();
     };
   }, [post.id]);
+
+  // Windowing side effects: unmounting resets readiness so the
+  // coordinator never treats a poster-only card as playable, and a
+  // mounted video only starts loading once it nears the autoplay
+  // line (preload="none" until then).
+  useEffect(() => {
+    if (!shouldMountVideo) {
+      setVideoReady(false);
+      setIsPlaying(false);
+      return;
+    }
+    if (nearPlay) {
+      const v = videoRef.current;
+      if (v && v.readyState === 0) {
+        try { v.load(); } catch { /* load is best-effort; play() also loads */ }
+      }
+    }
+  }, [shouldMountVideo, nearPlay]);
 
   // Keep the coordinator's element/ready view in sync with the mounted video.
   useEffect(() => {
@@ -418,6 +465,16 @@ const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPos
   // via the title and the comment action.
   const togglePlayPause = (e: React.MouseEvent) => {
     e.stopPropagation();
+    // Performance PR B: the card is showing its poster because the
+    // video is windowed out (or beyond the mounted cap). A tap is
+    // user intent: mount it ahead of the queue and let the
+    // coordinator start it as soon as the element is ready.
+    if (!shouldMountVideo && post.videoUrl && !videoUnsupported) {
+      requestVideoMount(post.id);
+      userPausedIds.delete(post.id);
+      userPlayId = post.id;
+      return;
+    }
     const v = videoRef.current;
     const action = tapPlayAction({
       hasElement: !!v,
@@ -498,7 +555,10 @@ const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPos
   return (
     <div
       onClick={openPost}
-      className="bg-white dark:bg-card rounded-xl overflow-hidden card-shadow hover:card-shadow-hover transition-shadow duration-300 cursor-pointer"
+      // Performance PR B: off-screen cards skip layout/paint. The
+      // intrinsic size is remembered after first render (auto), so
+      // scroll position and back-navigation restoration stay stable.
+      className="bg-white dark:bg-card rounded-xl overflow-hidden card-shadow hover:card-shadow-hover transition-shadow duration-300 cursor-pointer [content-visibility:auto] [contain-intrinsic-size:auto_620px]"
     >
       {/* Video thumbnail */}
       <div ref={videoWrapRef} className="relative aspect-video bg-black overflow-hidden group cursor-pointer" onClick={togglePlayPause}>
@@ -511,7 +571,7 @@ const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPos
             muted={muted}
             playsInline
             loop
-            preload="metadata"
+            preload={nearPlay ? "metadata" : "none"}
             poster={signedPoster}
             onLoadedMetadata={handleVideoReady}
             onLoadedData={handleVideoReady}
@@ -538,7 +598,7 @@ const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPos
             Step 3.3: the overlay is a real button so the tap always
             reaches the play/pause handler (and is keyboard/screen-reader
             reachable) instead of relying on click pass-through. */}
-        {!videoUnsupported && post.videoUrl && (!shouldMountVideo || videoReady) && (
+        {!videoUnsupported && post.videoUrl && (!shouldMountVideo || videoReady || !nearPlay) && (
           <button
             type="button"
             onClick={togglePlayPause}

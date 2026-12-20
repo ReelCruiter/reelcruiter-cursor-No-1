@@ -1,5 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { Experience } from "@/lib/models";
+import { prepareVideoForUpload, reportUploadStage } from "@/lib/videoUpload";
+import type { UploadProgressReporter } from "@/lib/videoUploadProgress";
 
 export interface DbExperienceRow {
   id: string;
@@ -28,13 +30,20 @@ export const dbRowToExperience = (row: DbExperienceRow): Experience => ({
 
 export async function uploadExperienceVideo(
   file: File,
-  userId: string
+  userId: string,
+  reporter?: UploadProgressReporter
 ): Promise<{ url: string | null; error: string | null }> {
-  const ext = file.name.split(".").pop() || "mp4";
+  // Probe, enforce the 60s cap, and compress/convert so the upload
+  // succeeds and the result plays in every browser.
+  const prepared = await prepareVideoForUpload(file, reporter);
+  if (prepared.ok === false) return { url: null, error: prepared.error };
+
+  reportUploadStage(reporter, prepared.file.size);
+  const ext = prepared.file.name.split(".").pop() || "mp4";
   const path = `${userId}/experiences/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
   const { error } = await supabase.storage
     .from("post-videos")
-    .upload(path, file, { contentType: file.type, upsert: false });
+    .upload(path, prepared.file, { contentType: prepared.file.type, upsert: false });
   if (error) return { url: null, error: error.message };
   // Step 1.2: store the storage path; playback signs it on demand.
   return { url: path, error: null };

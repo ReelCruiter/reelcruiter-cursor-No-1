@@ -23,6 +23,8 @@ import {
 import { isJobAcceptingApplications } from "@/lib/applications";
 import { postKindOf, type FeedCounts, type FeedSegment } from "@/lib/feedCards";
 import type { AuthorMeta, FeedFilters, SeekerPostMeta } from "@/lib/searchFilters";
+import { prepareVideoForUpload, reportUploadStage } from "@/lib/videoUpload";
+import type { UploadProgressReporter } from "@/lib/videoUploadProgress";
 
 export interface CreatePostInput {
   tag: "job-seeker" | "hiring";
@@ -38,6 +40,8 @@ export interface CreatePostInput {
   isPublic: boolean;
   hiddenFromFeed: boolean;
   videoFile: File;
+  /** Staged upload progress (preparing/uploading/finishing). */
+  onUploadProgress?: UploadProgressReporter;
   // New optional fields for hiring posts
   workArrangement?: "remote" | "hybrid" | "onsite";
   experienceLevel?: string;
@@ -304,15 +308,25 @@ export async function uploadPostVideo(file: File, userId: string): Promise<{ url
 async function uploadPostVideoWithThumbnail(
   file: File,
   userId: string,
+  reporter?: UploadProgressReporter,
 ): Promise<{ videoUrl: string | null; thumbnailUrl: string | null; error: string | null }> {
-  const upload = await uploadPostVideo(file, userId);
+  // Probe, enforce the 60s cap, and compress/convert so the upload
+  // succeeds and the result plays in every browser.
+  const prepared = await prepareVideoForUpload(file, reporter);
+  if (prepared.ok === false) {
+    return { videoUrl: null, thumbnailUrl: null, error: prepared.error };
+  }
+
+  reportUploadStage(reporter, prepared.file.size);
+  const upload = await uploadPostVideo(prepared.file, userId);
   if (upload.error || !upload.url) {
     return { videoUrl: null, thumbnailUrl: null, error: upload.error || "Video upload failed" };
   }
 
+  reporter?.setStage("finishing");
   let thumbnailUrl: string | null = null;
   try {
-    const blob = await captureVideoThumbnailFrame(file);
+    const blob = await captureVideoThumbnailFrame(prepared.file);
     if (blob) {
       const thumbPath = `${userId}/${Date.now()}-thumb.jpg`;
       const { error: thumbErr } = await supabase.storage
@@ -334,7 +348,7 @@ export async function createPost(input: CreatePostInput): Promise<{ id: string |
   const userId = await awaitCurrentUserId();
   if (!userId) return { id: null, error: "You must be signed in to post." };
 
-  const upload = await uploadPostVideoWithThumbnail(input.videoFile, userId);
+  const upload = await uploadPostVideoWithThumbnail(input.videoFile, userId, input.onUploadProgress);
   if (upload.error || !upload.videoUrl) return { id: null, error: upload.error || "Video upload failed" };
 
   const payText = input.pay ? formatStructuredPay(input.pay) : "";
@@ -387,6 +401,7 @@ export async function createPost(input: CreatePostInput): Promise<{ id: string |
       .single());
   }
   if (error) return { id: null, error: error.message };
+  input.onUploadProgress?.completeStage();
   // Step 4.3 (silent): count the job for future plan limits. The
   // count is fire-and-forget and never blocks posting.
   recordEmployerUsage("jobs_posted");
@@ -420,6 +435,8 @@ export interface CreateFeedPostInput {
   jobType?: VideoPost["jobType"] | VideoPost["jobType"][] | string;
   immediateStart?: boolean;
   salaryExpectation?: string;
+  /** Staged upload progress (preparing/uploading/finishing). */
+  onUploadProgress?: UploadProgressReporter;
 }
 
 export async function createFeedPost(
@@ -428,7 +445,7 @@ export async function createFeedPost(
   const userId = await awaitCurrentUserId();
   if (!userId) return { id: null, error: "You must be signed in to post." };
 
-  const upload = await uploadPostVideoWithThumbnail(input.videoFile, userId);
+  const upload = await uploadPostVideoWithThumbnail(input.videoFile, userId, input.onUploadProgress);
   if (upload.error || !upload.videoUrl)
     return { id: null, error: upload.error || "Video upload failed" };
 
@@ -469,6 +486,7 @@ export async function createFeedPost(
     .select("id")
     .single();
   if (error) return { id: null, error: error.message };
+  input.onUploadProgress?.completeStage();
   return { id: data.id, error: null };
 }
 
@@ -478,6 +496,8 @@ export interface CreateWorkplaceVideoInput {
   caption: string;
   hashtags?: string;
   videoFile: File;
+  /** Staged upload progress (preparing/uploading/finishing). */
+  onUploadProgress?: UploadProgressReporter;
 }
 
 export async function createWorkplaceVideo(
@@ -486,7 +506,7 @@ export async function createWorkplaceVideo(
   const userId = await awaitCurrentUserId();
   if (!userId) return { id: null, error: "You must be signed in to post." };
 
-  const upload = await uploadPostVideoWithThumbnail(input.videoFile, userId);
+  const upload = await uploadPostVideoWithThumbnail(input.videoFile, userId, input.onUploadProgress);
   if (upload.error || !upload.videoUrl)
     return { id: null, error: upload.error || "Video upload failed" };
 
@@ -519,6 +539,7 @@ export async function createWorkplaceVideo(
     .select("id")
     .single();
   if (error) return { id: null, error: error.message };
+  input.onUploadProgress?.completeStage();
   return { id: data.id, error: null };
 }
 
@@ -909,6 +930,8 @@ export interface UpdatePostInput {
   fullAddress?: string;
   addressVisibility?: "full" | "area" | "hidden";
   videoFile?: File | null;
+  /** Staged upload progress (preparing/uploading/finishing). */
+  onUploadProgress?: UploadProgressReporter;
 }
 
 export async function updatePost(
@@ -948,10 +971,12 @@ export async function updatePost(
   }
 
   if (input.videoFile) {
-    const upload = await uploadPostVideoWithThumbnail(input.videoFile, userId);
+    const upload = await uploadPostVideoWithThumbnail(input.videoFile, userId, input.onUploadProgress);
     if (upload.error || !upload.videoUrl) return { error: upload.error || "Video upload failed" };
     updates.video_url = upload.videoUrl;
     updates.thumbnail_url = upload.thumbnailUrl;
+  } else {
+    input.onUploadProgress?.setStage("finishing");
   }
 
   let { error } = await supabase.from("posts").update(updates as any).eq("id", id);
@@ -963,5 +988,6 @@ export async function updatePost(
     delete updates.expires_at;
     ({ error } = await supabase.from("posts").update(updates as any).eq("id", id));
   }
+  if (!error) input.onUploadProgress?.completeStage();
   return { error: error?.message || null };
 }

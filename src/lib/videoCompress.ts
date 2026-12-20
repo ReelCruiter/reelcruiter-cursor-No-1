@@ -1,35 +1,49 @@
-/** Supabase storage upload limit per file. */
+/** Supabase storage upload limit per file (hard backstop after compression). */
 export const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
 export const MAX_VIDEO_MB = 50;
 
-const COMPRESS_TIMEOUT_MS = 60_000;
+/** Compress uploads larger than this so phone clips stay fast to send. */
+export const COMPRESS_OVER_BYTES = 8 * 1024 * 1024;
+
+/** Compression target: 720p long edge at about 1.8 Mbps (30s is about 7MB). */
+export const COMPRESS_MAX_EDGE_PX = 1280;
+export const COMPRESS_BITS_PER_SECOND = 1_800_000;
 
 /**
  * Client-side video compression using <canvas> + MediaRecorder.
  *
- * Why: phones produce 4K / 60fps clips that are 100+ MB. Uploading those
- * raw to storage is slow for users and expensive for us. We re-encode in
- * the browser to ~720p at a modest bitrate before the upload begins.
+ * Why: phones produce 1080p/4K clips that are 40-65MB for 30 seconds and
+ * often HEVC, which many browsers cannot play. Uploading those raw is
+ * slow, frequently over the storage limit, and can produce videos nobody
+ * can watch. We re-encode in the browser to 720p MP4/WebM before upload.
  *
  * Strategy:
  *  - Decode the file into a hidden <video> element.
  *  - Draw frames into a downscaled <canvas>, capture that canvas as a
  *    MediaStream, and pipe it through MediaRecorder.
- *  - Mux the source audio track in via HTMLVideoElement.captureStream().
+ *  - Route the source audio through WebAudio into the recording without
+ *    playing it out loud (a muted element would capture silence).
  *
- * The function fails safely: if anything goes wrong, or the result is not
- * smaller than the source, we return the original File untouched.
+ * The function fails safely: if anything goes wrong it returns the
+ * original File untouched, and the caller decides whether the original
+ * is acceptable (see prepareVideoForUpload in videoUpload.ts).
  */
 
 export interface CompressOptions {
-  /** Cap the longest side at this many CSS pixels. Default 1280. */
+  /** Cap the longest side at this many pixels. Default 1280 (720p). */
   maxWidth?: number;
   /** Target video bitrate. Default 1.8 Mbps. */
   bitsPerSecond?: number;
-  /** Skip compression entirely for files at/under this many bytes. Default 12 MB. */
-  skipUnderBytes?: number;
-  /** Optional progress callback (0..1). */
+  /** Real encode progress (0..1) from playback position. */
   onProgress?: (pct: number) => void;
+  /**
+   * The source format cannot play in this browser, so the re-encode is
+   * a format conversion: accept the output even when it is not smaller
+   * than the source (playable beats small).
+   */
+  force?: boolean;
+  /** Probed source duration, used to size the safety timeout. */
+  durationSeconds?: number | null;
 }
 
 const supportsRecorder = (): boolean => {
@@ -54,32 +68,80 @@ const pickMimeType = (): string => {
   return "";
 };
 
+/**
+ * Attach the source audio to the canvas stream without audible playback.
+ * WebAudio reroutes the element's audio into a stream destination; since
+ * it is never connected to the speakers, the user hears nothing while the
+ * recording keeps full-volume audio. Falls back to captureStream.
+ */
+function attachAudioTrack(
+  video: HTMLVideoElement,
+  canvasStream: MediaStream,
+): () => void {
+  try {
+    const Ctx =
+      (window as any).AudioContext || (window as any).webkitAudioContext;
+    if (Ctx) {
+      const ctx: AudioContext = new Ctx();
+      const source = ctx.createMediaElementSource(video);
+      const dest = ctx.createMediaStreamDestination();
+      source.connect(dest);
+      dest.stream.getAudioTracks().forEach((t) => canvasStream.addTrack(t));
+      void ctx.resume().catch(() => {});
+      return () => {
+        try { source.disconnect(); } catch {}
+        void ctx.close().catch(() => {});
+      };
+    }
+  } catch {
+    /* fall through to captureStream */
+  }
+  try {
+    const vAny = video as any;
+    const capture =
+      typeof vAny.captureStream === "function"
+        ? vAny.captureStream.bind(vAny)
+        : typeof vAny.mozCaptureStream === "function"
+          ? vAny.mozCaptureStream.bind(vAny)
+          : null;
+    if (capture) {
+      // No WebAudio reroute available: mute so compression never
+      // plays the clip out loud (the captured track may be silent,
+      // which beats surprising the user with sound).
+      video.muted = true;
+      const vStream: MediaStream = capture();
+      vStream.getAudioTracks().forEach((t) => canvasStream.addTrack(t));
+    }
+  } catch {
+    // Audio is optional: keep going video-only if the grab fails.
+  }
+  return () => {};
+}
+
 async function compressVideoFileInternal(
   file: File,
   opts: CompressOptions = {},
 ): Promise<File> {
-  const maxWidth = opts.maxWidth ?? 1280;
-  const bitsPerSecond = opts.bitsPerSecond ?? 1_800_000;
-  const skipUnder = opts.skipUnderBytes ?? 12 * 1024 * 1024;
+  const maxWidth = opts.maxWidth ?? COMPRESS_MAX_EDGE_PX;
+  const bitsPerSecond = opts.bitsPerSecond ?? COMPRESS_BITS_PER_SECOND;
 
   if (!file.type.startsWith("video/")) return file;
-  if (file.size <= skipUnder) return file;
   if (!supportsRecorder()) return file;
-
-  // Webcam recordings are already webm/mp4 at modest resolution — re-encoding often hangs.
-  if (/^recording-\d+\.(webm|mp4)$/i.test(file.name) && file.size <= MAX_VIDEO_BYTES) {
-    return file;
-  }
 
   const url = URL.createObjectURL(file);
   const video = document.createElement("video");
   video.src = url;
-  video.muted = true;
+  // Not muted: WebAudio reroutes the audio so nothing is heard, and a
+  // muted element would capture a silent track.
+  video.muted = false;
+  video.volume = 1;
   video.playsInline = true;
   video.preload = "auto";
   (video as any).crossOrigin = "anonymous";
 
+  let detachAudio: () => void = () => {};
   const cleanup = () => {
+    detachAudio();
     try { URL.revokeObjectURL(url); } catch {}
     try { video.pause(); video.removeAttribute("src"); video.load(); } catch {}
   };
@@ -109,18 +171,8 @@ async function compressVideoFileInternal(
     const srcW = video.videoWidth;
     const srcH = video.videoHeight;
     if (!srcW || !srcH) {
-      cleanup();
-      return file;
-    }
-
-    // If already small enough, don't bother re-encoding.
-    if (srcW <= maxWidth && file.size < 25 * 1024 * 1024) {
-      cleanup();
-      return file;
-    }
-
-    // Browser recordings often report unknown duration — skip risky re-encode.
-    if (duration === 0 && file.size <= MAX_VIDEO_BYTES) {
+      // The browser cannot decode this file at all, so the canvas
+      // pipeline cannot convert it either. Caller reports honestly.
       cleanup();
       return file;
     }
@@ -139,20 +191,7 @@ async function compressVideoFileInternal(
     }
 
     const canvasStream = (canvas as any).captureStream(30) as MediaStream;
-
-    // Best-effort: attach the original audio track.
-    try {
-      const vAny = video as any;
-      if (typeof vAny.captureStream === "function") {
-        const vStream: MediaStream = vAny.captureStream();
-        vStream.getAudioTracks().forEach((t) => canvasStream.addTrack(t));
-      } else if (typeof vAny.mozCaptureStream === "function") {
-        const vStream: MediaStream = vAny.mozCaptureStream();
-        vStream.getAudioTracks().forEach((t) => canvasStream.addTrack(t));
-      }
-    } catch {
-      // Audio is optional — keep going video-only if grab fails.
-    }
+    detachAudio = attachAudioTrack(video, canvasStream);
 
     const mimeType = pickMimeType();
     let recorder: MediaRecorder;
@@ -184,16 +223,24 @@ async function compressVideoFileInternal(
       }
     };
 
+    const startedAt = Date.now();
     const draw = () => {
       try { ctx.drawImage(video, 0, 0, w, h); } catch {}
-      if (opts.onProgress && duration > 0) {
-        opts.onProgress(Math.min(1, video.currentTime / duration));
+      if (opts.onProgress) {
+        if (duration > 0) {
+          opts.onProgress(Math.min(1, video.currentTime / duration));
+        } else {
+          // Unknown duration (some recorder WebMs): estimate from
+          // elapsed time against a 65s ceiling, never claiming done.
+          const elapsed = (Date.now() - startedAt) / 1000;
+          opts.onProgress(Math.min(0.95, elapsed / 65));
+        }
       }
       if (!finished) rafId = requestAnimationFrame(draw);
     };
 
     recorder.start(500);
-    try { await video.play(); } catch { /* autoplay denial — still try */ }
+    try { await video.play(); } catch { /* autoplay denial: still try */ }
     draw();
 
     await new Promise<void>((res) => {
@@ -204,8 +251,8 @@ async function compressVideoFileInternal(
       video.addEventListener("ended", done, { once: true });
       const cap =
         duration > 0
-          ? Math.min(120_000, Math.max(15_000, duration * 1000 + 5_000))
-          : 45_000;
+          ? Math.min(150_000, Math.max(15_000, duration * 1000 + 8_000))
+          : 90_000;
       setTimeout(done, cap);
     });
 
@@ -213,7 +260,10 @@ async function compressVideoFileInternal(
     cleanup();
 
     const outBlob = new Blob(chunks, { type: mimeType || "video/webm" });
-    if (!outBlob.size || outBlob.size >= file.size) return file;
+    if (!outBlob.size) return file;
+    // A size-triggered re-encode that did not shrink the file is not
+    // worth swapping in; a format conversion is, even if larger.
+    if (!opts.force && outBlob.size >= file.size) return file;
 
     const ext = mimeType.includes("mp4") ? "mp4" : "webm";
     const baseName = file.name.replace(/\.[^.]+$/, "") || "video";
@@ -228,19 +278,23 @@ async function compressVideoFileInternal(
   }
 }
 
-/** Only attempt re-encoding for files close to the upload limit. */
-export const COMPRESS_IF_OVER_BYTES = 45 * 1024 * 1024;
-
-export function shouldCompressVideo(file: File): boolean {
-  return file.size > COMPRESS_IF_OVER_BYTES;
-}
-
+/**
+ * Re-encode a video to 720p MP4/WebM. The caller decides whether
+ * compression is needed (see decideCompression in videoUpload.ts);
+ * this function always attempts it and returns the original file
+ * unchanged when the attempt fails.
+ */
 export async function compressVideoFile(
   file: File,
   opts: CompressOptions = {},
 ): Promise<File> {
-  if (!shouldCompressVideo(file)) return file;
-
+  // Encoding runs in real time, so the safety timeout scales with the
+  // clip length: a 60s video legitimately needs over a minute.
+  const duration = opts.durationSeconds ?? 0;
+  const timeoutMs = Math.min(
+    180_000,
+    Math.max(75_000, duration * 1500 + 25_000),
+  );
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -249,7 +303,7 @@ export async function compressVideoFile(
         timer = setTimeout(() => {
           console.warn("[compressVideoFile] timed out, using original");
           resolve(file);
-        }, COMPRESS_TIMEOUT_MS);
+        }, timeoutMs);
       }),
     ]);
   } finally {

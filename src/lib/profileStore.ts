@@ -35,6 +35,8 @@ import {
 } from "./feedData";
 import { fetchPostStats } from "./interactions";
 import { signPosterUrls } from "./videoUrl";
+import { prepareVideoForUpload, reportUploadStage } from "@/lib/videoUpload";
+import type { UploadProgressReporter } from "@/lib/videoUploadProgress";
 import { isRealThumbnail } from "./videoPoster";
 import { ensureAvatarUploaded, migrateLegacyAvatars } from "./avatarImage";
 import type { AuthorMeta, FeedFilters } from "./searchFilters";
@@ -167,7 +169,9 @@ interface ProfileStore {
   profileLoaded: boolean;
   // hydration / persistence
   loadProfileFromDb: () => Promise<void>;
-  saveProfileToDb: () => Promise<{ error: string | null }>;
+  saveProfileToDb: (
+    onVideoProgress?: UploadProgressReporter,
+  ) => Promise<{ error: string | null }>;
   loadPostsFromDb: () => Promise<void>;
   loadMyPostsFromDb: () => Promise<void>;
   loadMyExperiencesFromDb: () => Promise<void>;
@@ -231,17 +235,26 @@ const RESUME_BUCKET = "resumes";
  */
 async function ensureIntroVideoUploaded(
   url: string,
-  userId: string
+  userId: string,
+  reporter?: UploadProgressReporter
 ): Promise<{ url: string; error: string | null }> {
   if (!url || !url.startsWith("data:")) return { url, error: null };
   try {
     const res = await fetch(url);
     const blob = await res.blob();
-    const ext = (blob.type.split("/")[1] || "mp4").split(";")[0];
+    // Run the same pipeline as every other upload path: probe,
+    // 60s cap, compress/convert. The editor already prepared the
+    // file at pick time, so this is normally a fast re-check.
+    const ext0 = (blob.type.split("/")[1] || "mp4").split(";")[0];
+    const file = new File([blob], `intro.${ext0}`, { type: blob.type });
+    const prepared = await prepareVideoForUpload(file, reporter);
+    if (prepared.ok === false) return { url: "", error: prepared.error };
+    reportUploadStage(reporter, prepared.file.size);
+    const ext = prepared.file.name.split(".").pop() || "mp4";
     const path = `${userId}/intro/${Date.now()}.${ext}`;
     const { error } = await supabase.storage
       .from(INTRO_VIDEO_BUCKET)
-      .upload(path, blob, { contentType: blob.type, upsert: true });
+      .upload(path, prepared.file, { contentType: prepared.file.type, upsert: true });
     if (error) return { url: "", error: error.message };
     // Step 1.2: store the storage path, not a public URL. Playback signs
     // it on demand (useSecureVideoUrl); old public URLs keep working
@@ -519,7 +532,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
     await get().loadMyExperiencesFromDb();
   },
 
-  saveProfileToDb: async () => {
+  saveProfileToDb: async (onVideoProgress) => {
     const { profile, userId } = get();
     if (!userId) return { error: "You must be signed in to save your profile." };
 
@@ -530,12 +543,12 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
       name: profile.name,
       companyWebsite: profile.companyWebsite,
     });
-    if (!validation.ok) return { error: validation.error };
+    if (validation.ok === false) return { error: validation.error };
 
     // 1. Upload intro video if it's a fresh data: URL.
     let introUrl = profile.introVideoUrl;
     if (introUrl && introUrl.startsWith("data:")) {
-      const res = await ensureIntroVideoUploaded(introUrl, userId);
+      const res = await ensureIntroVideoUploaded(introUrl, userId, onVideoProgress);
       if (res.error) return { error: `Intro video upload failed: ${res.error}` };
       introUrl = res.url;
       // Reflect uploaded URL in state so UI no longer holds the data URL
@@ -588,6 +601,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
       languages: profile.languages,
       availability: profile.availability || null,
     };
+    onVideoProgress?.setStage("finishing");
     let { error } = await supabase
       .from("profiles")
       .upsert(payload, { onConflict: "user_id" });
@@ -616,6 +630,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
       console.error("saveProfileToDb error", error);
       return { error: error.message };
     }
+    onVideoProgress?.completeStage();
 
     // Reflect the validated/normalised values in local state.
     set((s) => ({
