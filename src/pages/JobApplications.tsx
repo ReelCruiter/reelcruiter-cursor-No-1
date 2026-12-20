@@ -346,7 +346,7 @@ const JobApplications = () => {
           <button
             type="button"
             onClick={() => navigate("/my-jobs")}
-            className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 mb-2"
+            className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 h-10 mb-2"
           >
             <ArrowLeft className="w-3.5 h-3.5" /> All my jobs
           </button>

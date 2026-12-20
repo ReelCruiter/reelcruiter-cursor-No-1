@@ -10,6 +10,8 @@
  *   for posts and for the candidate directory.
  */
 
+import { COMMON_LANGUAGES } from "./languages";
+
 export interface FeedFilters {
   country: string;
   city: string;
@@ -20,7 +22,7 @@ export interface FeedFilters {
   distanceKm: number;
   /** Availability value from AVAILABILITY_OPTIONS, or "". */
   availability: string;
-  /** One language from LANGUAGE_OPTIONS, or "". */
+  /** One stored language name (common or custom), or "". */
   language: string;
   hasVideo: boolean;
 }
@@ -49,20 +51,13 @@ export function availabilityLabel(value: string | null | undefined): string {
   return AVAILABILITY_OPTIONS.find((o) => o.value === value)?.label ?? "";
 }
 
-export const LANGUAGE_OPTIONS = [
-  "Dutch",
-  "English",
-  "German",
-  "French",
-  "Spanish",
-  "Polish",
-  "Turkish",
-  "Arabic",
-  "Ukrainian",
-  "Portuguese",
-  "Italian",
-  "Romanian",
-] as const;
+/**
+ * The common languages, kept as the filter's base options. The
+ * full picker list and custom-entry rules live in lib/languages;
+ * the Feed filter merges in languages actually present on
+ * profiles so custom entries stay filterable.
+ */
+export const LANGUAGE_OPTIONS = COMMON_LANGUAGES;
 
 /** Split a search query into lowercase words. */
 export function tokeniseQuery(query: string): string[] {

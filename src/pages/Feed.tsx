@@ -30,7 +30,6 @@ import {
   DISTANCE_OPTIONS,
   EMPTY_AUTHOR_META,
   EMPTY_FILTERS,
-  LANGUAGE_OPTIONS,
   activeFilterChips,
   availabilityLabel,
   clearFilter,
@@ -45,6 +44,7 @@ import {
   type FeedFilters,
   type SeekerPostMeta,
 } from "@/lib/searchFilters";
+import { mergeLanguageFilterOptions } from "@/lib/languages";
 
 interface SeekerProfile {
   user_id: string;
@@ -328,6 +328,18 @@ const Feed = () => {
   };
 
   const availableCities = useCitiesForCountry(filters.country);
+  // Language filter options: common languages plus every language
+  // actually present on loaded profiles, so custom picker entries
+  // (for example "Urdu") stay filterable.
+  const languageOptions = useMemo(
+    () =>
+      mergeLanguageFilterOptions([
+        ...Object.values(authorMeta).map((m) => m.languages),
+        ...seekers.map((s) => s.languages),
+        filters.language ? [filters.language] : [],
+      ]),
+    [authorMeta, seekers, filters.language]
+  );
   const chips = activeFilterChips(filters, (v) => jobTypeLabels[v as keyof typeof jobTypeLabels] ?? v);
 
   return (
@@ -553,7 +565,7 @@ const Feed = () => {
                   className="w-full bg-background border border-input rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring h-10"
                 >
                   <option value="">Any language</option>
-                  {LANGUAGE_OPTIONS.map((l) => <option key={l} value={l}>{l}</option>)}
+                  {languageOptions.map((l) => <option key={l} value={l}>{l}</option>)}
                 </select>
               </div>
               {/* Availability (candidate side) */}
