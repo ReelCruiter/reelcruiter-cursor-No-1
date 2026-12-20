@@ -56,11 +56,11 @@ export default function Terms() {
 
       <H>Service communications</H>
       <p>
-        By creating an account, you agree that Reelcruiter may send you activity notifications by
-        email and, where your device and browser support it, by push notification. These alerts
+        By creating an account, you agree that Reelcruiter may send you activity notifications in
+        the app and, where your device and browser support it, by push notification. These alerts
         cover messages, followers, applications, likes, comments, and other important activity on
-        the platform. Notifications are turned on by default; you can turn them off at any time in
-        Settings.
+        the platform. Email is used only for job invites, new applications, and unread messages.
+        Notifications are turned on by default; you can turn them off at any time in Settings.
       </p>
 
       <H>Fees</H>

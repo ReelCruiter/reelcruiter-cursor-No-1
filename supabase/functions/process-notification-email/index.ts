@@ -19,9 +19,13 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 // send records last_error and is then excluded forever, so stale rows
 // can never resend in a loop. There is no automatic retry by design.
 //
-// Rules: application, follow and decision emails are instant. Message
-// emails are due 15 minutes after the notification (outbox.not_before)
-// and only send if the message is still unread at send time. Every
+// Rules (Muhammad, 2026-12-20): email goes out ONLY for a job
+// invite, a new application and an unread message. Shortlisted,
+// rejected, new follower, likes, comments and withdrawn stay
+// in-app and push only. Invite and application emails are instant.
+// Message emails are due 15 minutes after the notification
+// (outbox.not_before) and only send if the message is still unread
+// at send time. Every
 // email carries a Settings unsubscribe footer plus a List-Unsubscribe
 // header, and the per-user email_notifications_enabled setting gates
 // all of it.
@@ -35,14 +39,7 @@ const SITE_URL = (Deno.env.get("SITE_URL") ?? "https://reelcruiter.com").replace
 
 const MESSAGE_EMAIL_DELAY_MS = 15 * 60 * 1000;
 
-const EMAILABLE_TYPES = [
-  "message",
-  "application",
-  "follow",
-  "application_shortlisted",
-  "application_rejected",
-  "invite",
-];
+const EMAILABLE_TYPES = ["message", "application", "invite"];
 
 type NotificationRow = {
   id: string;
@@ -239,7 +236,6 @@ function emailCopy(
     ? withModeParam(`${SITE_URL}/post/${postId}`, "seeker")
     : null;
   const seekerJobsUrl = withModeParam(`${SITE_URL}/feed?segment=jobs`, "seeker");
-  const seekerApplicationsUrl = withModeParam(`${SITE_URL}/applications`, "seeker");
   const hiringJobsUrl = withModeParam(`${SITE_URL}/my-jobs`, "hiring");
   const jobMeta = [jobLocation, jobType, payLabel]
     .map((value) => value?.trim())
@@ -290,80 +286,6 @@ function emailCopy(
           jobCard,
           ctaLabel: "Review applications",
           ctaUrl: hiringJobsUrl,
-        }),
-      };
-    case "follow":
-      return {
-        subject: `${actorName} started following you on ReelCruiter`,
-        body: withFooter([
-          `${actorName} started following you on ReelCruiter.`,
-          `View their profile: ${SITE_URL}/user/${actorId}`,
-        ]),
-        html: emailHtmlTemplate({
-          preheader: `${actor} started following you on ReelCruiter.`,
-          eyebrow: "New follower",
-          heading: `${actor} started following you`,
-          recipientName,
-          paragraphs: [`${actor} started following you on ReelCruiter.`],
-          ctaLabel: "View profile",
-          ctaUrl: `${SITE_URL}/user/${actorId}`,
-        }),
-      };
-    case "application_shortlisted":
-      return {
-        subject: jobTitle
-          ? `You were shortlisted for ${jobTitle} at ${actorName}`
-          : `You were shortlisted by ${actorName}`,
-        body: withFooter([
-          jobTitle
-            ? `Good news: ${actorName} shortlisted you for ${jobTitle}. They can now see your full profile and CV. Keep an eye on your messages, they may reach out soon.`
-            : `Good news: ${actorName} shortlisted you for a job you applied to. They can now see your full profile and CV. Keep an eye on your messages, they may reach out soon.`,
-          postId
-            ? `View the job: ${seekerJobUrl}`
-            : `View your applications: ${seekerApplicationsUrl}`,
-        ]),
-        html: emailHtmlTemplate({
-          preheader: job
-            ? `You were shortlisted for ${job} at ${actor}.`
-            : `You were shortlisted by ${actor}.`,
-          eyebrow: "Good news",
-          heading: "You were shortlisted",
-          recipientName,
-          paragraphs: [
-            job
-              ? `Good news: ${actor} shortlisted you for ${job}. They can now see your full profile and CV. Keep an eye on your messages, they may reach out soon.`
-              : `Good news: ${actor} shortlisted you for a job you applied to. They can now see your full profile and CV. Keep an eye on your messages, they may reach out soon.`,
-          ],
-          jobCard,
-          ctaLabel: postId ? "View job" : "View your applications",
-          ctaUrl: seekerJobUrl ?? seekerApplicationsUrl,
-        }),
-      };
-    case "application_rejected":
-      return {
-        subject: jobTitle
-          ? `Update on your application for ${jobTitle}`
-          : "Update on your application",
-        body: withFooter([
-          jobTitle
-            ? `Thanks for applying for ${jobTitle} at ${actorName}. They have decided to move forward with other candidates this time. New jobs are added often, take a look at the latest roles near you.`
-            : `Thanks for applying with ${actorName}. They have decided to move forward with other candidates this time. New jobs are added often, take a look at the latest roles near you.`,
-          `Browse jobs: ${seekerJobsUrl}`,
-        ]),
-        html: emailHtmlTemplate({
-          preheader: job
-            ? `Update on your application for ${job}.`
-            : "Update on your application.",
-          eyebrow: "Application update",
-          heading: "Update on your application",
-          recipientName,
-          paragraphs: [
-            job
-              ? `Thanks for applying for ${job} at ${actor}. They have decided to move forward with other candidates this time. New jobs are added often, take a look at the latest roles near you.`
-              : `Thanks for applying with ${actor}. They have decided to move forward with other candidates this time. New jobs are added often, take a look at the latest roles near you.`,
-          ],
-          ctaLabel: "Browse jobs",
-          ctaUrl: seekerJobsUrl,
         }),
       };
     case "invite": {
@@ -473,6 +395,9 @@ async function processOne(
 
   const row = notification as NotificationRow;
   if (!EMAILABLE_TYPES.includes(row.type)) {
+    // Close the row: types outside the email policy never send,
+    // including rows queued before the policy changed.
+    await markDone(admin, notificationId, "type not emailable");
     return { sent: false, skipped: true, reason: "type not emailable" };
   }
 
@@ -555,15 +480,6 @@ async function processOne(
       post?.pay_period,
     );
   }
-  // Decision notifications store the job title snapshot in message;
-  // it survives post edits and deletions.
-  if (
-    !jobTitle &&
-    (row.type === "application_shortlisted" || row.type === "application_rejected")
-  ) {
-    jobTitle = row.message?.trim() || null;
-  }
-
   // Invite copy names the person and their company; other
   // types keep the single actor name.
   const inviter =
@@ -584,6 +500,7 @@ async function processOne(
     payLabel,
   );
   if (!copy) {
+    await markDone(admin, notificationId, "no copy for type");
     return { sent: false, skipped: true, reason: "no copy for type" };
   }
 

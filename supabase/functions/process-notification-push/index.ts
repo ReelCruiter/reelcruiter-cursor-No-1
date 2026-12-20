@@ -40,6 +40,21 @@ function withModeParam(url: string, mode: "seeker" | "hiring"): string {
   return url.includes("?") ? `${url}&mode=${mode}` : `${url}?mode=${mode}`;
 }
 
+// Mirrors resolveActorDisplayName in src/lib/notificationEmailCopy.ts:
+// hiring actors read as their company, then their own name, so an
+// employer without a company name never shows as "Someone" while a
+// real name exists.
+function resolveActorDisplayName(input: {
+  fullName?: string | null;
+  companyName?: string | null;
+  isHiring?: boolean;
+}): string {
+  const fullName = input.fullName?.trim() || null;
+  const companyName = input.companyName?.trim() || null;
+  if (input.isHiring) return companyName || fullName || "Someone";
+  return fullName || "Someone";
+}
+
 function modeParamForRoleContext(
   roleContext: string | null,
 ): "seeker" | "hiring" | null {
@@ -213,8 +228,11 @@ Deno.serve(async (req) => {
         ? actorProfile?.full_name?.trim() ||
           actorProfile?.company_name?.trim() ||
           "Someone"
-        : (actorHiring ? actorProfile?.company_name : actorProfile?.full_name)?.trim() ||
-          "Someone";
+        : resolveActorDisplayName({
+            fullName: actorProfile?.full_name,
+            companyName: actorProfile?.company_name,
+            isHiring: actorHiring,
+          });
 
     let url = "/notifications";
     if (row.type === "message") url = "/messages";

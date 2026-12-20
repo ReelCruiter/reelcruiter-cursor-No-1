@@ -255,6 +255,19 @@ describe("withdrawnNotificationFor (mirrors the database trigger)", () => {
     expect(push).not.toContain("Unauthorized");
   });
 
+  it("push edge function resolves actor names with the company then person fallback", () => {
+    const push = readFileSync(
+      "supabase/functions/process-notification-push/index.ts",
+      "utf8",
+    );
+    expect(push).toContain("function resolveActorDisplayName(");
+    expect(push).toContain('companyName || fullName || "Someone"');
+    expect(push).toContain("resolveActorDisplayName({");
+    // Withdrawn keeps the person-first rule: the actor is the candidate.
+    expect(push).toContain('row.type === "application_withdrawn"');
+    expect(push).not.toContain("actorHiring ? actorProfile?.company_name");
+  });
+
   it("invite headline names the person and their company", () => {
     expect(
       notificationHeadline("invite", "reelcruiter.com", {

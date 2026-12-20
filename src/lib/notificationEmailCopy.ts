@@ -4,13 +4,16 @@
  * Phase 5 (emails): the edge function
  * supabase/functions/process-notification-email/index.ts mirrors this
  * module (Deno functions in this repo are standalone), and the
- * migration 20261219220000_phase5_outbox_fix.sql queues the same types.
+ * migration 20261220190000_email_policy.sql queues the same types.
  * Tests read both files so the three cannot drift apart.
  *
- * Rules:
- * - Emails go out for message, application, follow and the two
- *   application decision types (shortlisted / not selected).
- * - Decision and application emails are instant. Message emails wait
+ * Rules (Muhammad, 2026-12-20):
+ * - Email goes out ONLY for a job invite, a new application and an
+ *   unread message, to both sides. Everything else (shortlisted,
+ *   rejected, new follower, likes, comments, withdrawn, declined
+ *   invites) stays in-app and push only, so email never feels like
+ *   spam. Push is a separate system and never sends email.
+ * - Invite and application emails are instant. Message emails wait
  *   15 minutes and only send if the message is still unread, so an
  *   active chat never spams the inbox.
  * - Every email ends with a Settings unsubscribe footer and carries a
@@ -24,14 +27,7 @@
 
 import { inviterLabel } from "@/lib/notificationCopy";
 
-export const EMAILABLE_NOTIFICATION_TYPES = [
-  "message",
-  "application",
-  "follow",
-  "application_shortlisted",
-  "application_rejected",
-  "invite",
-] as const;
+export const EMAILABLE_NOTIFICATION_TYPES = ["message", "application", "invite"] as const;
 
 export type EmailableNotificationType = (typeof EMAILABLE_NOTIFICATION_TYPES)[number];
 
@@ -89,12 +85,11 @@ export function resolveFromAddress(configured: string | undefined | null): strin
 }
 
 /**
- * Display name for the actor in notification emails. Hiring
- * actors read as their company when one is set, then their
- * own name, so an employer without a company name never shows
- * as "Someone" while a real name exists (Muhammad, 2026-12-20:
- * "You were shortlisted for Abs at Someone"). Mirrored in the
- * edge function.
+ * Display name for the actor in notification emails and push
+ * alerts. Hiring actors read as their company when one is set,
+ * then their own name, so an employer without a company name
+ * never shows as "Someone" while a real name exists (Muhammad,
+ * 2026-12-20). Mirrored in both edge functions.
  */
 export function resolveActorDisplayName(input: {
   fullName?: string | null;
@@ -269,7 +264,6 @@ export function notificationEmailCopy(
     ? withModeParam(`${siteUrl}/post/${ctx.postId}`, "seeker")
     : null;
   const seekerJobsUrl = withModeParam(`${siteUrl}/feed?segment=jobs`, "seeker");
-  const seekerApplicationsUrl = withModeParam(`${siteUrl}/applications`, "seeker");
   const hiringJobsUrl = withModeParam(`${siteUrl}/my-jobs`, "hiring");
 
   switch (type) {
@@ -316,83 +310,6 @@ export function notificationEmailCopy(
           jobCard,
           ctaLabel: "Review applications",
           ctaUrl: hiringJobsUrl,
-        }),
-      };
-    case "follow":
-      return {
-        subject: `${actorName} started following you on ReelCruiter`,
-        body: withFooter(siteUrl, [
-          `${actorName} started following you on ReelCruiter.`,
-          `View their profile: ${siteUrl}/user/${ctx.actorId}`,
-        ]),
-        html: emailHtmlTemplate({
-          siteUrl,
-          preheader: `${actor} started following you on ReelCruiter.`,
-          eyebrow: "New follower",
-          heading: `${actor} started following you`,
-          recipientName: ctx.recipientName,
-          paragraphs: [`${actor} started following you on ReelCruiter.`],
-          ctaLabel: "View profile",
-          ctaUrl: `${siteUrl}/user/${ctx.actorId}`,
-        }),
-      };
-    case "application_shortlisted":
-      return {
-        subject: jobTitle
-          ? `You were shortlisted for ${jobTitle} at ${actorName}`
-          : `You were shortlisted by ${actorName}`,
-        body: withFooter(siteUrl, [
-          jobTitle
-            ? `Good news: ${actorName} shortlisted you for ${jobTitle}. They can now see your full profile and CV. Keep an eye on your messages, they may reach out soon.`
-            : `Good news: ${actorName} shortlisted you for a job you applied to. They can now see your full profile and CV. Keep an eye on your messages, they may reach out soon.`,
-          ctx.postId
-            ? `View the job: ${seekerJobUrl}`
-            : `View your applications: ${seekerApplicationsUrl}`,
-        ]),
-        html: emailHtmlTemplate({
-          siteUrl,
-          preheader: job
-            ? `You were shortlisted for ${job} at ${actor}.`
-            : `You were shortlisted by ${actor}.`,
-          eyebrow: "Good news",
-          heading: "You were shortlisted",
-          recipientName: ctx.recipientName,
-          paragraphs: [
-            job
-              ? `Good news: ${actor} shortlisted you for ${job}. They can now see your full profile and CV. Keep an eye on your messages, they may reach out soon.`
-              : `Good news: ${actor} shortlisted you for a job you applied to. They can now see your full profile and CV. Keep an eye on your messages, they may reach out soon.`,
-          ],
-          jobCard,
-          ctaLabel: ctx.postId ? "View job" : "View your applications",
-          ctaUrl: seekerJobUrl ?? seekerApplicationsUrl,
-        }),
-      };
-    case "application_rejected":
-      return {
-        subject: jobTitle
-          ? `Update on your application for ${jobTitle}`
-          : "Update on your application",
-        body: withFooter(siteUrl, [
-          jobTitle
-            ? `Thanks for applying for ${jobTitle} at ${actorName}. They have decided to move forward with other candidates this time. New jobs are added often, take a look at the latest roles near you.`
-            : `Thanks for applying with ${actorName}. They have decided to move forward with other candidates this time. New jobs are added often, take a look at the latest roles near you.`,
-          `Browse jobs: ${seekerJobsUrl}`,
-        ]),
-        html: emailHtmlTemplate({
-          siteUrl,
-          preheader: job
-            ? `Update on your application for ${job}.`
-            : "Update on your application.",
-          eyebrow: "Application update",
-          heading: "Update on your application",
-          recipientName: ctx.recipientName,
-          paragraphs: [
-            job
-              ? `Thanks for applying for ${job} at ${actor}. They have decided to move forward with other candidates this time. New jobs are added often, take a look at the latest roles near you.`
-              : `Thanks for applying with ${actor}. They have decided to move forward with other candidates this time. New jobs are added often, take a look at the latest roles near you.`,
-          ],
-          ctaLabel: "Browse jobs",
-          ctaUrl: seekerJobsUrl,
         }),
       };
     case "invite": {
