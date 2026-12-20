@@ -194,27 +194,36 @@ const UserProfile = () => {
     let cancelled = false;
     (async () => {
       setLoadingProfile(true);
-      const [{ data: prof, error: profErr }, posts, exps, skillsRes, resumeExists] = await Promise.all([
-        fetchProfileRow(userId, PUBLIC_PROFILE_SELECT),
-        fetchUserPosts(userId),
-        fetchUserExperiences(userId),
-        supabase.from("user_skills").select("id, name").eq("user_id", userId).order("created_at", { ascending: true }),
-        fetchCandidateHasResume(userId),
-      ]);
-      if (cancelled) return;
-      if (profErr) console.error("UserProfile profile fetch error", profErr);
+      try {
+        // Every input falls back on failure instead of rejecting
+        // the batch: one failed lookup (for example the CV signal
+        // RPC) must never leave the page stuck or crashed. The
+        // view determination then runs on whatever signals loaded.
+        const [{ data: prof, error: profErr }, posts, exps, skillsRes, resumeExists] = await Promise.all([
+          fetchProfileRow(userId, PUBLIC_PROFILE_SELECT).catch(() => ({ data: null, error: null })),
+          fetchUserPosts(userId).catch(() => [] as VideoPost[]),
+          fetchUserExperiences(userId).catch(() => [] as Experience[]),
+          Promise.resolve(
+            supabase.from("user_skills").select("id, name").eq("user_id", userId).order("created_at", { ascending: true }),
+          ).catch(() => ({ data: [] as { id: string; name: string }[], error: null })),
+          fetchCandidateHasResume(userId).catch(() => false),
+        ]);
+        if (cancelled) return;
+        if (profErr) console.error("UserProfile profile fetch error", profErr);
 
-      setHasResume(resumeExists);
-      setProfile(prof ?? null);
-      setUserPosts(posts);
-      setUserExperiences(exps);
-      setUserSkills(
-        (skillsRes.data || []).map((row: { id: string; name: string }) => ({
-          id: row.id,
-          name: row.name,
-        }))
-      );
-      setLoadingProfile(false);
+        setHasResume(resumeExists);
+        setProfile(prof ?? null);
+        setUserPosts(posts);
+        setUserExperiences(exps);
+        setUserSkills(
+          (skillsRes.data || []).map((row: { id: string; name: string }) => ({
+            id: row.id,
+            name: row.name,
+          }))
+        );
+      } finally {
+        if (!cancelled) setLoadingProfile(false);
+      }
     })();
     return () => { cancelled = true; };
   }, [userId]);
@@ -271,13 +280,14 @@ const UserProfile = () => {
     (async () => {
       setContactAccess("loading");
       setResumeRef("");
-      const allowed = await fetchCandidateContactAccess(userId);
+      // Fail closed on any error: locked is the safe state.
+      const allowed = await fetchCandidateContactAccess(userId).catch(() => false);
       if (cancelled) return;
       if (!allowed) {
         setContactAccess("locked");
         return;
       }
-      const ref = await fetchCandidateResumeRef(userId);
+      const ref = await fetchCandidateResumeRef(userId).catch(() => "");
       if (cancelled) return;
       setResumeRef(ref);
       setContactAccess("unlocked");

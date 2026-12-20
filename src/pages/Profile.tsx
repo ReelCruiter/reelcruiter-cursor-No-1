@@ -278,6 +278,17 @@ const Profile = () => {
             </div>
           </div>
 
+          {/* One clear way into editing, beside the per-section
+              Edit shortcuts below. */}
+          <Button
+            type="button"
+            className="w-full mt-4"
+            onClick={() => setEditing(true)}
+          >
+            <Pencil className="w-4 h-4 mr-2" />
+            Edit profile
+          </Button>
+
           {/* Followers / Following / Posts */}
           {userId && (
             <div className="grid grid-cols-3 mt-5 border-t border-border/60 pt-4">

@@ -8,6 +8,7 @@ import {
   countByKind,
   feedCountLabel,
   feedCountLabelFromCounts,
+  feedLoadingLabel,
 } from "./feedCards";
 import { withApplied, selectHasApplied } from "./appliedJobs";
 
@@ -113,6 +114,15 @@ describe("feedCountLabelFromCounts (paginated totals)", () => {
         { segment: "jobs", isHiring: false, truncated: true }
       )
     ).toBe("1+ jobs found");
+  });
+});
+
+describe("feedLoadingLabel", () => {
+  it("never claims zero results while the first load is pending", () => {
+    expect(feedLoadingLabel({ segment: "jobs", isHiring: false })).toBe("Loading jobs…");
+    expect(feedLoadingLabel({ segment: "all", isHiring: false })).toBe("Loading posts…");
+    expect(feedLoadingLabel({ segment: "community", isHiring: false })).toBe("Loading posts…");
+    expect(feedLoadingLabel({ segment: "all", isHiring: true })).toBe("Loading posts…");
   });
 });
 
