@@ -26,6 +26,7 @@ import { toast } from "sonner";
 import { useUserMode } from "@/lib/userMode";
 import { Building2 } from "lucide-react";
 import VideoRecorderDialog from "@/components/VideoRecorderDialog";
+import { useModalHistory } from "@/lib/useModalHistory";
 import SecureVideo from "@/components/SecureVideo";
 import JobSeekerResumeSection from "@/components/JobSeekerResumeSection";
 import { MAX_VIDEO_BYTES, MAX_VIDEO_MB } from "@/lib/videoCompress";
@@ -52,6 +53,13 @@ const fileToDataUrl = (f: File) =>
   });
 
 const EditProfileSheet = ({ open, onOpenChange }: Props) => {
+  // Back closes the sheet and stays on Profile instead of
+  // leaving the page (audit test 13).
+  const closeSheet = useModalHistory(open, () => onOpenChange(false), "edit-profile");
+  const handleOpenChange = (next: boolean) => {
+    if (next) onOpenChange(true);
+    else closeSheet();
+  };
   const profile = useProfileStore((s) => s.profile);
   const updateProfile = useProfileStore((s) => s.updateProfile);
   const saveProfileToDb = useProfileStore((s) => s.saveProfileToDb);
@@ -164,7 +172,7 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
   };
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <Sheet open={open} onOpenChange={handleOpenChange}>
       <SheetContent side="right" className="w-full sm:max-w-xl overflow-y-auto">
         <SheetHeader>
           <SheetTitle>Edit Profile</SheetTitle>
@@ -574,7 +582,7 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
                   toast.message("Please sign in to save your profile", {
                     description: "We'll restore your edits after you sign in.",
                   });
-                  onOpenChange(false);
+                  closeSheet();
                   navigate("/signin", { state: { from: "/profile" } });
                   return;
                 }
@@ -583,7 +591,7 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
               }
               try { sessionStorage.removeItem("hr_pending_profile"); } catch {}
               toast.success("Profile saved");
-              onOpenChange(false);
+              closeSheet();
             }}
             className="w-full"
           >

@@ -3,10 +3,11 @@ import { useAuth } from "@/lib/authCache";
 import type { VideoPost } from "@/lib/models";
 import { formatJobTypeLabels, fetchPostById, dbRowToVideoPost, isEmployerPost } from "@/lib/posts";
 import { useParams, Link, useNavigate } from "react-router-dom";
-import { Heart, MessageCircle, Bookmark, MapPin, Briefcase, Clock, DollarSign, Send, ArrowLeft, Play, Share2, Trash2, MoreHorizontal, ThumbsUp, Smile, Image as ImageIcon, ChevronDown, Users, Settings2 } from "lucide-react";
+import { Heart, MessageCircle, Bookmark, MapPin, Briefcase, Clock, Euro, Send, ArrowLeft, Play, Share2, Trash2, MoreHorizontal, ThumbsUp, Smile, Image as ImageIcon, ChevronDown, Users, Settings2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import UserAvatar from "@/components/UserAvatar";
 import SecureVideo from "@/components/SecureVideo";
+import { joinLocation } from "@/lib/avatarDisplay";
 import { useSavedJobs } from "@/lib/savedJobs";
 import { addComment, deleteComment, fetchComments, fetchLikeStats, toggleCommentLike, toggleLike, type PostComment } from "@/lib/interactions";
 import { applyToPost, reapplyToPost, withdrawApplication, fetchApplicantCount, formatApplicantCount, manageJobApplicationsPath, jobListingStatus } from "@/lib/applications";
@@ -60,6 +61,7 @@ const PostDetail = () => {
   const setStatus = useAppliedJobsStore((s) => s.setStatus);
   const hydrateApplied = useAppliedJobsStore((s) => s.hydrate);
   const [applicantCount, setApplicantCount] = useState<number>(0);
+  const [videoReady, setVideoReady] = useState(false);
   const [comment, setComment] = useState("");
   const [comments, setComments] = useState<PostComment[]>([]);
   const [submitting, setSubmitting] = useState(false);
@@ -175,6 +177,11 @@ const PostDetail = () => {
   const runConfirmedApplyAction = async () => {
     if (!id || !pendingConfirm || confirmBusy) return;
     setConfirmBusy(true);
+    const reconcileCount = async () => {
+      // The displayed count always comes from the database, so
+      // seeker and employer views can never drift apart.
+      setApplicantCount(await fetchApplicantCount(id));
+    };
     try {
       if (pendingConfirm === "withdraw") {
         const previousStatus = applicationStatus;
@@ -183,11 +190,11 @@ const PostDetail = () => {
         const res = await withdrawApplication(id);
         if (!res.ok) {
           setStatus(id, previousStatus);
-          setApplicantCount((c) => c + 1);
           toast.error("Could not withdraw");
         } else {
           toast.success("Application withdrawn");
         }
+        await reconcileCount();
         return;
       }
       if (pendingConfirm === "reapply") {
@@ -197,11 +204,11 @@ const PostDetail = () => {
         const res = await reapplyToPost(id);
         if (!res.ok) {
           setStatus(id, res.stage === "withdraw" ? "rejected" : null);
-          if (res.stage === "apply") setApplicantCount((c) => Math.max(0, c - 1));
           toast.error(res.error || "Could not apply again");
         } else {
           toast.success("Application sent again");
         }
+        await reconcileCount();
         return;
       }
       setStatus(id, "new");
@@ -209,11 +216,11 @@ const PostDetail = () => {
       const res = await applyToPost(id);
       if (!res.ok) {
         setStatus(id, null);
-        setApplicantCount((c) => Math.max(0, c - 1));
         toast.error(res.error || "Could not apply");
       } else {
         toast.success("Application sent");
       }
+      await reconcileCount();
     } finally {
       setConfirmBusy(false);
       setPendingConfirm(null);
@@ -384,7 +391,8 @@ const PostDetail = () => {
               <div className="flex items-center gap-2 flex-wrap">
                 <Link
                   to={`/user/${post.userId}`}
-                  className="font-heading font-bold text-card-foreground hover:text-primary transition-colors truncate"
+                  title={post.userName}
+                  className="font-heading font-bold text-card-foreground hover:text-primary transition-colors truncate min-w-0 max-w-full"
                 >
                   {post.userName}
                 </Link>
@@ -415,9 +423,11 @@ const PostDetail = () => {
                 src={post.videoUrl}
                 poster={signedPoster}
                 streamDirectly
-                controls
+                controls={videoReady}
                 playsInline
                 preload="metadata"
+                onCanPlay={() => setVideoReady(true)}
+                onLoadedMetadata={() => setVideoReady(true)}
                 className="w-full h-full object-contain bg-black"
               />
             ) : (
@@ -439,7 +449,7 @@ const PostDetail = () => {
             <span className="flex items-center gap-1.5">
               <MapPin className="w-4 h-4" />
               <span className="flex flex-col leading-tight">
-                <span>{post.location.city}, {post.location.country}</span>
+                <span>{joinLocation(post.location.city, post.location.country)}</span>
                 {post.tag === "hiring" && post.fullAddress && (
                   <span className="text-xs text-muted-foreground/80">{post.fullAddress}</span>
                 )}
@@ -451,7 +461,7 @@ const PostDetail = () => {
             </span>
             {payLabel && (
               <span className="flex items-center gap-1.5">
-                <DollarSign className="w-4 h-4" />
+                <Euro className="w-4 h-4" />
                 {payLabel}
               </span>
             )}

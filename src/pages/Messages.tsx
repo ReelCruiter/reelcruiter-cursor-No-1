@@ -2,10 +2,10 @@ import Layout from "@/components/Layout";
 import { useState, useRef, useEffect, useMemo } from "react";
 import {
   Send, ArrowLeft, MoreHorizontal, Paperclip, Trash2, Loader2, Check, CheckCheck,
-  Search as SearchIcon, Video as VideoIcon, Smile, MessageSquarePlus, Sparkles,
-  Briefcase, Search,
+  Video as VideoIcon, Smile, MessageSquarePlus, Sparkles,
+  Briefcase,
 } from "lucide-react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import BlockReportMenu from "@/components/BlockReportMenu";
 import UserAvatar from "@/components/UserAvatar";
 import ChatAttachment from "@/components/ChatAttachment";
@@ -32,6 +32,7 @@ import {
 import { toast } from "sonner";
 import { useUserMode } from "@/lib/userMode";
 import { chatMessageDisplay } from "@/lib/maskContactDetails";
+import { initialsForName } from "@/lib/avatarDisplay";
 import { chatContactUnlocked } from "@/lib/entitlements";
 import { unblockUser } from "@/lib/safety";
 import { Button } from "@/components/ui/button";
@@ -60,13 +61,7 @@ const squarePalette = [
   "from-emerald-400 to-teal-500",
   "from-amber-400 to-orange-500",
 ];
-const initialsOf = (name?: string | null) => {
-  if (!name) return "?";
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-};
+const initialsOf = initialsForName;
 const gradientFor = (name?: string | null) => {
   if (!name) return squarePalette[0];
   let h = 0;
@@ -96,17 +91,25 @@ const Messages = () => {
   const { mode } = useUserMode();
   const isHiring = mode === "hiring";
   const { conversations, loading, currentUserId, hideConversation, refresh } = useConversations();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+  // The open conversation lives in the URL (?c=<id>) and is
+  // PUSHED, so browser back returns to the conversation list
+  // instead of leaving Messages (audit tests 4 and 11).
+  const selectedId = searchParams.get("c");
+  const openConversation = (id: string) => {
+    const params = new URLSearchParams(searchParams);
+    params.set("c", id);
+    setSearchParams(params);
+  };
+  const closeConversation = () => navigate(-1);
   const [newMsg, setNewMsg] = useState("");
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
-  const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
-  const [searchOpen, setSearchOpen] = useState(false);
   const [directChat, setDirectChat] = useState<ConversationListItem | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -172,24 +175,35 @@ const Messages = () => {
 
   const filtered = useMemo(() => {
     let list = conversations;
-    if (query.trim()) {
-      const q = query.toLowerCase();
-      list = list.filter(
-        (c) =>
-          c.otherUserName.toLowerCase().includes(q) ||
-          (c.lastMessage ?? "").toLowerCase().includes(q)
-      );
-    }
     if (filter === "unread") list = list.filter((c) => c.unreadCount > 0);
     if (filter === "video") list = list.filter((c) => isVideoPreview(c.lastMessage));
     if (filter === "people") list = list.filter((c) => !isMediaPreview(c.lastMessage));
     return list;
-  }, [conversations, query, filter]);
+  }, [conversations, filter]);
 
   const totalUnread = useMemo(
     () => conversations.reduce((n, c) => n + (c.unreadCount > 0 ? 1 : 0), 0),
     [conversations]
   );
+
+  // Cold deep link straight into a conversation (/messages?c=):
+  // seed the list entry underneath so back returns to the list
+  // instead of leaving the app.
+  const seededDeepLink = useRef(false);
+  useEffect(() => {
+    if (seededDeepLink.current) return;
+    seededDeepLink.current = true;
+    const c = searchParams.get("c");
+    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+    if (!c || idx > 0) return;
+    setSearchParams(new URLSearchParams(), { replace: true });
+    requestAnimationFrame(() => {
+      const next = new URLSearchParams();
+      next.set("c", c);
+      setSearchParams(next);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Open conversation from ?to=<userId>
   useEffect(() => {
@@ -204,12 +218,19 @@ const Messages = () => {
       }
       const { id, error } = await openConversationWithUser(currentUserId, to, mode ?? "job_seeker");
       if (error) toast.error(error);
-      else if (id) {
-        setSelectedId(id);
+      const params = new URLSearchParams(searchParams);
+      params.delete("to");
+      setSearchParams(params, { replace: true });
+      if (id) {
         refresh();
+        // Push the conversation above the list entry so back
+        // returns to the list, exactly like tapping a thread.
+        requestAnimationFrame(() => {
+          const next = new URLSearchParams();
+          next.set("c", id);
+          setSearchParams(next);
+        });
       }
-      searchParams.delete("to");
-      setSearchParams(searchParams, { replace: true });
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, currentUserId]);
@@ -255,7 +276,7 @@ const Messages = () => {
     if (error) toast.error(error);
     else {
       toast.success("Chat deleted");
-      if (selectedId === confirmDelete) setSelectedId(null);
+      if (selectedId === confirmDelete) navigate("/messages", { replace: true });
     }
     setConfirmDelete(null);
     setShowMenu(false);
@@ -330,58 +351,30 @@ const Messages = () => {
             <div className="px-5 pt-6 pb-3 bg-background">
               <div className="flex items-center justify-between">
                 <h1 className="text-[34px] leading-none font-heading font-extrabold tracking-tight">
-                  Chats
+                  Messages
                 </h1>
-                <button
-                  onClick={() => setSearchOpen((v) => !v)}
-                  className="w-10 h-10 rounded-full flex items-center justify-center text-foreground hover:bg-muted transition-colors"
-                  title="Search"
-                >
-                  <SearchIcon className="w-[22px] h-[22px]" strokeWidth={2.25} />
-                </button>
               </div>
 
-              <AnimatePresence initial={false}>
-                {searchOpen && (
-                  <motion.div
-                    initial={{ opacity: 0, height: 0, marginTop: 0 }}
-                    animate={{ opacity: 1, height: "auto", marginTop: 12 }}
-                    exit={{ opacity: 0, height: 0, marginTop: 0 }}
-                    className="overflow-hidden"
+              <div className="flex gap-1.5 mt-3 overflow-x-auto no-scrollbar -mx-1 px-1 pb-1">
+                {([
+                  { id: "all", label: "All" },
+                  { id: "unread", label: `Unread${totalUnread ? ` · ${totalUnread}` : ""}` },
+                  { id: "video", label: "Video" },
+                  { id: "people", label: isHiring ? "Candidates" : "Recruiters" },
+                ] as Array<{ id: Filter; label: string }>).map((f) => (
+                  <button
+                    key={f.id}
+                    onClick={() => setFilter(f.id)}
+                    className={`shrink-0 px-3 py-1.5 rounded-full text-[11px] font-semibold whitespace-nowrap transition-all ${
+                      filter === f.id
+                        ? "bg-foreground text-background shadow-sm"
+                        : "bg-muted/50 text-muted-foreground hover:bg-muted"
+                    }`}
                   >
-                    <div className="relative">
-                      <SearchIcon className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
-                      <input
-                        autoFocus
-                        value={query}
-                        onChange={(e) => setQuery(e.target.value)}
-                        placeholder="Search chats"
-                        className="w-full h-10 pl-10 pr-4 rounded-full bg-muted/70 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
-                      />
-                    </div>
-                    <div className="flex gap-1.5 mt-3 overflow-x-auto no-scrollbar -mx-1 px-1">
-                      {([
-                        { id: "all", label: "All" },
-                        { id: "unread", label: `Unread${totalUnread ? ` · ${totalUnread}` : ""}` },
-                        { id: "video", label: "Video" },
-                        { id: "people", label: isHiring ? "Candidates" : "Recruiters" },
-                      ] as Array<{ id: Filter; label: string }>).map((f) => (
-                        <button
-                          key={f.id}
-                          onClick={() => setFilter(f.id)}
-                          className={`px-3 py-1.5 rounded-full text-[11px] font-semibold whitespace-nowrap transition-all ${
-                            filter === f.id
-                              ? "bg-foreground text-background shadow-sm"
-                              : "bg-muted/50 text-muted-foreground hover:bg-muted"
-                          }`}
-                        >
-                          {f.label}
-                        </button>
-                      ))}
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+                    {f.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* List */}
@@ -404,11 +397,11 @@ const Messages = () => {
                     <Sparkles className="w-7 h-7 text-primary" />
                   </div>
                   <p className="text-sm font-semibold text-foreground mb-1">
-                    {query || filter !== "all" ? "No matches" : "Your inbox is empty"}
+                    {filter !== "all" ? "No matches" : "Your inbox is empty"}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {query || filter !== "all"
-                      ? "Try a different search or filter."
+                    {filter !== "all"
+                      ? "Try a different filter."
                       : emptyInboxHint}
                   </p>
                 </div>
@@ -437,7 +430,7 @@ const Messages = () => {
                         exit={{ opacity: 0, x: -20 }}
                         transition={{ delay: Math.min(idx * 0.02, 0.2), duration: 0.2 }}
                         whileTap={{ scale: 0.985 }}
-                        onClick={() => setSelectedId(conv.id)}
+                        onClick={() => openConversation(conv.id)}
                         className={`w-full px-5 py-3.5 flex items-start gap-4 text-left border-b border-border/60 transition-colors ${
                           active ? "bg-muted/60" : "hover:bg-muted/40"
                         }`}
@@ -492,7 +485,7 @@ const Messages = () => {
                 {/* Sticky chat header */}
                 <div className="px-3 sm:px-5 py-3 border-b border-border/60 flex items-center gap-1 sm:gap-2 bg-card/80 backdrop-blur-md sticky top-0 z-10">
                   <button
-                    onClick={() => setSelectedId(null)}
+                    onClick={closeConversation}
                     className="sm:hidden p-1.5 text-muted-foreground hover:text-foreground rounded-full hover:bg-muted"
                   >
                     <ArrowLeft className="w-5 h-5" />
@@ -512,7 +505,10 @@ const Messages = () => {
                       )}
                     </div>
                     <div className="min-w-0">
-                      <p className="font-heading font-bold text-sm text-card-foreground group-hover:text-primary transition-colors truncate">
+                      <p
+                        className="font-heading font-bold text-sm text-card-foreground group-hover:text-primary transition-colors truncate"
+                        title={selected.otherUserName}
+                      >
                         {selected.otherUserName}
                       </p>
                       <p className="text-[11px] text-muted-foreground flex items-center gap-1">

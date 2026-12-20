@@ -106,6 +106,10 @@ interface ProfileStore {
   posts: VideoPost[];
   userId: string | null;
   loading: boolean;
+  /** True once the first profile load finished (success or
+   * failure). Pages show skeletons until then instead of
+   * placeholder names and counts. */
+  profileLoaded: boolean;
   // hydration / persistence
   loadProfileFromDb: () => Promise<void>;
   saveProfileToDb: () => Promise<{ error: string | null }>;
@@ -256,6 +260,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
   posts: [],
   userId: null,
   loading: false,
+  profileLoaded: false,
   resumeText: "",
   setResumeText: (text) => set({ resumeText: text }),
 
@@ -263,13 +268,13 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
     set({ loading: true });
     const userId = await awaitCurrentUserId();
     if (!userId) {
-      set({ loading: false, userId: null });
+      set({ loading: false, userId: null, profileLoaded: true });
       return;
     }
     const { data, error } = await fetchProfileRow(userId, OWN_PROFILE_SELECT);
     if (error) {
       console.error("loadProfileFromDb error", error);
-      set({ loading: false, userId });
+      set({ loading: false, userId, profileLoaded: true });
       return;
     }
     const { city, country } = parseLocation(data?.location);
@@ -319,6 +324,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
     set((s) => ({
       userId,
       loading: false,
+      profileLoaded: true,
       resumeText: s.resumeText || loadCachedResumeText(userId),
       profile: {
         ...s.profile,

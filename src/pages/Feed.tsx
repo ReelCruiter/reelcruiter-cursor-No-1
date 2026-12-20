@@ -14,6 +14,8 @@ import { useState, useMemo, useEffect } from "react";
 import { Search, SlidersHorizontal, X, MapPin, Briefcase, Tag, Users, Sparkles, Rss } from "lucide-react";
 import { useUserMode } from "@/lib/userMode";
 import { useFeedSearchStore } from "@/lib/feedSearchStore";
+import { useModalHistory } from "@/lib/useModalHistory";
+import { formatLocationLabel, titleCaseName } from "@/lib/avatarDisplay";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   TOPBAR_HEIGHT_VAR,
@@ -75,10 +77,14 @@ const Feed = () => {
   const setSearch = useFeedSearchStore((s) => s.setSearch);
   // Step 4.2: one filter state for both roles (role, distance,
   // availability, job type, languages, has video, country/city).
-  const [filters, setFilters] = useState<FeedFilters>(EMPTY_FILTERS);
-  const patchFilters = (patch: Partial<FeedFilters>) =>
-    setFilters((f) => ({ ...f, ...patch }));
+  // Filters live in the shared store so back from a profile
+  // restores the exact search and filtered results.
+  const filters = useFeedSearchStore((s) => s.filters);
+  const patchFilters = useFeedSearchStore((s) => s.patchFilters);
+  const setFilters = useFeedSearchStore((s) => s.setFilters);
   const [showFilters, setShowFilters] = useState(false);
+  // Back closes the filter panel instead of leaving the Feed.
+  const closeFilters = useModalHistory(showFilters, () => setShowFilters(false), "feed-filters");
   const [authorMeta, setAuthorMeta] = useState<Record<string, AuthorMeta>>({});
   const [seekers, setSeekers] = useState<SeekerProfile[]>([]);
   const [seekersLoading, setSeekersLoading] = useState(false);
@@ -317,7 +323,7 @@ const Feed = () => {
   }, [seekers, search, isHiring, filters, seekerPostMeta, viewerCity]);
 
   const clearFilters = () => {
-    setFilters(EMPTY_FILTERS);
+    useFeedSearchStore.getState().clearFilters();
     setSearch("");
   };
 
@@ -338,7 +344,7 @@ const Feed = () => {
             button at the right end on mobile. Desktop keeps its
             Filters button row below (Step 4.2). */}
         <div className="flex items-center gap-2">
-        <div className="flex items-center gap-2 overflow-x-auto -mx-1 px-1 pb-1 flex-1 min-w-0">
+        <div className="flex items-center gap-2 overflow-x-auto -mx-1 pl-1 pr-4 pb-1 flex-1 min-w-0 scroll-smooth">
           {(isHiring
             ? ([
                 { id: "all", label: "All Posts" },
@@ -369,7 +375,7 @@ const Feed = () => {
           })}
         </div>
         <button
-          onClick={() => setShowFilters(!showFilters)}
+          onClick={() => (showFilters ? closeFilters() : setShowFilters(true))}
           className={`sm:hidden relative shrink-0 w-9 h-9 rounded-full flex items-center justify-center transition-all active:scale-95 ${
             showFilters || hasActiveFilters
               ? "bg-primary text-primary-foreground"
@@ -418,7 +424,7 @@ const Feed = () => {
             gap there. */}
         <div className="hidden sm:flex items-center justify-end gap-2 mb-5">
           <button
-            onClick={() => setShowFilters(!showFilters)}
+            onClick={() => (showFilters ? closeFilters() : setShowFilters(true))}
             className={`flex shrink-0 items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all active:scale-95 ${
               showFilters || hasActiveFilters
                 ? "bg-primary text-primary-foreground chip-shadow"
@@ -592,13 +598,18 @@ const Feed = () => {
                 <VideoPostCard key={post.id} post={post} />
               ))}
             </div>
-            {filtered.length === 0 && (
+            {filtered.length === 0 && filteredSeekers.length === 0 && (
               <EmptyState
                 icon={Users}
-                title="No posts yet"
-                description="Candidates and recruiters will appear here as they share videos."
-                actionLabel="Create a post"
-                actionTo="/upload"
+                title={hasActiveFilters || search ? "No matches" : "No posts yet"}
+                description={
+                  hasActiveFilters || search
+                    ? "No posts or candidates match your search and filters."
+                    : "Candidates and recruiters will appear here as they share videos."
+                }
+                {...(hasActiveFilters || search
+                  ? { actionLabel: "Clear filters", onAction: clearFilters }
+                  : { actionLabel: "Create a post", actionTo: "/upload" })}
               />
             )}
               </>
@@ -624,7 +635,7 @@ const Feed = () => {
                     <UserAvatar src={s.avatar_url} name={s.full_name || "Member"} className="w-12 h-12 flex-shrink-0" />
                     <div className="min-w-0 flex-1">
                       <p className="font-heading font-bold text-sm text-card-foreground truncate">
-                        {s.full_name || "Member"}
+                        {titleCaseName(s.full_name) || "Member"}
                       </p>
                       <p className="text-[11px] text-muted-foreground mt-0.5">Job seeker profile</p>
                       {s.user_id !== userId && (
@@ -632,7 +643,7 @@ const Feed = () => {
                       )}
                       {s.location && (
                         <p className="text-[11px] text-muted-foreground flex items-center gap-1 mt-0.5">
-                          <MapPin className="w-3 h-3" /> {s.location}
+                          <MapPin className="w-3 h-3" /> {formatLocationLabel(s.location)}
                         </p>
                       )}
                       {s.bio && (

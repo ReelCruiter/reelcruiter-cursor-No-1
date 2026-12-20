@@ -1,43 +1,54 @@
-import { lazy, Suspense } from "react";
+import { Suspense } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import PageLoader from "@/components/PageLoader";
 import RequireAuth from "./components/RequireAuth.tsx";
 import LastActivePing from "./components/LastActivePing.tsx";
 import NotificationListener from "./components/NotificationListener.tsx";
 import AgeGate from "./components/AgeGate.tsx";
 
-const Landing = lazy(() => import("./pages/Landing.tsx"));
-const Feed = lazy(() => import("./pages/Feed.tsx"));
-const Profile = lazy(() => import("./pages/Profile.tsx"));
-const Upload = lazy(() => import("./pages/Upload.tsx"));
-const Messages = lazy(() => import("./pages/Messages.tsx"));
-const Notifications = lazy(() => import("./pages/Notifications.tsx"));
-const PostDetail = lazy(() => import("./pages/PostDetail.tsx"));
-const UserProfile = lazy(() => import("./pages/UserProfile.tsx"));
-const SignIn = lazy(() => import("./pages/SignIn.tsx"));
-const SignUp = lazy(() => import("./pages/SignUp.tsx"));
-const ForgotPassword = lazy(() => import("./pages/ForgotPassword.tsx"));
-const ResetPassword = lazy(() => import("./pages/ResetPassword.tsx"));
-const VerifyEmail = lazy(() => import("./pages/VerifyEmail.tsx"));
-const Onboarding = lazy(() => import("./pages/Onboarding.tsx"));
-const Settings = lazy(() => import("./pages/Settings.tsx"));
-const SavedJobs = lazy(() => import("./pages/SavedJobs.tsx"));
-const Applications = lazy(() => import("./pages/Applications.tsx"));
-const MyJobs = lazy(() => import("./pages/MyJobs.tsx"));
-const JobApplications = lazy(() => import("./pages/JobApplications.tsx"));
-const NotFound = lazy(() => import("./pages/NotFound.tsx"));
-const Terms = lazy(() => import("./pages/legal/Terms.tsx"));
-const Privacy = lazy(() => import("./pages/legal/Privacy.tsx"));
-const Cookies = lazy(() => import("./pages/legal/Cookies.tsx"));
-const About = lazy(() => import("./pages/legal/About.tsx"));
-const Contact = lazy(() => import("./pages/legal/Contact.tsx"));
+const Landing = lazyWithRetry(() => import("./pages/Landing.tsx"));
+const Feed = lazyWithRetry(() => import("./pages/Feed.tsx"));
+const Profile = lazyWithRetry(() => import("./pages/Profile.tsx"));
+const Upload = lazyWithRetry(() => import("./pages/Upload.tsx"));
+const Messages = lazyWithRetry(() => import("./pages/Messages.tsx"));
+const Notifications = lazyWithRetry(() => import("./pages/Notifications.tsx"));
+const PostDetail = lazyWithRetry(() => import("./pages/PostDetail.tsx"));
+const UserProfile = lazyWithRetry(() => import("./pages/UserProfile.tsx"));
+const SignIn = lazyWithRetry(() => import("./pages/SignIn.tsx"));
+const SignUp = lazyWithRetry(() => import("./pages/SignUp.tsx"));
+const ForgotPassword = lazyWithRetry(() => import("./pages/ForgotPassword.tsx"));
+const ResetPassword = lazyWithRetry(() => import("./pages/ResetPassword.tsx"));
+const VerifyEmail = lazyWithRetry(() => import("./pages/VerifyEmail.tsx"));
+const Onboarding = lazyWithRetry(() => import("./pages/Onboarding.tsx"));
+const Settings = lazyWithRetry(() => import("./pages/Settings.tsx"));
+const SavedJobs = lazyWithRetry(() => import("./pages/SavedJobs.tsx"));
+const Applications = lazyWithRetry(() => import("./pages/Applications.tsx"));
+const MyJobs = lazyWithRetry(() => import("./pages/MyJobs.tsx"));
+const JobApplications = lazyWithRetry(() => import("./pages/JobApplications.tsx"));
+const NotFound = lazyWithRetry(() => import("./pages/NotFound.tsx"));
+const Terms = lazyWithRetry(() => import("./pages/legal/Terms.tsx"));
+const Privacy = lazyWithRetry(() => import("./pages/legal/Privacy.tsx"));
+const Cookies = lazyWithRetry(() => import("./pages/legal/Cookies.tsx"));
+const About = lazyWithRetry(() => import("./pages/legal/About.tsx"));
+const Contact = lazyWithRetry(() => import("./pages/legal/Contact.tsx"));
 
 const queryClient = new QueryClient();
+
+/**
+ * Route-level error boundary: a crash on one page shows a
+ * retry card for that page only and resets on navigation,
+ * instead of leaving a blank screen until a manual reload.
+ */
+const RouteErrorBoundary = ({ children }: { children: React.ReactNode }) => {
+  const location = useLocation();
+  return <ErrorBoundary key={location.pathname}>{children}</ErrorBoundary>;
+};
 
 const App = () => (
   <ErrorBoundary>
@@ -49,6 +60,7 @@ const App = () => (
             <LastActivePing />
             <NotificationListener />
             <AgeGate />
+            <RouteErrorBoundary>
             <Suspense fallback={<PageLoader />}>
               <Routes>
                 <Route path="/" element={<Landing />} />
@@ -78,6 +90,7 @@ const App = () => (
                 <Route path="*" element={<NotFound />} />
               </Routes>
             </Suspense>
+            </RouteErrorBoundary>
           </BrowserRouter>
         </TooltipProvider>
       </QueryClientProvider>

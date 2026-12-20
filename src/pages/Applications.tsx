@@ -1,8 +1,8 @@
 import Layout from "@/components/Layout";
 import UserAvatar from "@/components/UserAvatar";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { Loader2, Briefcase, MapPin, MessageSquare, ChevronRight } from "lucide-react";
+import { Loader2, Briefcase, MapPin, MessageSquare, ChevronRight, ArrowLeft } from "lucide-react";
 import { fetchMyApplications, type MyApplication } from "@/lib/applications";
 import { Button } from "@/components/ui/button";
 import { formatRelativeTime } from "@/lib/time";
@@ -23,6 +23,7 @@ const statusLabel: Record<string, string> = {
 };
 
 const Applications = () => {
+  const navigate = useNavigate();
   const [items, setItems] = useState<MyApplication[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -38,6 +39,13 @@ const Applications = () => {
   return (
     <Layout>
       <div className="container py-8 max-w-3xl">
+        <button
+          onClick={() => navigate(-1)}
+          className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground mb-4 transition-colors"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Back
+        </button>
         <div className="mb-6">
           <h1 className="text-3xl font-heading font-bold text-foreground flex items-center gap-2">
             <Briefcase className="w-7 h-7" /> My Applications
@@ -78,7 +86,7 @@ const Applications = () => {
                 </Link>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <Link
                         to={`/post/${a.postId}`}
                         className="font-heading font-bold text-card-foreground hover:text-primary transition-colors block truncate"
@@ -93,7 +101,7 @@ const Applications = () => {
                       </Link>
                     </div>
                     <span
-                      className={`text-[10px] font-bold uppercase tracking-wide rounded-full px-2 py-0.5 flex-shrink-0 ${
+                      className={`text-[10px] font-bold uppercase tracking-wide rounded-full px-2 py-0.5 flex-shrink-0 whitespace-nowrap ${
                         statusStyles[a.status] || statusStyles.new
                       }`}
                     >

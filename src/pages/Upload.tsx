@@ -12,7 +12,7 @@ import {
   Briefcase,
   Users,
   Sparkles,
-  DollarSign,
+  Euro,
   Building2,
   RotateCcw,
 } from "lucide-react";
@@ -343,8 +343,8 @@ const OpenToWorkForm = () => {
   return (
     <form onSubmit={submit} className="space-y-6">
       <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 px-4 py-3 flex items-center gap-2">
-        <span className="text-[10px] tracking-wide font-bold bg-emerald-500 text-white px-2 py-0.5 rounded-full">
-          OPEN TO WORK
+        <span className="text-[10px] tracking-wide font-bold bg-emerald-500 text-white px-2 py-0.5 rounded-full whitespace-nowrap shrink-0">
+          Open to work
         </span>
         <p className="text-xs text-muted-foreground">Tell employers what you're looking for.</p>
       </div>
@@ -455,7 +455,7 @@ const OpenToWorkForm = () => {
 
         <div>
           <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground mb-1.5">
-            <DollarSign className="w-3 h-3" /> Salary expectation <span className="font-normal text-muted-foreground/70">(range)</span>
+            <Euro className="w-3 h-3" /> Salary expectation <span className="font-normal text-muted-foreground/70">(range)</span>
           </label>
           <div className="grid grid-cols-[80px_1fr_1fr_90px] gap-2">
             <select
@@ -753,10 +753,7 @@ const HiringForm = ({ editId }: { editId?: string }) => {
 
   return (
     <form onSubmit={submit} className="space-y-6">
-      <div className="rounded-xl bg-hiring/10 border border-hiring/30 px-4 py-3 flex items-center gap-2">
-        <span className="text-[10px] tracking-wide font-bold bg-hiring text-hiring-foreground px-2 py-0.5 rounded-full">
-          Post a job
-        </span>
+      <div className="rounded-xl bg-hiring/10 border border-hiring/30 px-4 py-3">
         <p className="text-xs text-muted-foreground">Post a vacancy and reach the right candidates.</p>
       </div>
 
@@ -901,7 +898,7 @@ const HiringForm = ({ editId }: { editId?: string }) => {
 
         <div>
           <label className="flex items-center gap-1.5 text-sm font-medium text-foreground mb-2">
-            <DollarSign className="w-4 h-4" /> Pay <span className="text-xs text-muted-foreground font-normal">(optional)</span>
+            <Euro className="w-4 h-4" /> Pay <span className="text-xs text-muted-foreground font-normal">(optional)</span>
           </label>
           <div className="grid grid-cols-[1fr_auto] gap-2">
             <Input
@@ -1099,7 +1096,7 @@ const UploadPage = () => {
 
   return (
     <Layout>
-      <div className="container py-8 max-w-2xl">
+      <div className="container pt-8 pb-28 lg:pb-8 max-w-2xl">
         <h1 className="text-3xl font-heading font-bold text-foreground">
           {editId ? "Edit job" : "Create a post"}
         </h1>

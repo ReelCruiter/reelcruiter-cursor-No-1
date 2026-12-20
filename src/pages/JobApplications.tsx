@@ -13,7 +13,7 @@ import {
   MapPin,
   Calendar,
   Clock,
-  DollarSign,
+  Euro,
   Pencil,
   ExternalLink,
   PauseCircle,
@@ -464,7 +464,7 @@ const JobApplications = () => {
                 )}
                 {payLabel && (
                   <li className="flex items-center gap-2">
-                    <DollarSign className="w-3.5 h-3.5 flex-shrink-0" />
+                    <Euro className="w-3.5 h-3.5 flex-shrink-0" />
                     {payLabel}
                   </li>
                 )}
@@ -507,7 +507,7 @@ const JobApplications = () => {
             </select>
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-hide mb-3 pb-1">
+          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-hide mb-3 pb-1 pr-4 scroll-smooth">
             {filterTabs.map((t) => (
               <button
                 key={t.key}
@@ -619,17 +619,16 @@ const JobApplications = () => {
                               <X className="w-3.5 h-3.5" /> Reject
                             </Button>
                           )}
-                          {a.status !== "viewed" && (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              className="h-8 text-muted-foreground"
-                              onClick={() => setStatus(a.id, "viewed")}
-                            >
-                              Mark reviewed
-                            </Button>
-                          )}
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-8 text-muted-foreground ml-auto"
+                            disabled={a.status === "viewed"}
+                            onClick={() => setStatus(a.id, "viewed")}
+                          >
+                            {a.status === "viewed" ? "Reviewed" : "Mark reviewed"}
+                          </Button>
                         </div>
                       </div>
                     </div>

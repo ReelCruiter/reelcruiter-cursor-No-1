@@ -9,6 +9,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import type { ConfirmationCopy } from "@/lib/confirmActions";
+import { useModalHistory } from "@/lib/useModalHistory";
 
 interface Props {
   open: boolean;
@@ -33,8 +34,14 @@ export default function ConfirmActionDialog({
   busy = false,
   onConfirm,
 }: Props) {
+  // Back cancels the dialog instead of leaving the page.
+  const closeDialog = useModalHistory(open, () => onOpenChange(false), "confirm-action");
+  const handleOpenChange = (next: boolean) => {
+    if (next) onOpenChange(true);
+    else closeDialog();
+  };
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
+    <AlertDialog open={open} onOpenChange={handleOpenChange}>
       <AlertDialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-md">
         <AlertDialogHeader>
           <AlertDialogTitle>{copy.title}</AlertDialogTitle>

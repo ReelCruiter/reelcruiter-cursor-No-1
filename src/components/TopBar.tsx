@@ -18,6 +18,7 @@ import {
   topBarSearchMode,
 } from "@/lib/navTabs";
 import { cn } from "@/lib/utils";
+import { requestTabSwitch } from "@/lib/tabNavigation";
 
 /**
  * Step 4.1 top bar: logo, the search field, and the profile
@@ -47,6 +48,7 @@ const TopBar = () => {
   const setSearch = useFeedSearchStore((s) => s.setSearch);
   const clearSearch = useFeedSearchStore((s) => s.clearSearch);
   const [uid, setUid] = useState<string | null>(null);
+  const [uidResolved, setUidResolved] = useState(false);
   const [hidden, setHidden] = useState(false);
   const lastY = useRef(0);
   const hiddenRef = useRef(false);
@@ -58,7 +60,10 @@ const TopBar = () => {
   useEffect(() => {
     let cancelled = false;
     void awaitCurrentUserId().then((id) => {
-      if (!cancelled) setUid(id);
+      if (!cancelled) {
+        setUid(id);
+        setUidResolved(true);
+      }
     });
     return () => {
       cancelled = true;
@@ -66,10 +71,13 @@ const TopBar = () => {
   }, []);
 
   // A signed-out top bar leaves no stale query behind for the
-  // next account that signs in on this device.
+  // next account that signs in on this device. Only clear once
+  // auth has resolved: clearing on mount (uid still null) wiped
+  // the query on every page change, so back from a profile lost
+  // the candidate search.
   useEffect(() => {
-    if (!uid) clearSearch();
-  }, [uid, clearSearch]);
+    if (uidResolved && !uid) clearSearch();
+  }, [uid, uidResolved, clearSearch]);
 
   useEffect(() => {
     if (!uid) return;
@@ -151,7 +159,7 @@ const TopBar = () => {
           value={search}
           onChange={setSearch}
           onClear={clearSearch}
-          onJump={() => navigate(feedSearchTarget(location.search), { replace: true })}
+          onJump={() => requestTabSwitch(feedSearchTarget(location.search))}
           inputRef={searchInputRef}
           onFocusChange={handleSearchFocusChange}
         />
@@ -159,7 +167,7 @@ const TopBar = () => {
         {searchMode === "jump" && (
           <button
             type="button"
-            onClick={() => navigate(feedFiltersTarget(location.search), { replace: true })}
+            onClick={() => requestTabSwitch(feedFiltersTarget(location.search))}
             className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center bg-muted text-foreground hover:bg-muted/70 transition-all active:scale-95"
             aria-label="Open filters"
           >
@@ -170,6 +178,10 @@ const TopBar = () => {
         <Link
           to="/profile"
           replace
+          onClick={(e) => {
+            e.preventDefault();
+            requestTabSwitch("/profile");
+          }}
           className="shrink-0 ml-auto lg:ml-0 rounded-full focus:outline-none focus:ring-2 focus:ring-primary/30"
           aria-label={`Profile, ${displayName}`}
         >
