@@ -140,7 +140,7 @@ export default function Landing() {
                   {demo.audience}
                 </h3>
                 <DemoVideo demo={demo} preload="none" className="mt-4" />
-                <p className="mx-auto mt-3 max-w-[300px] text-xs leading-snug text-muted-foreground sm:text-sm">
+                <p className="mx-auto mt-3 max-w-[300px] text-xs leading-snug text-muted-foreground sm:text-sm sm:text-balance">
                   {demo.caption}
                 </p>
               </div>

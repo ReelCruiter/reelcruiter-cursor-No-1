@@ -132,6 +132,13 @@ const Feed = () => {
   }, [segmentParam, isHiring]);
 
   const chooseSegment = (next: FeedSegment) => {
+    // A segment switch is a new list, so start it at the top
+    // instead of keeping the previous list's scroll position
+    // and landing mid-card under the sticky tabs (2026-12-20
+    // desktop audit; mobile chips shared the behaviour). The
+    // back-navigation anchor restore is untouched: it only
+    // runs on mount, never on a chip tap.
+    if (next !== segment) window.scrollTo(0, 0);
     setSegment(next);
     setSearchParams(
       (prev) => {
@@ -486,7 +493,7 @@ const Feed = () => {
             the top bar search. The Feed renders no search field
             of its own: the top bar search is the real one. */}
         <div
-          className="sticky z-20 -mx-4 sm:mx-0 px-4 sm:px-0 py-1.5 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 mb-2 transition-[top] duration-200"
+          className="sticky z-20 -mx-4 sm:mx-0 px-4 sm:px-0 py-1.5 bg-background mb-2 transition-[top] duration-200"
           style={{ top: `var(${TOPBAR_HEIGHT_VAR}, 0px)` }}
         >
         {/* Segment filter bar, role-aware, with the filter
@@ -498,7 +505,11 @@ const Feed = () => {
             12px text with 16px horizontal padding plus two 6px
             gaps measure about 271px. Narrower screens fall back
             to the scroll row with its end spacer. */}
-        <div className="flex items-center gap-2 sm:gap-3">
+        {/* From sm up the tabs, Filters row and cards share the
+            same 640px column edge; before this the tab row ran
+            the full container width and started far left of the
+            cards on desktop (2026-12-20 audit). */}
+        <div className="flex items-center gap-2 sm:gap-3 sm:max-w-[640px] sm:mx-auto">
         <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pl-1 pr-2 pb-1 flex-1 min-w-0 scroll-smooth snap-x scroll-px-1">
           {(isHiring
             ? ([
@@ -553,7 +564,7 @@ const Feed = () => {
 
         {/* Step 4.2: removable chips for every active filter */}
         {chips.length > 0 && (
-          <div className="flex items-center gap-2 flex-wrap mb-4" aria-label="Active filters">
+          <div className="flex items-center gap-2 flex-wrap mb-4 sm:max-w-[640px] sm:mx-auto" aria-label="Active filters">
             {chips.map((chip) => (
               <span
                 key={chip.key}
@@ -580,7 +591,7 @@ const Feed = () => {
             mobile opens filters from the button at the right end
             of the chips row, so this row must not leave an empty
             gap there. */}
-        <div className="hidden sm:flex items-center justify-end gap-2 mb-5">
+        <div className="hidden sm:flex items-center justify-end gap-2 mb-5 sm:max-w-[640px] sm:mx-auto">
           <button
             onClick={() => (showFilters ? closeFilters() : setShowFilters(true))}
             className={`flex shrink-0 items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all active:scale-95 ${
@@ -602,7 +613,7 @@ const Feed = () => {
         {/* Filter panel (Step 4.2: role, distance, availability,
             job type, languages, has video, country and city) */}
         {showFilters && (
-          <div className="bg-card rounded-xl p-5 card-shadow mb-6 space-y-4">
+          <div className="bg-card rounded-xl p-5 card-shadow mb-6 space-y-4 lg:max-w-[880px] lg:mx-auto">
             <div className="flex items-center justify-between">
               <h3 className="font-heading font-bold text-sm text-card-foreground">Filter Results</h3>
               {hasActiveFilters && (
@@ -743,7 +754,7 @@ const Feed = () => {
         {isHiring ? (
           <>
             {/* Employer feed: Open to Work first, then Hiring + Community */}
-            <p className="text-xs text-muted-foreground mb-3">
+            <p className="text-xs text-muted-foreground mb-3 sm:max-w-[640px] sm:mx-auto">
               {countLabel}
             </p>
             {postsLoading ? (
@@ -778,8 +789,11 @@ const Feed = () => {
               </>
             )}
 
-            {/* Candidate directory */}
-            <section className="mt-10 max-w-[640px] mx-auto">
+            {/* Candidate directory. Wider than the post column
+                from md up so the two-column cards stop
+                truncating names (2026-12-20 desktop audit:
+                640px squeezed cards to about 310px). */}
+            <section className="mt-10 max-w-[640px] md:max-w-3xl lg:max-w-[880px] mx-auto">
               <h2 className="text-sm font-heading font-bold text-foreground mb-3 flex items-center gap-1.5">
                 <Users className="w-4 h-4 text-primary" /> Candidates
               </h2>
@@ -816,7 +830,7 @@ const Feed = () => {
                   >
                     <UserAvatar src={s.avatar_url} name={s.full_name || "Member"} className="w-12 h-12 flex-shrink-0" />
                     <div className="min-w-0 flex-1">
-                      <p className="font-heading font-bold text-sm text-card-foreground truncate">
+                      <p className="font-heading font-bold text-sm text-card-foreground truncate" title={titleCaseName(s.full_name) || "Member"}>
                         {titleCaseName(s.full_name) || "Member"}
                       </p>
                       <p className="text-[11px] text-muted-foreground mt-0.5">Job seeker profile</p>

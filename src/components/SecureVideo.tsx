@@ -84,9 +84,18 @@ const SecureVideo = forwardRef<HTMLVideoElement, Props>(function SecureVideo(
   };
 
   if (loading) {
+    // Reserve the same box the video will occupy (the caller's
+    // className carries aspect-video on profile surfaces). The
+    // old w-full h-full box collapsed to a thin strip in an
+    // auto-height parent and the page jumped when the video
+    // arrived (2026-12-20 desktop audit).
     return (
       fallback ?? (
-        <div className="w-full h-full bg-black flex items-center justify-center">
+        <div
+          className={`bg-black flex items-center justify-center ${className ?? "w-full h-full"}`}
+          role="status"
+          aria-label="Loading video"
+        >
           <div className="w-8 h-8 rounded-full border-2 border-card/40 border-t-card animate-spin" />
         </div>
       )
