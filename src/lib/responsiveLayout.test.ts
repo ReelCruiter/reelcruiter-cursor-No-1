@@ -99,6 +99,20 @@ describe("messages panes", () => {
     expect(page).toContain("overflow-y-auto overflow-x-hidden pb-3");
     expect(page).toContain("overflow-y-auto overflow-x-hidden px-3");
   });
+
+  it("empty thread fits without a phantom scrollbar", () => {
+    // The scroll container is a flex column and the empty state
+    // centres with auto margins. A min-h-full empty state plus the
+    // space-y-4 margin on the scroll-anchor div overflowed the
+    // container by 16px, showing a phantom scrollbar on desktop.
+    expect(page).toContain(
+      "flex flex-col flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-3",
+    );
+    expect(page).toContain(
+      "my-auto flex flex-col items-center text-center py-6",
+    );
+    expect(page).not.toContain("min-h-full flex flex-col items-center");
+  });
 });
 
 describe("empty states and pointer-neutral copy", () => {
