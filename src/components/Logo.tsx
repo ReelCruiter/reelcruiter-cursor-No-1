@@ -46,7 +46,7 @@ function LogoMark({
       viewBox="0 0 48 48"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
-      className={cn("shrink-0", className)}
+      className={cn("block shrink-0", className)}
       aria-hidden
     >
       <rect

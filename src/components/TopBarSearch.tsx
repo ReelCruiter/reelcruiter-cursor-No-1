@@ -18,7 +18,7 @@ interface TopBarSearchProps {
 }
 
 const fieldClasses =
-  "relative flex-1 min-w-0 max-w-md rounded-2xl border-2 border-border bg-muted/80 shadow-sm dark:bg-muted dark:border-border";
+  "relative flex-1 min-w-0 max-w-md h-10 rounded-2xl border-2 border-border bg-muted/80 shadow-sm dark:bg-muted dark:border-border";
 
 /**
  * The top bar search. On the Feed page ("live") this is the real
@@ -48,17 +48,17 @@ const TopBarSearch = ({
       <button
         type="button"
         onClick={onJump}
-        className={`${fieldClasses} text-left pl-9 sm:pl-11 pr-3 py-2 text-[11px] sm:text-sm leading-snug text-muted-foreground hover:border-primary/40 focus:outline-none focus:border-primary/40 focus:ring-2 focus:ring-primary/20 truncate`}
+        className={`${fieldClasses} flex items-center text-left pl-9 sm:pl-11 pr-3 text-[11px] sm:text-sm leading-snug text-muted-foreground hover:border-primary/40 focus:outline-none focus:border-primary/40 focus:ring-2 focus:ring-primary/20`}
         aria-label="Search"
       >
         <Icon className={iconClasses} />
-        {placeholder}
+        <span className="truncate">{placeholder}</span>
       </button>
     );
   }
 
   return (
-    <div className={fieldClasses}>
+    <div className={`${fieldClasses} flex items-center`}>
       <Icon className={iconClasses} />
       <input
         ref={inputRef}
@@ -70,7 +70,7 @@ const TopBarSearch = ({
         onBlur={() => onFocusChange?.(false)}
         placeholder={placeholder}
         aria-label={placeholder.replace(/…$/, "")}
-        className={`w-full rounded-2xl bg-transparent pl-9 sm:pl-11 py-2 text-[11px] sm:text-sm leading-snug text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 ${
+        className={`w-full h-full rounded-2xl bg-transparent pl-9 sm:pl-11 text-[11px] sm:text-sm leading-snug text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 ${
           value ? "pr-9" : "pr-3"
         }`}
       />

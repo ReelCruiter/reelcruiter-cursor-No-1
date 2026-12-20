@@ -148,8 +148,13 @@ const TopBar = () => {
       )}
     >
       <div className="flex items-center gap-2 sm:gap-3 h-full px-3 sm:px-4 max-w-5xl mx-auto w-full">
-        <div className="lg:hidden shrink-0">
-          <Logo variant="icon" size="sm" href="/feed" replace />
+        {/* Logo, search and avatar share one 40px control height
+            and one centred row, so nothing sits higher than the
+            rest. The wrapper is a flex box: a plain block wrapper
+            let the inline logo ride on the text baseline and
+            appear raised. */}
+        <div className="lg:hidden shrink-0 flex items-center h-10">
+          <Logo variant="icon" size="md" href="/feed" replace />
         </div>
 
         <TopBarSearch
@@ -168,7 +173,7 @@ const TopBar = () => {
           <button
             type="button"
             onClick={() => requestTabSwitch(feedFiltersTarget(location.search))}
-            className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center bg-muted text-foreground hover:bg-muted/70 transition-all active:scale-95"
+            className="shrink-0 w-10 h-10 rounded-full flex items-center justify-center bg-muted text-foreground hover:bg-muted/70 transition-all active:scale-95"
             aria-label="Open filters"
           >
             <SlidersHorizontal className="w-4 h-4" />
@@ -182,10 +187,10 @@ const TopBar = () => {
             e.preventDefault();
             requestTabSwitch("/profile");
           }}
-          className="shrink-0 ml-auto lg:ml-0 rounded-full focus:outline-none focus:ring-2 focus:ring-primary/30"
+          className="shrink-0 ml-auto lg:ml-0 flex items-center h-10 rounded-full focus:outline-none focus:ring-2 focus:ring-primary/30"
           aria-label={`Profile, ${displayName}`}
         >
-          <UserAvatar src={displayAvatar} name={displayName} className="rounded-full !w-9 !h-9 ring-2 ring-background" />
+          <UserAvatar src={displayAvatar} name={displayName} className="rounded-full !w-10 !h-10 ring-2 ring-background" />
         </Link>
       </div>
     </header>

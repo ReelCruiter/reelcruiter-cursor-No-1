@@ -487,7 +487,7 @@ const Messages = () => {
                 <div className="px-3 sm:px-5 py-3 border-b border-border/60 flex items-center gap-1 sm:gap-2 bg-card/80 backdrop-blur-md sticky top-0 z-10">
                   <button
                     onClick={closeConversation}
-                    className="sm:hidden p-1.5 text-muted-foreground hover:text-foreground rounded-full hover:bg-muted"
+                    className="sm:hidden w-10 h-10 flex items-center justify-center shrink-0 text-muted-foreground hover:text-foreground rounded-full hover:bg-muted"
                   >
                     <ArrowLeft className="w-5 h-5" />
                   </button>
@@ -526,7 +526,7 @@ const Messages = () => {
                   </Link>
                   <button
                     onClick={() => setConfirmDelete(selected.id)}
-                    className="p-2 rounded-full text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                    className="w-10 h-10 flex items-center justify-center shrink-0 rounded-full text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
                     title="Delete chat"
                   >
                     <Trash2 className="w-4 h-4" />
