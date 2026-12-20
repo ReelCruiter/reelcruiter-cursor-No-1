@@ -330,8 +330,9 @@ const Settings = () => {
               <div className="min-w-0">
                 <p className="font-medium text-card-foreground">Activity notifications</p>
                 <p className="text-xs text-muted-foreground leading-relaxed">
-                  Email and push alerts for messages, followers, applications, likes, and comments.
-                  Enabled by default when you join.{" "}
+                  Push alerts for messages, followers, applications, likes, and comments. Email is
+                  used only for job invites, new applications, and unread messages. Enabled by
+                  default when you join.{" "}
                   <Link to="/privacy" className="text-primary hover:underline">
                     Privacy Policy
                   </Link>

@@ -26,23 +26,21 @@ const base = {
 };
 
 describe("emailable types", () => {
-  it("covers message, application, follow, both decision types and invite", () => {
+  // Email policy (Muhammad, 2026-12-20): email only for a job
+  // invite, a new application and an unread message. Everything
+  // else stays in-app and push only.
+  it("covers exactly invite, application and message", () => {
     expect([...EMAILABLE_NOTIFICATION_TYPES].sort()).toEqual(
-      [
-        "application",
-        "application_rejected",
-        "application_shortlisted",
-        "follow",
-        "invite",
-        "message",
-      ].sort(),
+      ["application", "invite", "message"].sort(),
     );
   });
 
-  it("excludes like and comment", () => {
+  it("excludes shortlisted, rejected, follow, like and comment", () => {
+    expect(isEmailableNotificationType("application_shortlisted")).toBe(false);
+    expect(isEmailableNotificationType("application_rejected")).toBe(false);
+    expect(isEmailableNotificationType("follow")).toBe(false);
     expect(isEmailableNotificationType("like")).toBe(false);
     expect(isEmailableNotificationType("comment")).toBe(false);
-    expect(isEmailableNotificationType("application_shortlisted")).toBe(true);
   });
 
   it("excludes application_withdrawn: withdrawals are in-app and push only", () => {
@@ -54,44 +52,18 @@ describe("emailable types", () => {
     );
     expect(edge).not.toContain("application_withdrawn");
   });
-});
 
-describe("shortlisted email", () => {
-  it("uses the approved subject and body with a job link", () => {
-    const copy = notificationEmailCopy("application_shortlisted", base);
-    expect(copy?.subject).toBe("You were shortlisted for Barista at TEST QA Bistro");
-    expect(copy?.body).toContain(
-      "Good news: TEST QA Bistro shortlisted you for Barista. They can now see your full profile and CV. Keep an eye on your messages, they may reach out soon.",
-    );
-    expect(copy?.body).toContain(`View the job: ${SITE}/post/post-1?mode=seeker`);
-  });
-
-  it("falls back gracefully without a job title or post", () => {
-    const copy = notificationEmailCopy("application_shortlisted", {
-      ...base,
-      jobTitle: null,
-      postId: null,
-    });
-    expect(copy?.subject).toBe("You were shortlisted by TEST QA Bistro");
-    expect(copy?.body).toContain("shortlisted you for a job you applied to");
-    expect(copy?.body).toContain(`View your applications: ${SITE}/applications?mode=seeker`);
-  });
-});
-
-describe("not-selected email", () => {
-  it("uses the approved subject and body with a jobs link", () => {
-    const copy = notificationEmailCopy("application_rejected", base);
-    expect(copy?.subject).toBe("Update on your application for Barista");
-    expect(copy?.body).toContain(
-      "Thanks for applying for Barista at TEST QA Bistro. They have decided to move forward with other candidates this time. New jobs are added often, take a look at the latest roles near you.",
-    );
-    expect(copy?.body).toContain(`Browse jobs: ${SITE}/feed?segment=jobs&mode=seeker`);
-  });
-
-  it("falls back gracefully without a job title", () => {
-    const copy = notificationEmailCopy("application_rejected", { ...base, jobTitle: null });
-    expect(copy?.subject).toBe("Update on your application");
-    expect(copy?.body).toContain("Thanks for applying with TEST QA Bistro.");
+  it("in-app only types produce no email copy", () => {
+    for (const type of [
+      "application_shortlisted",
+      "application_rejected",
+      "follow",
+      "like",
+      "comment",
+      "application_withdrawn",
+    ]) {
+      expect(notificationEmailCopy(type, base)).toBeNull();
+    }
   });
 });
 
@@ -159,15 +131,10 @@ describe("existing emails keep working", () => {
     expect(copy?.body).toContain(`Review applications: ${SITE}/my-jobs?mode=hiring`);
   });
 
-  it("follow email links to the actor profile", () => {
-    const copy = notificationEmailCopy("follow", base);
-    expect(copy?.subject).toBe("TEST QA Bistro started following you on ReelCruiter");
-    expect(copy?.body).toContain(`View their profile: ${SITE}/user/actor-1`);
-  });
-
   it("non-emailable types return null", () => {
     expect(notificationEmailCopy("like", base)).toBeNull();
     expect(notificationEmailCopy("comment", base)).toBeNull();
+    expect(notificationEmailCopy("follow", base)).toBeNull();
   });
 });
 
@@ -271,16 +238,14 @@ describe("actor display name", () => {
     expect(resolveActorDisplayName({ fullName: null, isHiring: false })).toBe("Someone");
   });
 
-  it("decision subjects use the resolved name end to end", () => {
+  it("email subjects use the resolved name end to end, never Someone", () => {
     const actorName = resolveActorDisplayName({
-      fullName: "TEST QA Employer2 - Please Delete",
+      fullName: "Emma Johnson",
       companyName: "",
-      isHiring: true,
+      isHiring: false,
     });
-    const copy = notificationEmailCopy("application_shortlisted", { ...base, actorName });
-    expect(copy?.subject).toBe(
-      "You were shortlisted for Barista at TEST QA Employer2 - Please Delete",
-    );
+    const copy = notificationEmailCopy("application", { ...base, actorName });
+    expect(copy?.subject).toBe("Emma Johnson applied to your job on ReelCruiter");
     expect(copy?.subject).not.toContain("Someone");
   });
 });
@@ -391,16 +356,7 @@ describe("branded html", () => {
   it("each type has its own call to action", () => {
     expect(notificationEmailCopy("message", base)?.html).toContain("Open your inbox");
     expect(notificationEmailCopy("application", base)?.html).toContain("Review applications");
-    expect(notificationEmailCopy("follow", base)?.html).toContain("View profile");
-    expect(notificationEmailCopy("application_shortlisted", base)?.html).toContain("View job");
-    expect(notificationEmailCopy("application_rejected", base)?.html).toContain("Browse jobs");
     expect(notificationEmailCopy("invite", base)?.html).toContain("View job and apply");
-  });
-
-  it("shortlisted without a post links to applications", () => {
-    const copy = notificationEmailCopy("application_shortlisted", { ...base, postId: null });
-    expect(copy?.html).toContain("View your applications");
-    expect(copy?.html).toContain(`href="${SITE}/applications?mode=seeker"`);
   });
 });
 
@@ -455,12 +411,20 @@ describe("edge function and migration mirror this module", () => {
     "utf8",
   );
 
-  it("edge function handles all five types and the drain mode", () => {
+  it("edge function handles exactly the three emailable types and the drain mode", () => {
     for (const type of EMAILABLE_NOTIFICATION_TYPES) {
       expect(fn).toContain(`"${type}"`);
     }
+    expect(fn).toContain('const EMAILABLE_TYPES = ["message", "application", "invite"];');
+    expect(fn).not.toContain('"application_shortlisted"');
+    expect(fn).not.toContain('"application_rejected"');
+    expect(fn).not.toContain('case "follow"');
     expect(fn).toContain("process_due");
     expect(fn).toContain("not_before");
+  });
+
+  it("edge function closes rows whose type is no longer emailable", () => {
+    expect(fn).toContain('await markDone(admin, notificationId, "type not emailable");');
   });
 
   it("edge function sends the unsubscribe header and footer, no sandbox sender", () => {
@@ -515,7 +479,7 @@ describe("edge function and migration mirror this module", () => {
     }
   });
 
-  it("migration queues decision emails, delays messages, schedules the drain", () => {
+  it("historical Phase 5 migration queued decision emails and scheduled the drain", () => {
     expect(migration).toContain("application_shortlisted");
     expect(migration).toContain("application_rejected");
     expect(migration).toContain("not_before");
@@ -537,6 +501,30 @@ describe("edge function and migration mirror this module", () => {
     expect(fn).toContain("previously failed");
     expect(migration).toContain("sent_at IS NULL AND last_error IS NULL");
     expect(migration).toContain("ADD COLUMN IF NOT EXISTS not_before");
+  });
+
+  it("email policy migration queues only invite, application and message", () => {
+    const policy = readFileSync(
+      "supabase/migrations/20261220190000_email_policy.sql",
+      "utf8",
+    );
+    expect(policy).toContain("queue_notification_email");
+    expect(policy).toContain("'message'");
+    expect(policy).toContain("'application'");
+    expect(policy).toContain("'invite'");
+    expect(policy).not.toContain("'follow'");
+    expect(policy).not.toContain("'application_shortlisted'");
+    expect(policy).not.toContain("'application_rejected'");
+    expect(policy).toContain("15 minutes");
+    expect(policy).toContain("ON CONFLICT (notification_id) DO NOTHING");
+    // The queue list itself, between NOT IN ( and the closing paren.
+    const list = policy.slice(policy.indexOf("NOT IN ("), policy.indexOf(") THEN"));
+    expect(list).toContain("'message'");
+    expect(list).toContain("'application'");
+    expect(list).toContain("'invite'");
+    expect(list).not.toContain("follow");
+    expect(list).not.toContain("shortlisted");
+    expect(list).not.toContain("rejected");
   });
 
   it("invite migration queues invite emails with the exact enum label", () => {
@@ -577,7 +565,7 @@ describe("email deep-link mode parameters", () => {
   });
 
   it("candidate-facing emails open the job-seeker side", () => {
-    for (const type of ["invite", "application_shortlisted", "application_rejected"]) {
+    for (const type of ["invite"]) {
       const copy = notificationEmailCopy(type, base);
       expect(copy?.body).toContain("mode=seeker");
       expect(copy?.html).toContain("mode=seeker");

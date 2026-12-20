@@ -60,10 +60,11 @@ export default function Privacy() {
 
       <H>Notifications</H>
       <p>
-        We send email and push notifications about activity on your account, such as messages, new
-        followers, job applications, likes, and comments. When you sign up, you consent to these
-        service communications as described in our Terms. Notifications are enabled by default;
-        you may opt out anytime under Settings → Notifications.
+        We send push notifications about activity on your account, such as messages, new followers,
+        job applications, likes, and comments. Email is used only for job invites, new applications,
+        and unread messages. When you sign up, you consent to these service communications as
+        described in our Terms. Notifications are enabled by default; you may opt out anytime under
+        Settings → Notifications.
       </p>
       <p>
         For push notifications, we store a device subscription identifier and use it only to deliver
