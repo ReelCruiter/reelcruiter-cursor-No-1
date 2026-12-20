@@ -30,6 +30,26 @@ export function pickThumbnailSeekTimes(duration: number): number[] {
 }
 
 /**
+ * Average luminance (Rec. 601 luma, 0-255) of a sampled RGBA
+ * frame. Pure: unit-tested. Empty input reads as 0 (black).
+ */
+export function averageLuminance(
+  data: Uint8ClampedArray | number[],
+  sampleEvery = 16
+): number {
+  if (!data.length) return 0;
+  let sum = 0;
+  let count = 0;
+  const step = Math.max(4, sampleEvery * 4);
+  for (let i = 0; i + 2 < data.length; i += step) {
+    sum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+    count++;
+  }
+  if (!count) return 0;
+  return sum / count;
+}
+
+/**
  * True when a sampled RGBA frame is (nearly) all black — a fade-in or blank
  * frame that would make a useless poster. Pure: unit-tested.
  */
@@ -38,29 +58,38 @@ export function isFrameMostlyBlack(
   sampleEvery = 16
 ): boolean {
   if (!data.length) return true;
-  let sum = 0;
-  let count = 0;
-  const step = Math.max(4, sampleEvery * 4);
-  for (let i = 0; i + 2 < data.length; i += step) {
-    // Rec. 601 luma
-    sum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-    count++;
-  }
-  if (!count) return true;
-  return sum / count < 12;
+  return averageLuminance(data, sampleEvery) < 12;
 }
 
-function frameIsBlack(video: HTMLVideoElement): boolean {
+/**
+ * Index of the brightest sampled frame, so a video filmed in a
+ * dark room still gets the most usable thumbnail available.
+ * Ties keep the earliest frame. Empty input returns -1.
+ * Pure: unit-tested.
+ */
+export function pickBrightestFrameIndex(luminances: readonly number[]): number {
+  let best = -1;
+  let bestValue = -Infinity;
+  luminances.forEach((value, i) => {
+    if (Number.isFinite(value) && value > bestValue) {
+      bestValue = value;
+      best = i;
+    }
+  });
+  return best;
+}
+
+function frameLuminance(video: HTMLVideoElement): number {
   try {
     const canvas = document.createElement("canvas");
     canvas.width = 64;
     canvas.height = 36;
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    if (!ctx) return false;
+    if (!ctx) return 0;
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    return isFrameMostlyBlack(ctx.getImageData(0, 0, canvas.width, canvas.height).data);
+    return averageLuminance(ctx.getImageData(0, 0, canvas.width, canvas.height).data);
   } catch {
-    return false;
+    return 0;
   }
 }
 
@@ -97,8 +126,12 @@ function captureFrame(video: HTMLVideoElement): Promise<Blob | null> {
 
 /**
  * Capture a JPEG still from a local video file (used when publishing).
- * Tries several seek points and keeps the first non-black frame; falls back
- * to the last frame tried so a genuinely dark video still gets a poster.
+ * Samples frames at several seek points (0.5s, 1s, 2s, 25%, 50%
+ * of the duration), measures each frame's average luminance on a
+ * small downscaled canvas, and uses the brightest frame as the
+ * poster, so a video filmed in a dark room still gets the most
+ * usable thumbnail available. Falls back to the 0.5s frame when
+ * sampling fails. Output stays 640px wide, JPEG 0.75.
  */
 export function captureVideoThumbnailFrame(
   file: File,
@@ -114,6 +147,8 @@ export function captureVideoThumbnailFrame(
     let settled = false;
     let times: number[] = [seekSeconds];
     let index = 0;
+    const luminances: number[] = [];
+    let capturingBest = false;
 
     const finish = (blob: Blob | null) => {
       if (settled) return;
@@ -122,18 +157,34 @@ export function captureVideoThumbnailFrame(
       URL.revokeObjectURL(objectUrl);
       resolve(blob);
     };
-    const timeout = window.setTimeout(() => finish(null), 8000);
+    const timeout = window.setTimeout(() => finish(null), 12000);
+
+    const captureBest = () => {
+      const best = pickBrightestFrameIndex(luminances);
+      if (best < 0 || best === index - 1) {
+        // Brightest is the frame already on screen (or sampling
+        // produced nothing): capture it directly.
+        void captureFrame(video).then(finish);
+        return;
+      }
+      capturingBest = true;
+      try {
+        video.currentTime = times[best];
+      } catch {
+        void captureFrame(video).then(finish);
+      }
+    };
 
     const seekNext = () => {
       if (index >= times.length) {
-        // Every candidate was black — use the final frame as the poster.
-        void captureFrame(video).then(finish);
+        captureBest();
         return;
       }
       try {
         video.currentTime = times[index++];
       } catch {
-        finish(null);
+        // Sampling failed: fall back to the current frame.
+        void captureFrame(video).then(finish);
       }
     };
 
@@ -147,11 +198,12 @@ export function captureVideoThumbnailFrame(
         finish(null);
         return;
       }
-      if (index < times.length && frameIsBlack(video)) {
-        seekNext();
+      if (capturingBest) {
+        void captureFrame(video).then(finish);
         return;
       }
-      void captureFrame(video).then(finish);
+      luminances.push(frameLuminance(video));
+      seekNext();
     };
 
     video.onerror = () => finish(null);

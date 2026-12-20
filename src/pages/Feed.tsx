@@ -9,7 +9,15 @@ import { useCitiesForCountry } from "@/lib/useCitiesForCountry";
 import { jobCategories } from "@/lib/categories";
 import SearchableCombobox from "@/components/SearchableCombobox";
 import { useProfileStore } from "@/lib/profileStore";
-import { fetchSeekerPostMeta } from "@/lib/posts";
+import {
+  CANDIDATE_PAGE_SIZE,
+  browseHasMore,
+  candidateShowingLabel,
+  candidateSignature,
+  isCandidateBrowseMode,
+  type CandidateProfile,
+} from "@/lib/candidateDirectory";
+import { useCandidateDirectoryStore } from "@/lib/candidateDirectoryStore";
 import { useState, useMemo, useEffect, useRef } from "react";
 import { Search, SlidersHorizontal, X, MapPin, Briefcase, Tag, Users, Sparkles, Rss } from "lucide-react";
 import { useUserMode } from "@/lib/userMode";
@@ -22,7 +30,6 @@ import {
   segmentFromParam,
   type FeedSegment,
 } from "@/lib/navTabs";
-import { supabase } from "@/integrations/supabase/client";
 import UserAvatar from "@/components/UserAvatar";
 import LastActiveLabel from "@/components/LastActiveLabel";
 import {
@@ -36,21 +43,10 @@ import {
   seekerMatchesFilters,
   seekerSearchFields,
   tokeniseQuery,
-  type SeekerPostMeta,
 } from "@/lib/searchFilters";
 import { mergeLanguageFilterOptions } from "@/lib/languages";
 
-interface SeekerProfile {
-  user_id: string;
-  full_name: string | null;
-  avatar_url: string | null;
-  bio: string | null;
-  location: string | null;
-  last_active_at: string | null;
-  languages?: string[] | null;
-  availability?: string | null;
-  intro_video_url?: string | null;
-}
+type SeekerProfile = CandidateProfile;
 
 const Feed = () => {
   const { mode, loading: modeLoading } = useUserMode();
@@ -89,9 +85,24 @@ const Feed = () => {
   const [showFilters, setShowFilters] = useState(false);
   // Back closes the filter panel instead of leaving the Feed.
   const closeFilters = useModalHistory(showFilters, () => setShowFilters(false), "feed-filters");
-  const [seekers, setSeekers] = useState<SeekerProfile[]>([]);
-  const [seekersLoading, setSeekersLoading] = useState(false);
-  const [seekerPostMeta, setSeekerPostMeta] = useState<Record<string, SeekerPostMeta>>({});
+  // Candidate directory: 10 at a time. Browse pages and the
+  // search scan live in the directory store, so returning from
+  // a candidate profile keeps the loaded pages and scroll.
+  const browseSeekers = useCandidateDirectoryStore((s) => s.browseSeekers);
+  const browseTotal = useCandidateDirectoryStore((s) => s.browseTotal);
+  const browseLoaded = useCandidateDirectoryStore((s) => s.browseLoaded);
+  const browseLoading = useCandidateDirectoryStore((s) => s.browseLoading);
+  const browseLoadingMore = useCandidateDirectoryStore((s) => s.browseLoadingMore);
+  const scanSeekers = useCandidateDirectoryStore((s) => s.scanSeekers);
+  const scanTruncated = useCandidateDirectoryStore((s) => s.scanTruncated);
+  const scanLoaded = useCandidateDirectoryStore((s) => s.scanLoaded);
+  const scanLoading = useCandidateDirectoryStore((s) => s.scanLoading);
+  const seekerPostMeta = useCandidateDirectoryStore((s) => s.postMeta);
+  const visibleBySignature = useCandidateDirectoryStore((s) => s.visibleBySignature);
+  const ensureBrowse = useCandidateDirectoryStore((s) => s.ensureBrowse);
+  const loadMoreBrowse = useCandidateDirectoryStore((s) => s.loadMoreBrowse);
+  const ensureScan = useCandidateDirectoryStore((s) => s.ensureScan);
+  const revealMoreCandidates = useCandidateDirectoryStore((s) => s.revealMore);
   // Typing in the top bar search should not refetch per keystroke.
   const [debouncedSearch, setDebouncedSearch] = useState(search);
   useEffect(() => {
@@ -191,32 +202,19 @@ const Feed = () => {
     if (rect.top < window.innerHeight + 600) void loadMoreFeed();
   }, [feedLoadingMore, feedHasMore, feedLoaded, loadMoreFeed, allPosts.length]);
 
-  // Load job seekers when in hiring mode
+  // Candidate directory mode: browse (server pages of 10) when
+  // no search or filters are active; otherwise the capped scan
+  // behind search/filter, revealed 10 at a time.
+  const candidateBrowseMode = isCandidateBrowseMode(search, filters);
+  const candidateSig = candidateSignature(search, filters);
   useEffect(() => {
     if (!isHiring) return;
-    let cancelled = false;
-    (async () => {
-      setSeekersLoading(true);
-      let { data, error } = await supabase
-        .from("profiles")
-        .select("user_id, full_name, avatar_url, bio, location, active_mode, languages, availability, intro_video_url")
-        .eq("active_mode", "job_seeker")
-        .order("updated_at", { ascending: false })
-        .limit(60);
-      if (error) {
-        ({ data } = await supabase
-          .from("profiles")
-          .select("user_id, full_name, avatar_url, bio, location, active_mode, intro_video_url")
-          .eq("active_mode", "job_seeker")
-          .order("updated_at", { ascending: false })
-          .limit(60));
-      }
-      if (cancelled) return;
-      setSeekers((data ?? []) as SeekerProfile[]);
-      setSeekersLoading(false);
-    })();
-    return () => { cancelled = true; };
-  }, [isHiring]);
+    if (candidateBrowseMode) void ensureBrowse();
+    else void ensureScan();
+  }, [isHiring, candidateBrowseMode, ensureBrowse, ensureScan]);
+  const seekersLoading = candidateBrowseMode
+    ? browseLoading || !browseLoaded
+    : scanLoading || !scanLoaded;
 
   // Loaded feed posts for this view. Segment, expiry, filters
   // and search were applied by the store (in the query where
@@ -275,31 +273,40 @@ const Feed = () => {
     [visiblePosts, recommended]
   );
 
-  // Step 4.2: role/job-type/video facts for the candidate
-  // directory, fetched for the listed seekers directly (chunked)
-  // instead of derived from loaded feed posts.
-  useEffect(() => {
-    if (!isHiring || seekers.length === 0) return;
-    let cancelled = false;
-    void fetchSeekerPostMeta(seekers.map((s) => s.user_id)).then((map) => {
-      if (!cancelled) setSeekerPostMeta(map);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [isHiring, seekers]);
-
+  // Search/filter mode filters the capped scan client-side
+  // (PR #39 semantics); browse mode shows the loaded server
+  // pages. Post metadata is fetched chunked per loaded page
+  // inside the directory store.
   const filteredSeekers = useMemo(() => {
     if (!isHiring) return [];
+    if (candidateBrowseMode) return browseSeekers;
     const tokens = tokeniseQuery(search);
-    return seekers.filter((s) => {
+    return scanSeekers.filter((s) => {
       const meta = seekerPostMeta[s.user_id];
       return (
         seekerMatchesFilters(s, filters, meta, viewerCity) &&
         matchesTokens(seekerSearchFields(s, meta), tokens)
       );
     });
-  }, [seekers, search, isHiring, filters, seekerPostMeta, viewerCity]);
+  }, [browseSeekers, scanSeekers, candidateBrowseMode, search, isHiring, filters, seekerPostMeta, viewerCity]);
+
+  const visibleSeekers = useMemo(() => {
+    if (candidateBrowseMode) return filteredSeekers;
+    const visible = visibleBySignature[candidateSig] ?? CANDIDATE_PAGE_SIZE;
+    return filteredSeekers.slice(0, visible);
+  }, [filteredSeekers, candidateBrowseMode, visibleBySignature, candidateSig]);
+
+  const candidateTotal = candidateBrowseMode
+    ? browseTotal ?? filteredSeekers.length
+    : filteredSeekers.length;
+  const candidatesHasMore = candidateBrowseMode
+    ? browseHasMore(browseSeekers.length, browseTotal)
+    : visibleSeekers.length < filteredSeekers.length;
+  const candidatesLoadingMore = candidateBrowseMode && browseLoadingMore;
+  const loadMoreCandidates = () => {
+    if (candidateBrowseMode) void loadMoreBrowse();
+    else revealMoreCandidates(candidateSig);
+  };
 
   const clearFilters = () => {
     useFeedSearchStore.getState().clearFilters();
@@ -314,10 +321,11 @@ const Feed = () => {
     () =>
       mergeLanguageFilterOptions([
         ...Object.values(authorMeta).map((m) => m.languages),
-        ...seekers.map((s) => s.languages),
+        ...browseSeekers.map((s) => s.languages),
+        ...scanSeekers.map((s) => s.languages),
         filters.language ? [filters.language] : [],
       ]),
-    [authorMeta, seekers, filters.language]
+    [authorMeta, browseSeekers, scanSeekers, filters.language]
   );
   const chips = activeFilterChips(filters, (v) => jobTypeLabels[v as keyof typeof jobTypeLabels] ?? v);
 
@@ -628,7 +636,11 @@ const Feed = () => {
               <p className="text-xs text-muted-foreground mb-3">
                 {seekersLoading
                   ? "Loading candidates…"
-                  : `${filteredSeekers.length} candidate${filteredSeekers.length !== 1 ? "s" : ""}`}
+                  : candidateShowingLabel(
+                      visibleSeekers.length,
+                      candidateTotal,
+                      !candidateBrowseMode && scanTruncated,
+                    )}
               </p>
               {(seekersLoading || modeLoading) && filteredSeekers.length === 0 ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" aria-hidden>
@@ -645,7 +657,7 @@ const Feed = () => {
                 </div>
               ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {filteredSeekers.map((s) => (
+                {visibleSeekers.map((s) => (
                   <Link
                     key={s.user_id}
                     to={`/user/${s.user_id}`}
@@ -687,6 +699,18 @@ const Feed = () => {
                     ? "No candidates match your search and filters."
                     : "No candidates yet."}
                 </p>
+              )}
+              {candidatesHasMore && (
+                <div className="mt-4 text-center">
+                  <button
+                    type="button"
+                    onClick={loadMoreCandidates}
+                    disabled={candidatesLoadingMore}
+                    className="px-5 py-2.5 rounded-full text-sm font-semibold bg-card text-foreground border border-border hover:bg-muted transition-all active:scale-95 disabled:opacity-60"
+                  >
+                    {candidatesLoadingMore ? "Loading..." : "Load more candidates"}
+                  </button>
+                </div>
               )}
             </section>
           </>
