@@ -37,7 +37,17 @@ export const VIDEO_DURATION_HINT = "Aim for 15 to 60 seconds";
 export const VIDEO_TOO_LARGE_MESSAGE = `This video is too large, even after optimising. Try a shorter clip (up to ${MAX_VIDEO_MB}MB).`;
 
 export const VIDEO_UNPLAYABLE_MESSAGE =
-  "This video format can't be played in most browsers, and we could not convert it. Try an MP4 video.";
+  "This video format can't be played in most browsers, and we could not convert it. Record a new video in the app, or try an MP4 video.";
+
+/**
+ * Files that are likely HEVC (the iPhone default). Safari plays HEVC,
+ * so a local playability probe passes, but many Android browsers
+ * cannot. These are always converted, even when small.
+ */
+export function isLikelyHevc(file: File): boolean {
+  if (file.type === "video/quicktime") return true;
+  return /\.(mov|hevc|h265)$/i.test(file.name);
+}
 
 export interface VideoProbeResult {
   /** Seconds, or null when the container does not report a duration. */
@@ -155,8 +165,11 @@ export type CompressionDecision =
 export function decideCompression(input: {
   sizeBytes: number;
   playable: boolean;
+  likelyHevc?: boolean;
 }): CompressionDecision {
-  if (!input.playable) return { compress: true, reason: "format" };
+  if (!input.playable || input.likelyHevc) {
+    return { compress: true, reason: "format" };
+  }
   if (input.sizeBytes > COMPRESS_OVER_BYTES) {
     return { compress: true, reason: "size" };
   }
@@ -196,6 +209,7 @@ export async function prepareVideoForUpload(
   const decision = decideCompression({
     sizeBytes: file.size,
     playable: probed.playable,
+    likelyHevc: isLikelyHevc(file),
   });
 
   if (!decision.compress) {
@@ -221,9 +235,19 @@ export async function prepareVideoForUpload(
     if (compressed.size > MAX_VIDEO_BYTES) {
       return { ok: false, error: VIDEO_TOO_LARGE_MESSAGE };
     }
-    reporter?.reportVideoSize({ preparedBytes: compressed.size, compressed: true });
-    reporter?.completeStage();
-    return { ok: true, file: compressed, compressed: true };
+    // Verify the re-encode before trusting it: it must decode in
+    // this browser and keep the clip's length. A failed check
+    // falls through to the original-file rules below.
+    const outProbe = await probe(compressed);
+    const lengthKept =
+      outProbe.durationSeconds === null ||
+      probed.durationSeconds === null ||
+      outProbe.durationSeconds >= probed.durationSeconds * 0.8;
+    if (outProbe.playable && lengthKept) {
+      reporter?.reportVideoSize({ preparedBytes: compressed.size, compressed: true });
+      reporter?.completeStage();
+      return { ok: true, file: compressed, compressed: true };
+    }
   }
 
   // Compression failed or made no difference: the original is fine

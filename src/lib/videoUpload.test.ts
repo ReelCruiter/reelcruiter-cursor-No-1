@@ -6,6 +6,7 @@ import {
   checkVideoDuration,
   decideCompression,
   isDurationOverLimit,
+  isLikelyHevc,
   prepareVideoForUpload,
   type VideoProbeResult,
 } from "@/lib/videoUpload";
@@ -67,6 +68,21 @@ describe("decideCompression", () => {
       compress: true,
       reason: "format",
     });
+  });
+
+  it("converts likely HEVC even when small and locally playable", () => {
+    // Safari plays HEVC, so the probe passes, but Android viewers
+    // may not. A small iPhone clip must still be converted.
+    expect(
+      decideCompression({ sizeBytes: 2 * MB, playable: true, likelyHevc: true }),
+    ).toEqual({ compress: true, reason: "format" });
+  });
+
+  it("detects likely HEVC from type and extension", () => {
+    expect(isLikelyHevc(makeFile(1, "clip.mov", "video/quicktime"))).toBe(true);
+    expect(isLikelyHevc(makeFile(1, "CLIP.MOV", ""))).toBe(true);
+    expect(isLikelyHevc(makeFile(1, "clip.mp4", "video/mp4"))).toBe(false);
+    expect(isLikelyHevc(makeFile(1, "clip.webm", "video/webm"))).toBe(false);
   });
 });
 
@@ -142,8 +158,18 @@ describe("prepareVideoForUpload", () => {
     const converted = makeFile(6 * MB, "clip-compressed.mp4");
     const reporter = makeReporter();
     let seenForce: boolean | undefined;
+    let probeCalls = 0;
     const result = await prepareVideoForUpload(file, reporter, {
-      probe: probeOf({ playable: false }),
+      // Source is unplayable; the converted output probes playable.
+      probe: async () => {
+        probeCalls += 1;
+        return {
+          durationSeconds: 30,
+          playable: probeCalls > 1,
+          width: 1280,
+          height: 720,
+        };
+      },
       compress: async (_f, opts) => {
         seenForce = opts?.force;
         opts?.onProgress?.(0.5);
@@ -153,6 +179,38 @@ describe("prepareVideoForUpload", () => {
     expect(result).toEqual({ ok: true, file: converted, compressed: true });
     expect(seenForce).toBe(true);
     expect(reporter.setStageProgress).toHaveBeenCalledWith(0.5);
+  });
+
+  it("converts a small HEVC clip that only plays locally", async () => {
+    const file = makeFile(3 * MB, "clip.mov", "video/quicktime");
+    const converted = makeFile(4 * MB, "clip-compressed.mp4");
+    const compress = vi.fn(async () => converted);
+    const result = await prepareVideoForUpload(file, makeReporter(), {
+      probe: probeOf({ playable: true }),
+      compress,
+    });
+    expect(compress).toHaveBeenCalled();
+    expect(result).toEqual({ ok: true, file: converted, compressed: true });
+  });
+
+  it("rejects a re-encode that does not verify and falls back", async () => {
+    const file = makeFile(20 * MB);
+    const broken = makeFile(5 * MB, "clip-compressed.webm", "video/webm");
+    let probeCalls = 0;
+    const result = await prepareVideoForUpload(file, makeReporter(), {
+      // Source probes fine; the re-encoded output does not decode.
+      probe: async () => {
+        probeCalls += 1;
+        return {
+          durationSeconds: 30,
+          playable: probeCalls === 1,
+          width: 1280,
+          height: 720,
+        };
+      },
+      compress: async () => broken,
+    });
+    expect(result).toEqual({ ok: true, file, compressed: false });
   });
 
   it("falls back to the original when compression fails but it plays and fits", async () => {

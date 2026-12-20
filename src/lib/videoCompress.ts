@@ -74,10 +74,16 @@ const pickMimeType = (): string => {
  * it is never connected to the speakers, the user hears nothing while the
  * recording keeps full-volume audio. Falls back to captureStream.
  */
+interface AttachedAudio {
+  detach: () => void;
+  /** True when the rerouted audio is actually flowing (not suspended). */
+  audioRunning: () => boolean;
+}
+
 function attachAudioTrack(
   video: HTMLVideoElement,
   canvasStream: MediaStream,
-): () => void {
+): AttachedAudio {
   try {
     const Ctx =
       (window as any).AudioContext || (window as any).webkitAudioContext;
@@ -88,9 +94,14 @@ function attachAudioTrack(
       source.connect(dest);
       dest.stream.getAudioTracks().forEach((t) => canvasStream.addTrack(t));
       void ctx.resume().catch(() => {});
-      return () => {
-        try { source.disconnect(); } catch {}
-        void ctx.close().catch(() => {});
+      return {
+        detach: () => {
+          try { source.disconnect(); } catch {}
+          void ctx.close().catch(() => {});
+        },
+        // A context created after the file-picker gesture can stay
+        // suspended on mobile Safari, which would record silence.
+        audioRunning: () => ctx.state === "running",
       };
     }
   } catch {
@@ -115,7 +126,24 @@ function attachAudioTrack(
   } catch {
     // Audio is optional: keep going video-only if the grab fails.
   }
-  return () => {};
+  return { detach: () => {}, audioRunning: () => false };
+}
+
+/**
+ * Best-effort check whether the source carries an audio track. Only a
+ * positive answer is trusted: browsers without these signals report
+ * false, and the caller then proceeds as before.
+ */
+function sourceHasAudio(video: HTMLVideoElement): boolean {
+  const vAny = video as any;
+  if (typeof vAny.mozHasAudio === "boolean") return vAny.mozHasAudio;
+  if (vAny.audioTracks && typeof vAny.audioTracks.length === "number") {
+    return vAny.audioTracks.length > 0;
+  }
+  if (typeof vAny.webkitAudioDecodedByteCount === "number") {
+    return vAny.webkitAudioDecodedByteCount > 0;
+  }
+  return false;
 }
 
 async function compressVideoFileInternal(
@@ -139,9 +167,12 @@ async function compressVideoFileInternal(
   video.preload = "auto";
   (video as any).crossOrigin = "anonymous";
 
-  let detachAudio: () => void = () => {};
+  let attachedAudio: AttachedAudio = {
+    detach: () => {},
+    audioRunning: () => false,
+  };
   const cleanup = () => {
-    detachAudio();
+    attachedAudio.detach();
     try { URL.revokeObjectURL(url); } catch {}
     try { video.pause(); video.removeAttribute("src"); video.load(); } catch {}
   };
@@ -191,7 +222,7 @@ async function compressVideoFileInternal(
     }
 
     const canvasStream = (canvas as any).captureStream(30) as MediaStream;
-    detachAudio = attachAudioTrack(video, canvasStream);
+    attachedAudio = attachAudioTrack(video, canvasStream);
 
     const mimeType = pickMimeType();
     let recorder: MediaRecorder;
@@ -224,8 +255,12 @@ async function compressVideoFileInternal(
     };
 
     const startedAt = Date.now();
+    let maxCurrentTime = 0;
     const draw = () => {
       try { ctx.drawImage(video, 0, 0, w, h); } catch {}
+      if (video.currentTime > maxCurrentTime) {
+        maxCurrentTime = video.currentTime;
+      }
       if (opts.onProgress) {
         if (duration > 0) {
           opts.onProgress(Math.min(1, video.currentTime / duration));
@@ -240,7 +275,27 @@ async function compressVideoFileInternal(
     };
 
     recorder.start(500);
-    try { await video.play(); } catch { /* autoplay denial: still try */ }
+    try {
+      await video.play();
+    } catch {
+      // Playback was blocked (mobile autoplay rules can reject an
+      // unmuted play() once the file-picker gesture has expired).
+      // Recording a paused video would produce a frozen clip, so
+      // fail safe and let the caller fall back honestly.
+      finish();
+      await stopped;
+      cleanup();
+      return file;
+    }
+    // Give the audio reroute a moment, then refuse to produce a
+    // silent video when the source clearly has sound.
+    await new Promise((res) => setTimeout(res, 300));
+    if (sourceHasAudio(video) && !attachedAudio.audioRunning()) {
+      finish();
+      await stopped;
+      cleanup();
+      return file;
+    }
     draw();
 
     await new Promise<void>((res) => {
@@ -258,6 +313,11 @@ async function compressVideoFileInternal(
 
     await stopped;
     cleanup();
+
+    // The encode plays the source in real time. If playback never
+    // really advanced (blocked, stalled or backgrounded), the output
+    // is a frozen clip and must not replace the original.
+    if (duration > 0 && maxCurrentTime < duration * 0.85) return file;
 
     const outBlob = new Blob(chunks, { type: mimeType || "video/webm" });
     if (!outBlob.size) return file;
