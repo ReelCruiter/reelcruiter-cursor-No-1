@@ -24,8 +24,11 @@ export const UPLOAD_STAGE_SPANS: Record<UploadStage, [number, number]> = {
   finishing: [90, 100],
 };
 
-export const UPLOAD_REASSURANCE =
-  "Large videos take a little longer. Please keep this screen open.";
+/**
+ * Upload progress copy is exact approved wording. Keep it plain and
+ * free of long dashes (em-dashes and en-dashes signal AI writing);
+ * use full stops and commas instead. Tests pin every string.
+ */
 
 /** Sizes the stage copy talks about, reported by the pipeline. */
 export interface UploadVideoSizeInfo {
@@ -75,7 +78,7 @@ export function uploadStageLine(
       }
       return "Please keep this screen open.";
     case "finishing":
-      return UPLOAD_REASSURANCE;
+      return "Please keep this screen open.";
   }
 }
 

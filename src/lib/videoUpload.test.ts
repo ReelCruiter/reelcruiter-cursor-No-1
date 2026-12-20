@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  VIDEO_DURATION_HINT,
   VIDEO_TOO_LARGE_MESSAGE,
   VIDEO_TOO_LONG_MESSAGE,
   VIDEO_UNPLAYABLE_MESSAGE,
@@ -258,5 +259,19 @@ describe("prepareVideoForUpload", () => {
       compress: async () => smaller,
     });
     expect(result).toEqual({ ok: true, file: smaller, compressed: true });
+  });
+});
+
+describe("upload copy", () => {
+  it("user-facing upload messages contain no long dashes", () => {
+    for (const s of [
+      VIDEO_TOO_LONG_MESSAGE,
+      VIDEO_TOO_LARGE_MESSAGE,
+      VIDEO_UNPLAYABLE_MESSAGE,
+      VIDEO_DURATION_HINT,
+    ]) {
+      expect(s).not.toContain("—");
+      expect(s).not.toContain("–");
+    }
   });
 });

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  POST_VIDEO_SUCCESS,
+  SAVED_VIDEO_SUCCESS,
+  UPLOAD_LEAVE_CONFIRM,
   advanceUploadProgress,
   estimateStageFraction,
   formatVideoSize,
@@ -73,17 +76,34 @@ describe("stage copy", () => {
     expect(line).toBe("Please keep this screen open.");
   });
 
-  it("stage copy contains no em-dashes", () => {
+  it("finishing line is plain", () => {
+    const line = uploadStageLine("finishing", {
+      originalBytes: 42 * MB,
+      preparedBytes: 7 * MB,
+      compressed: true,
+    });
+    expect(line).toBe("Please keep this screen open.");
+  });
+
+  it("stage copy contains no long dashes", () => {
     const infos = [
       { originalBytes: 42 * MB, preparedBytes: 7 * MB, compressed: true },
       { originalBytes: 3 * MB, preparedBytes: 3 * MB, compressed: false },
       { originalBytes: null, preparedBytes: null, compressed: false },
     ];
+    const strings: string[] = [
+      UPLOAD_LEAVE_CONFIRM,
+      POST_VIDEO_SUCCESS,
+      SAVED_VIDEO_SUCCESS,
+    ];
     for (const info of infos) {
       for (const stage of ["preparing", "uploading", "finishing"] as const) {
-        expect(uploadStageHeading(stage)).not.toContain("—");
-        expect(uploadStageLine(stage, info)).not.toContain("—");
+        strings.push(uploadStageHeading(stage), uploadStageLine(stage, info));
       }
+    }
+    for (const s of strings) {
+      expect(s).not.toContain("—");
+      expect(s).not.toContain("–");
     }
   });
 });
