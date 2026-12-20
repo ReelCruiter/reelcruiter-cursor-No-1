@@ -125,6 +125,16 @@ class HistorySim {
     this.run(this.machine.onLocation(pathname, search, null, "PUSH"));
   }
 
+  /** A plain Link push onto a tab root (Profile CTA, tiles). */
+  pushTabRoot(url: string): void {
+    this.pushDetail(url);
+  }
+
+  /** Simulate the auth landing reset (sign-in just completed). */
+  authLanding(): void {
+    this.machine.reset();
+  }
+
   back(): void {
     this.move(-1);
   }
@@ -193,6 +203,58 @@ describe("audit back sequences", () => {
     sim.tapTab("/messages");
     sim.pushDetail("/messages?c=conv-1");
     sim.tapTab("/feed");
+    expect(sim.url).toBe("/feed");
+    sim.back();
+    expect(sim.exited).toBe(true);
+  });
+
+  it("Upload reached by a Link push from Profile needs only one back to Feed", () => {
+    const sim = new HistorySim("/feed");
+    sim.tapTab("/profile");
+    expect(sim.url).toBe("/profile");
+    // Profile's "Post a job" CTA is a plain Link push.
+    sim.pushTabRoot("/upload?mode=hiring");
+    expect(sim.url).toBe("/upload?mode=hiring");
+    sim.back();
+    expect(sim.url).toBe("/feed");
+    sim.back();
+    expect(sim.exited).toBe(true);
+  });
+
+  it("a tab root pushed from a detail page still collapses to one back", () => {
+    const sim = new HistorySim("/feed");
+    sim.tapTab("/profile");
+    sim.pushDetail("/settings");
+    sim.pushTabRoot("/messages");
+    expect(sim.url).toBe("/messages");
+    sim.back();
+    expect(sim.url).toBe("/feed");
+  });
+
+  it("detail backs still land on the tab root and stay after a pushed root", () => {
+    const sim = new HistorySim("/feed");
+    sim.tapTab("/profile");
+    sim.pushTabRoot("/messages");
+    sim.pushDetail("/messages?c=conv-1");
+    sim.back();
+    expect(sim.url).toBe("/messages");
+    sim.back();
+    expect(sim.url).toBe("/feed");
+  });
+
+  it("back after sign-in never lands on a pre-auth Profile remnant", () => {
+    const sim = new HistorySim("/feed");
+    sim.tapTab("/profile");
+    // Sign out and back in: the stack below still holds the
+    // Profile root and its guard, but the machine resets.
+    sim.authLanding();
+    sim.tapTab("/feed");
+    sim.tapTab("/upload");
+    sim.tapTab("/feed");
+    expect(sim.url).toBe("/feed");
+    sim.back();
+    expect(sim.url).toBe("/feed");
+    sim.back();
     expect(sim.url).toBe("/feed");
     sim.back();
     expect(sim.exited).toBe(true);

@@ -343,8 +343,8 @@ const Feed = () => {
         {/* Segment filter bar, role-aware, with the filter
             button at the right end on mobile. Desktop keeps its
             Filters button row below (Step 4.2). */}
-        <div className="flex items-center gap-2">
-        <div className="flex items-center gap-2 overflow-x-auto -mx-1 pl-1 pr-4 pb-1 flex-1 min-w-0 scroll-smooth">
+        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 overflow-x-auto pl-1 pr-2 pb-1 flex-1 min-w-0 scroll-smooth snap-x scroll-px-1">
           {(isHiring
             ? ([
                 { id: "all", label: "All Posts" },
@@ -362,7 +362,7 @@ const Feed = () => {
               <button
                 key={opt.id}
                 onClick={() => chooseSegment(opt.id)}
-                className={`shrink-0 px-4 py-2 rounded-full text-sm font-semibold transition-all active:scale-95 border ${
+                className={`shrink-0 snap-start px-4 py-2 rounded-full text-sm font-semibold transition-all active:scale-95 border ${
                   active
                     ? "bg-primary text-primary-foreground border-primary chip-shadow"
                     : "bg-card text-foreground border-border hover:bg-muted"
@@ -373,6 +373,9 @@ const Feed = () => {
               </button>
             );
           })}
+          {/* End spacer keeps the last chip border clear of the
+              filter button at every width. */}
+          <span aria-hidden className="flex-shrink-0 w-2" />
         </div>
         <button
           onClick={() => (showFilters ? closeFilters() : setShowFilters(true))}
@@ -598,7 +601,7 @@ const Feed = () => {
                 <VideoPostCard key={post.id} post={post} />
               ))}
             </div>
-            {filtered.length === 0 && filteredSeekers.length === 0 && (
+            {!seekersLoading && !modeLoading && filtered.length === 0 && filteredSeekers.length === 0 && (
               <EmptyState
                 icon={Users}
                 title={hasActiveFilters || search ? "No matches" : "No posts yet"}
@@ -625,6 +628,20 @@ const Feed = () => {
                   ? "Loading candidates…"
                   : `${filteredSeekers.length} candidate${filteredSeekers.length !== 1 ? "s" : ""}`}
               </p>
+              {(seekersLoading || modeLoading) && filteredSeekers.length === 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" aria-hidden>
+                  {Array.from({ length: 4 }).map((_, i) => (
+                    <div key={i} className="flex items-start gap-3 bg-card rounded-2xl p-4 card-shadow animate-pulse">
+                      <div className="w-12 h-12 rounded-full bg-muted flex-shrink-0" />
+                      <div className="flex-1 space-y-2 pt-1">
+                        <div className="h-3.5 w-2/3 rounded bg-muted" />
+                        <div className="h-3 w-1/2 rounded bg-muted" />
+                        <div className="h-3 w-3/4 rounded bg-muted" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {filteredSeekers.map((s) => (
                   <Link
@@ -661,7 +678,8 @@ const Feed = () => {
                   </Link>
                 ))}
               </div>
-              {!seekersLoading && filteredSeekers.length === 0 && (
+              )}
+              {!seekersLoading && !modeLoading && filteredSeekers.length === 0 && (
                 <p className="text-sm text-muted-foreground mt-2">
                   {hasActiveFilters || search
                     ? "No candidates match your search and filters."

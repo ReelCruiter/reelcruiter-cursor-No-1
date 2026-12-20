@@ -105,6 +105,20 @@ export class TabBackMachine {
   private currentPathname = "";
   private currentSearch = "";
   private currentState: unknown = null;
+  private prevPathname = "";
+
+  /**
+   * Forget all shell state. Used on auth landing: history
+   * entries from before sign-in (a Profile root and its
+   * guard, say) are remnants, and back must never resurrect
+   * them. Stale guard landings are replaced with Feed.
+   */
+  reset(): void {
+    this.pendingTab = null;
+    this.guardRoot = null;
+    this.guardBelow = false;
+    this.detailDepth = 0;
+  }
 
   /** A bottom-tab / sidebar / avatar / logo tap. */
   tabTap(target: string): TabBackAction[] {
@@ -137,6 +151,13 @@ export class TabBackMachine {
       return [{ type: "navigate", to, replace: true }];
     }
     if (isTabGuardState(state)) {
+      if (state.rcGuard !== this.guardRoot) {
+        // Stale guard: armed before an auth landing or a
+        // Feed collapse. Never resurrect that old tab root;
+        // replace the landing entry with Feed instead.
+        this.reset();
+        return [{ type: "navigate", to: "/feed", replace: true }];
+      }
       this.guardBelow = false;
       this.detailDepth = 0;
       return [];
@@ -159,9 +180,42 @@ export class TabBackMachine {
 
   /** Every router location change (after pop handling). */
   onLocation(pathname: string, search: string, state: unknown, navKind: NavKind): TabBackAction[] {
+    const prevPathname = this.prevPathname;
+    this.prevPathname = pathname;
     this.currentPathname = pathname;
     this.currentSearch = search;
     this.currentState = state;
+
+    // Auth landing: arriving on Feed from sign-in/sign-up
+    // starts a clean shell. Anything below in history is a
+    // pre-auth remnant and must never resurface on back.
+    if (
+      pathname === "/feed" &&
+      (prevPathname === "/signin" || prevPathname === "/signup")
+    ) {
+      this.reset();
+      return [];
+    }
+
+    // A plain Link push onto a tab root (Profile's "Post a
+    // job" CTA, a Messages tile, a My Jobs button) must
+    // collapse like a tab tap, not stack a second root +
+    // guard pair. Unwind to the current root entry and let
+    // the pending tab replace it, so ONE back from the new
+    // root reaches Feed.
+    if (
+      navKind === "PUSH" &&
+      isTabRootView(pathname, search) &&
+      !isTabGuardState(state) &&
+      prevPathname !== "" &&
+      prevPathname !== pathname
+    ) {
+      this.pendingTab = `${pathname}${search}`;
+      const delta = -(this.detailDepth + (this.guardRoot ? 2 : 1));
+      this.guardBelow = false;
+      this.detailDepth = 0;
+      return [{ type: "go", delta }];
+    }
 
     // A pop landing on a root entry is owned by onPop (pending
     // tab replace, or root-back to Feed). Arming a guard here

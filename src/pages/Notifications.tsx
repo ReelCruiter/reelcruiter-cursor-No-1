@@ -277,9 +277,11 @@ const Notifications = () => {
             <h1 className="text-3xl font-heading font-bold text-foreground flex items-center gap-2">
               <Bell className="w-7 h-7" /> Notifications
             </h1>
-            <p className="text-muted-foreground mt-1 text-sm">
-              {headerText}
-            </p>
+            {headerText && (
+              <p className="text-muted-foreground mt-1 text-sm">
+                {headerText}
+              </p>
+            )}
           </div>
           {unread > 0 && (
             <Button

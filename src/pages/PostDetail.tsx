@@ -24,6 +24,7 @@ import { useSignedPosterUrl } from "@/lib/videoUrl";
 import { sharePost } from "@/lib/sharePost";
 import { maskContactDetails } from "@/lib/maskContactDetails";
 import { useProfileStore } from "@/lib/profileStore";
+import { useAccountDisplay } from "@/lib/useAccountDisplay";
 import ConfirmActionDialog from "@/components/ConfirmActionDialog";
 import {
   applyConfirmation,
@@ -45,7 +46,7 @@ const PostDetail = () => {
   const post = cachedPost ?? fetchedPost;
 
   const { savedIds, toggleSave, userId } = useSavedJobs();
-  const { userId: currentUserId, ready: authReady } = useAuth();
+  const { userId: currentUserId } = useAuth();
   const isJobListing = post ? isEmployerPost(post) : false;
   const isOwnPost = !!currentUserId && !!post && post.userId === currentUserId;
   const [liked, setLiked] = useState(false);
@@ -65,12 +66,15 @@ const PostDetail = () => {
   const [comment, setComment] = useState("");
   const [comments, setComments] = useState<PostComment[]>([]);
   const [submitting, setSubmitting] = useState(false);
-  const [myAvatar, setMyAvatar] = useState<string>("");
+  // The comment composer always shows the signed-in account:
+  // company name and logo in hiring mode, personal name and
+  // avatar otherwise. (A local full_name fetch showed the
+  // wrong initials for employers.)
+  const { displayName: myName, displayAvatar: myAvatar } = useAccountDisplay();
   // Step 1.2: posters are private-bucket files — sign them like the video.
   const signedPoster = useSignedPosterUrl(
     isRealThumbnail(post?.thumbnail) ? post?.thumbnail : undefined
   );
-  const [myName, setMyName] = useState<string>("");
   const [composerOpen, setComposerOpen] = useState(false);
   const [sort, setSort] = useState<"top" | "newest">("newest");
   const [replyTo, setReplyTo] = useState<string | null>(null);
@@ -97,19 +101,6 @@ const PostDetail = () => {
       cancelled = true;
     };
   }, [id, cachedPost]);
-
-  useEffect(() => {
-    if (!authReady || !currentUserId) return;
-    (async () => {
-      const { data: prof } = await supabase
-        .from("profiles")
-        .select("full_name, avatar_url")
-        .eq("user_id", currentUserId)
-        .maybeSingle();
-      setMyAvatar(prof?.avatar_url || "");
-      setMyName(prof?.full_name || "You");
-    })();
-  }, [authReady, currentUserId]);
 
   // Hydrate likes + comments from DB
   useEffect(() => {

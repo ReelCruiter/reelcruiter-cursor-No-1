@@ -7,9 +7,13 @@ describe("notificationsHeaderText", () => {
     expect(notificationsHeaderText({ visibleCount: 3, newCount: 0, unreadCount: 1 })).toBe("1 unread");
   });
 
-  it("shows caught up only when empty or all read", () => {
+  it("shows caught up only when the list is empty", () => {
     expect(notificationsHeaderText({ visibleCount: 0, newCount: 0, unreadCount: 0 })).toBe("You're all caught up");
-    expect(notificationsHeaderText({ visibleCount: 4, newCount: 0, unreadCount: 0 })).toBe("You're all caught up");
+  });
+
+  it("shows no subheader when everything is read but the list is not empty", () => {
+    expect(notificationsHeaderText({ visibleCount: 4, newCount: 0, unreadCount: 0 })).toBe("");
+    expect(notificationsHeaderText({ visibleCount: 1, newCount: 0, unreadCount: 0 })).toBe("");
   });
 });
 
@@ -29,12 +33,38 @@ describe("dedupeNotifications", () => {
     expect(dedupeNotifications(rows).map((r) => r.id)).toEqual(["a"]);
   });
 
+  it("collapses duplicates minutes apart inside the ten minute window", () => {
+    const rows = [
+      row("a", "2026-12-20T10:15:01Z"),
+      row("b", "2026-12-20T10:19:30Z"),
+      row("c", "2026-12-20T10:24:59Z"),
+    ];
+    expect(dedupeNotifications(rows).map((r) => r.id)).toEqual(["a"]);
+  });
+
+  it("keeps a repeat that lands after the ten minute window", () => {
+    const rows = [
+      row("a", "2026-12-20T10:15:01Z"),
+      row("b", "2026-12-20T10:26:00Z"),
+    ];
+    expect(dedupeNotifications(rows).map((r) => r.id)).toEqual(["a", "b"]);
+  });
+
   it("keeps distinct notifications", () => {
     const rows = [
       row("a", "2026-12-20T10:15:01Z"),
-      row("b", "2026-12-20T10:16:01Z"),
+      row("b", "2026-12-20T10:16:01Z", { actor_id: "actor-2" }),
       row("c", "2026-12-20T10:15:30Z", { type: "follow", post_id: null }),
+      row("d", "2026-12-20T10:17:00Z", { message: "A different note" }),
     ];
-    expect(dedupeNotifications(rows).map((r) => r.id)).toEqual(["a", "b", "c"]);
+    expect(dedupeNotifications(rows).map((r) => r.id)).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("collapses the audit duplicate shape: same actor, type, post and text twice in a row", () => {
+    const rows = [
+      row("a", "2026-12-19T12:00:10Z", { message: "Applied to your job" }),
+      row("b", "2026-12-19T12:03:40Z", { message: "Applied to your job" }),
+    ];
+    expect(dedupeNotifications(rows).map((r) => r.id)).toEqual(["a"]);
   });
 });
