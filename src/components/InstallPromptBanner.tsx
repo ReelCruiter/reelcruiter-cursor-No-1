@@ -3,13 +3,11 @@ import { Share, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/authCache";
 import {
-  INSTALL_DISMISSED_KEY,
-  INSTALL_SESSION_COUNTED_KEY,
-  INSTALL_SESSION_COUNT_KEY,
+  INSTALL_LAST_SHOWN_KEY,
+  INSTALL_LEGACY_DISMISSED_KEY,
   isIosSafari,
   isStandaloneMode,
-  nextSignedInSessionCount,
-  parseDismissedAt,
+  parseLastShownAt,
   shouldShowInstallPrompt,
 } from "@/lib/pwaInstall";
 import { promptInstall, usePwaInstallStore } from "@/lib/pwaInstallStore";
@@ -25,20 +23,41 @@ function readStandalone(): boolean {
   });
 }
 
-function readDismissedAt(): number | null {
+function readLastShownAt(): number | null {
   try {
-    return parseDismissedAt(localStorage.getItem(INSTALL_DISMISSED_KEY));
+    const current = parseLastShownAt(
+      localStorage.getItem(INSTALL_LAST_SHOWN_KEY),
+    );
+    if (current !== null) return current;
+    // Users who dismissed under the old 14 day rule keep that
+    // moment as their last shown time, so the daily window
+    // starts from their dismissal instead of resetting.
+    return parseLastShownAt(
+      localStorage.getItem(INSTALL_LEGACY_DISMISSED_KEY),
+    );
   } catch {
     return null;
   }
 }
 
+function recordShownAt(at: number): void {
+  try {
+    localStorage.setItem(INSTALL_LAST_SHOWN_KEY, String(at));
+    localStorage.removeItem(INSTALL_LEGACY_DISMISSED_KEY);
+  } catch {
+    /* the banner still hides for this session */
+  }
+}
+
 /**
- * "Add ReelCruiter to your home screen" banner. Shows only to
- * signed-in users after brief use (see shouldShowInstallPrompt),
- * floats above the bottom nav with safe-area spacing, and
- * stays away for 14 days after "Not now". On iOS there is no
- * install prompt event, so it explains the Share sheet route.
+ * "Add ReelCruiter to your home screen" banner. Pops up once
+ * a day for signed-in users, after a minute of use in the
+ * session (see shouldShowInstallPrompt), floats above the
+ * bottom nav with safe-area spacing, and stops for good once
+ * the app is installed. Being shown starts the day's quiet
+ * period, whether the user taps "Not now", closes it, or
+ * leaves it sitting there. On iOS there is no install prompt
+ * event, so it explains the Share sheet route.
  */
 const InstallPromptBanner = () => {
   const { userId } = useAuth();
@@ -53,15 +72,18 @@ const InstallPromptBanner = () => {
     [],
   );
   const [standalone] = useState(readStandalone);
-  const [dismissedAt, setDismissedAt] = useState<number | null>(
-    readDismissedAt,
-  );
-  const [sessionCount, setSessionCount] = useState(0);
+  // Read once on mount: this is the last shown moment from a
+  // previous day or session. Showing the banner writes a new
+  // value to storage but must not feed back into eligibility,
+  // or the banner would hide itself the moment it appears.
+  const [lastShownAt] = useState<number | null>(readLastShownAt);
+  const [dismissed, setDismissed] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const signedInSinceRef = useRef<number | null>(null);
+  const shownRecordedRef = useRef(false);
 
-  // Count this signed-in session once per browser session, and
-  // remember when the current sign-in started.
+  // Remember when the current sign-in started, so the banner
+  // can wait for a minute of signed-in use in this session.
   useEffect(() => {
     if (!userId) {
       signedInSinceRef.current = null;
@@ -69,24 +91,6 @@ const InstallPromptBanner = () => {
     }
     if (signedInSinceRef.current === null) {
       signedInSinceRef.current = Date.now();
-    }
-    try {
-      const alreadyCounted =
-        sessionStorage.getItem(INSTALL_SESSION_COUNTED_KEY) === "1";
-      const stored = Number(
-        localStorage.getItem(INSTALL_SESSION_COUNT_KEY) ?? "0",
-      );
-      const next = nextSignedInSessionCount({
-        alreadyCountedThisSession: alreadyCounted,
-        storedCount: stored,
-      });
-      if (next.shouldPersist) {
-        localStorage.setItem(INSTALL_SESSION_COUNT_KEY, String(next.count));
-        sessionStorage.setItem(INSTALL_SESSION_COUNTED_KEY, "1");
-      }
-      setSessionCount(next.count);
-    } catch {
-      setSessionCount(1);
     }
   }, [userId]);
 
@@ -97,40 +101,80 @@ const InstallPromptBanner = () => {
 
   const visible =
     !installed &&
+    !dismissed &&
     shouldShowInstallPrompt({
       signedIn: Boolean(userId),
       standalone,
       hasInstallPrompt: Boolean(deferredPrompt),
       iosSafari,
-      dismissedAt,
+      lastShownAt,
       now,
       signedInForMs,
-      signedInSessionCount: sessionCount,
     });
 
-  // Tick once a second until the 30 second mark can pass.
+  // Tick once a second while signed in and not yet shown, so
+  // the one minute mark (and a 24 hour boundary crossed
+  // mid-session) can pass.
   useEffect(() => {
-    if (!userId || visible) return;
+    if (!userId || visible || dismissed) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [userId, visible]);
+  }, [userId, visible, dismissed]);
 
-  if (!visible) return null;
+  // Being shown starts today's quiet period, dismissed or not.
+  useEffect(() => {
+    if (!visible || shownRecordedRef.current) return;
+    shownRecordedRef.current = true;
+    recordShownAt(Date.now());
+  }, [visible]);
+
+  // After "Not now" or the close button, briefly point to the
+  // Settings entry so the user knows where to install later.
+  const [showDismissedNote, setShowDismissedNote] = useState(false);
+  const [noteFading, setNoteFading] = useState(false);
+  useEffect(() => {
+    if (!showDismissedNote) return;
+    const fadeTimer = window.setTimeout(() => setNoteFading(true), 3500);
+    const hideTimer = window.setTimeout(() => {
+      setShowDismissedNote(false);
+      setNoteFading(false);
+    }, 4000);
+    return () => {
+      window.clearTimeout(fadeTimer);
+      window.clearTimeout(hideTimer);
+    };
+  }, [showDismissedNote]);
+
+  if (!visible && !showDismissedNote) return null;
 
   const dismiss = () => {
-    const at = Date.now();
-    try {
-      localStorage.setItem(INSTALL_DISMISSED_KEY, String(at));
-    } catch {
-      /* still hide for this session */
-    }
-    setDismissedAt(at);
+    recordShownAt(Date.now());
+    setDismissed(true);
+    setShowDismissedNote(true);
   };
 
   const install = async () => {
     const outcome = await promptInstall();
     if (outcome === "dismissed") dismiss();
   };
+
+  if (showDismissedNote && !installed) {
+    return (
+      <div
+        role="status"
+        className={`fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-40 transition-opacity duration-500 sm:left-auto sm:right-4 sm:w-full sm:max-w-sm lg:bottom-4 ${
+          noteFading ? "opacity-0" : "opacity-100"
+        }`}
+      >
+        <div className="rounded-2xl border border-border bg-card p-4 shadow-lg">
+          <p className="text-xs leading-relaxed text-card-foreground">
+            No problem. You can add ReelCruiter to your home screen anytime
+            from Settings, under Install app.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
