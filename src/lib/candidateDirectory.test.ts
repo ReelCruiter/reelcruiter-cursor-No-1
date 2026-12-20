@@ -9,6 +9,7 @@ import {
   browseHasMore,
   candidateShowingLabel,
   candidateSignature,
+  candidateSignalFilter,
   isCandidateBrowseMode,
   mergeCandidates,
   type CandidateProfile,
@@ -71,6 +72,21 @@ describe("candidate paging (10 at a time)", () => {
     expect(candidateShowingLabel(10, 26)).toBe("Showing 10 of 26 candidates");
     expect(candidateShowingLabel(26, 26)).toBe("Showing 26 of 26 candidates");
     expect(candidateShowingLabel(10, 87, true)).toBe("Showing 10 of 87+ candidates");
+  });
+
+  it("candidate filter follows signals, never the owner's active mode", () => {
+    expect(candidateSignalFilter([])).toBe("role.eq.job_seeker,resume_url.not.is.null");
+    expect(candidateSignalFilter(["u1", "u2", "u1"])).toBe(
+      'role.eq.job_seeker,resume_url.not.is.null,user_id.in.("u1","u2")',
+    );
+    expect(candidateSignalFilter([""])).toBe("role.eq.job_seeker,resume_url.not.is.null");
+    expect(candidateSignalFilter(["u1"])).not.toContain("active_mode");
+  });
+
+  it("directory queries use the signal filter, not active_mode", () => {
+    const src = readFileSync("src/lib/candidateDirectory.ts", "utf8");
+    expect(src).not.toContain('.eq("active_mode"');
+    expect(src).toContain("candidateSignalFilter(await fetchOpenToWorkAuthorIds())");
   });
 
   it("Feed wires the Load more button and showing line", () => {

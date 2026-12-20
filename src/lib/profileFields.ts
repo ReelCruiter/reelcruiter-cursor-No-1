@@ -80,6 +80,22 @@ export async function fetchCandidateContactAccess(candidateId: string): Promise<
  * storage policy still refuses the actual file bytes to anyone else, but
  * the path itself should not be handed out before the check.
  */
+/**
+ * Does this candidate have a stored CV? Boolean only, via the
+ * `candidate_has_resume` RPC: the CV path itself must never
+ * reach viewers who have not passed the access check. Used as
+ * one of the candidate signals for the public profile view.
+ * If the RPC is not deployed yet, returns false (the other
+ * candidate signals still apply).
+ */
+export async function fetchCandidateHasResume(candidateId: string): Promise<boolean> {
+  const { data, error } = await supabase.rpc("candidate_has_resume", {
+    candidate_id: candidateId,
+  });
+  if (error) return false;
+  return data === true;
+}
+
 export async function fetchCandidateResumeRef(candidateId: string): Promise<string> {
   const { data, error } = await supabase
     .from("profiles")
