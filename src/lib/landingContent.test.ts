@@ -74,16 +74,32 @@ describe("landing content (Step 3.5)", () => {
     expect(LANDING_HERO_DEMO.id).toBe("job-seeker");
   });
 
-  it("hero is one headline, one subtext line, one sign-up CTA", () => {
+  it("hero is one headline, one subtext, one sign-up CTA", () => {
     expect(countWords(LANDING_HERO.headline)).toBeLessThanOrEqual(8);
-    expect(countWords(LANDING_HERO.subtext)).toBeLessThanOrEqual(12);
+    // Mixed wording approved by Muhammad on 2026-12-20: the original
+    // subline plus the CV contrast pair, 21 words in three sentences.
+    expect(countWords(LANDING_HERO.subtext)).toBeLessThanOrEqual(21);
+    expect(LANDING_HERO.subtext).toContain(
+      "Show employers who you are, even before the first interview.",
+    );
+    expect(LANDING_HERO.subtext).toContain("A CV can hide a great hire.");
+    expect(LANDING_HERO.subtext).toContain("A 30-second video cannot.");
     expect(LANDING_HERO.ctaHref).toBe("/signup");
+  });
+
+  it("employer demo carries the shortlist benefit line", () => {
+    const employer = LANDING_DEMOS.find((d) => d.id === "employer");
+    expect(employer?.caption).toBe(
+      "See personality before the first interview, and waste less time on the wrong shortlist.",
+    );
   });
 
   it("keeps total landing copy short (spec: cut text by at least half)", () => {
     // The pre-3.5 page carried several hundred words of body copy
     // (problem cards, benefit lists, testimonials, 6 FAQs).
-    expect(landingWordCount()).toBeLessThanOrEqual(160);
+    // 175 after the approved 2026-12-20 hero and employer wording;
+    // still far below the pre-3.5 page.
+    expect(landingWordCount()).toBeLessThanOrEqual(180);
   });
 
   it("contains no invented stats or testimonial-style claims", () => {

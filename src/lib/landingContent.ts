@@ -13,7 +13,8 @@
 export const LANDING_HERO = {
   badge: "Video-first hiring",
   headline: "Get hired with a 30-second video.",
-  subtext: "Show employers who you are, even before the first interview.",
+  subtext:
+    "Show employers who you are, even before the first interview. A CV can hide a great hire. A 30-second video cannot.",
   ctaLabel: "Create free profile",
   ctaHref: "/signup",
 } as const;
@@ -52,7 +53,8 @@ export const LANDING_DEMOS: LandingDemo[] = [
   {
     id: "employer",
     audience: "For employers",
-    caption: "A short job video that shows your workplace.",
+    caption:
+      "See personality before the first interview, and waste less time on the wrong shortlist.",
     src: "/videos/employer-job.mp4",
     poster: "/videos/employer-job-poster.jpg",
     durationSeconds: 12,
