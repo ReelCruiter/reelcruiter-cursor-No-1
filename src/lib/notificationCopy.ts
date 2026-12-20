@@ -19,7 +19,8 @@ export type AppNotificationType =
   | "comment"
   | "application"
   | "application_shortlisted"
-  | "application_rejected";
+  | "application_rejected"
+  | "invite";
 
 export function isDecisionNotification(type: AppNotificationType): boolean {
   return type === "application_shortlisted" || type === "application_rejected";
@@ -55,6 +56,10 @@ export function notificationHeadline(
       return jobTitle
         ? `${actorName} decided not to move forward for ${jobTitle} this time`
         : `${actorName} decided not to move forward this time`;
+    case "invite":
+      return jobTitle
+        ? `${actorName} invited you to apply for ${jobTitle}`
+        : `${actorName} invited you to apply for a job`;
   }
 }
 
@@ -63,6 +68,7 @@ export function notificationPath(
   actorId: string,
   postId: string | null,
 ): string {
+  if (type === "invite") return postId ? `/post/${postId}` : "/feed?segment=jobs";
   if (type === "message") return `/messages?to=${actorId}`;
   if (type === "application") return postId ? `/my-jobs/${postId}/applications` : "/my-jobs";
   // Decision notifications open the candidate's own application list,

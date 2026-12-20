@@ -24,13 +24,14 @@ const base = {
 };
 
 describe("emailable types", () => {
-  it("covers message, application, follow and both decision types", () => {
+  it("covers message, application, follow, both decision types and invite", () => {
     expect([...EMAILABLE_NOTIFICATION_TYPES].sort()).toEqual(
       [
         "application",
         "application_rejected",
         "application_shortlisted",
         "follow",
+        "invite",
         "message",
       ].sort(),
     );
@@ -79,6 +80,30 @@ describe("not-selected email", () => {
     const copy = notificationEmailCopy("application_rejected", { ...base, jobTitle: null });
     expect(copy?.subject).toBe("Update on your application");
     expect(copy?.body).toContain("Thanks for applying with TEST QA Bistro.");
+  });
+});
+
+describe("invite email", () => {
+  it("uses the approved subject and body with a job link", () => {
+    const copy = notificationEmailCopy("invite", base);
+    expect(copy?.subject).toBe("You have been invited to apply on ReelCruiter");
+    expect(copy?.body).toContain(
+      "TEST QA Bistro invited you to apply for Barista on ReelCruiter. They saw your profile and would like you to apply. If you apply, they can see your full profile and CV.",
+    );
+    expect(copy?.body).toContain(`View the job: ${SITE}/post/post-1`);
+  });
+
+  it("falls back gracefully without a job title or post", () => {
+    const copy = notificationEmailCopy("invite", { ...base, jobTitle: null, postId: null });
+    expect(copy?.body).toContain("invited you to apply for a job on ReelCruiter");
+    expect(copy?.body).toContain(`Browse jobs: ${SITE}/feed?segment=jobs`);
+  });
+
+  it("is emailable and dash-free", () => {
+    expect(isEmailableNotificationType("invite")).toBe(true);
+    const copy = notificationEmailCopy("invite", base);
+    expect(copy?.subject).not.toMatch(/[—–]/);
+    expect(copy?.body).not.toMatch(/[—–]/);
   });
 });
 
@@ -290,6 +315,22 @@ describe("edge function and migration mirror this module", () => {
     expect(fn).toContain("previously failed");
     expect(migration).toContain("sent_at IS NULL AND last_error IS NULL");
     expect(migration).toContain("ADD COLUMN IF NOT EXISTS not_before");
+  });
+
+  it("invite migration queues invite emails with the exact enum label", () => {
+    const inviteMigration = readFileSync(
+      "supabase/migrations/20261220140000_job_invites.sql",
+      "utf8",
+    );
+    expect(inviteMigration).toContain("'invite'");
+    expect(inviteMigration).toContain("queue_notification_email");
+    expect(inviteMigration).toContain("not_before");
+    const enumMigration = readFileSync(
+      "supabase/migrations/20261220130000_invite_notification_type.sql",
+      "utf8",
+    );
+    expect(enumMigration).toContain("ADD VALUE IF NOT EXISTS 'invite'");
+    expect(enumMigration).not.toContain("CREATE TABLE");
   });
 
   it("the failed first migration is comment-only and superseded", () => {

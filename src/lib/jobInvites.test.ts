@@ -1,0 +1,120 @@
+import { describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+
+// jobInvites.ts imports the Supabase client, which requires
+// env vars; these tests cover pure card-state logic only.
+vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
+vi.mock("@/lib/authCache", () => ({ awaitCurrentUserId: async () => null }));
+import {
+  candidateFirstName,
+  inviteCardState,
+  type JobInvite,
+} from "./jobInvites";
+
+const invite = (status: JobInvite["status"], jobId = "job-1"): JobInvite => ({
+  id: `inv-${jobId}-${status}`,
+  employerId: "emp-1",
+  candidateId: "cand-1",
+  jobId,
+  status,
+  createdAt: "2026-12-20T08:00:00.000Z",
+  updatedAt: "2026-12-20T08:00:00.000Z",
+});
+
+const titles = { "job-1": "Barista", "job-2": "Kitchen Assistant" };
+
+describe("inviteCardState", () => {
+  it("no invites and no access shows the invite card", () => {
+    expect(inviteCardState([], false, titles)).toEqual({ kind: "none" });
+  });
+
+  it("contact access means applied: no invite card", () => {
+    expect(inviteCardState([], true, titles)).toEqual({ kind: "applied" });
+    expect(inviteCardState([invite("sent")], true, titles)).toEqual({ kind: "applied" });
+  });
+
+  it("an applied invite hides the card even without the access flag", () => {
+    expect(inviteCardState([invite("applied")], false, titles)).toEqual({ kind: "applied" });
+  });
+
+  it("sent invites name their jobs", () => {
+    expect(inviteCardState([invite("sent")], false, titles)).toEqual({
+      kind: "sent",
+      jobTitles: ["Barista"],
+    });
+    expect(
+      inviteCardState([invite("sent"), invite("sent", "job-2")], false, titles),
+    ).toEqual({ kind: "sent", jobTitles: ["Barista", "Kitchen Assistant"] });
+  });
+
+  it("sent beats declined when both exist", () => {
+    expect(
+      inviteCardState([invite("declined"), invite("sent", "job-2")], false, titles).kind,
+    ).toBe("sent");
+  });
+
+  it("all declined offers a re-invite", () => {
+    expect(inviteCardState([invite("declined")], false, titles)).toEqual({
+      kind: "declined",
+    });
+  });
+
+  it("missing job titles fall back gracefully", () => {
+    expect(inviteCardState([invite("sent", "gone")], false, {})).toEqual({
+      kind: "sent",
+      jobTitles: ["your job"],
+    });
+  });
+});
+
+describe("candidateFirstName", () => {
+  it("takes the first word", () => {
+    expect(candidateFirstName("Emma Johnson")).toBe("Emma");
+    expect(candidateFirstName("  Sara  ")).toBe("Sara");
+    expect(candidateFirstName(null)).toBe("them");
+    expect(candidateFirstName("")).toBe("them");
+  });
+});
+
+describe("invite copy and wiring", () => {
+  it("profile card uses the approved plain wording, dash-free", () => {
+    const page = readFileSync("src/pages/UserProfile.tsx", "utf8");
+    expect(page).toContain("Full profile is private");
+    expect(page).toContain(
+      "Candidates share their CV and contact details only with employers",
+    );
+    expect(page).toContain("Invite to apply");
+    expect(page).toContain("Invite to another job");
+    expect(page).toContain("Invite declined");
+    expect(page).toContain("Waiting for");
+    expect(page).not.toMatch(/Full profile is private[^<]*[—–]/);
+  });
+
+  it("dialog offers multi-select, already-applied and the no-jobs state", () => {
+    const dialog = readFileSync("src/components/InviteToApplyDialog.tsx", "utf8");
+    expect(dialog).toContain("Already applied");
+    expect(dialog).toContain("Post a job first, then you can invite candidates to apply.");
+    expect(dialog).toContain("Invite sent to");
+    expect(dialog).toContain("Checkbox");
+  });
+
+  it("job page banner offers Decline and keeps Apply unchanged", () => {
+    const detail = readFileSync("src/pages/PostDetail.tsx", "utf8");
+    expect(detail).toContain("You were invited to apply for this job.");
+    expect(detail).toContain("declineInviteForJob");
+    expect(detail).toContain("handleApply");
+  });
+
+  it("migration keeps triggers failure-contained with v_ variables", () => {
+    const migration = readFileSync(
+      "supabase/migrations/20261220140000_job_invites.sql",
+      "utf8",
+    );
+    expect(migration).toContain("UNIQUE (employer_id, candidate_id, job_id)");
+    expect(migration).toContain("v_job_title");
+    expect(migration).toContain("EXCEPTION WHEN OTHERS");
+    expect(migration).toContain("'invite'::public.notification_type");
+    expect(migration).toContain("trg_mark_invite_applied");
+    expect(migration).not.toMatch(/DECLARE[^$]*\bjob_title TEXT/);
+  });
+});

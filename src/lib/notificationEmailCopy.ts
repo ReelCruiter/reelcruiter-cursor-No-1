@@ -25,6 +25,7 @@ export const EMAILABLE_NOTIFICATION_TYPES = [
   "follow",
   "application_shortlisted",
   "application_rejected",
+  "invite",
 ] as const;
 
 export type EmailableNotificationType = (typeof EMAILABLE_NOTIFICATION_TYPES)[number];
@@ -170,6 +171,18 @@ export function notificationEmailCopy(
             ? `Thanks for applying for ${jobTitle} at ${actorName}. They have decided to move forward with other candidates this time. New jobs are added often, take a look at the latest roles near you.`
             : `Thanks for applying with ${actorName}. They have decided to move forward with other candidates this time. New jobs are added often, take a look at the latest roles near you.`,
           `Browse jobs: ${siteUrl}/feed?segment=jobs`,
+        ]),
+      };
+    case "invite":
+      return {
+        subject: "You have been invited to apply on ReelCruiter",
+        body: withFooter(siteUrl, [
+          jobTitle
+            ? `${actorName} invited you to apply for ${jobTitle} on ReelCruiter. They saw your profile and would like you to apply. If you apply, they can see your full profile and CV.`
+            : `${actorName} invited you to apply for a job on ReelCruiter. They saw your profile and would like you to apply. If you apply, they can see your full profile and CV.`,
+          ctx.postId
+            ? `View the job: ${siteUrl}/post/${ctx.postId}`
+            : `Browse jobs: ${siteUrl}/feed?segment=jobs`,
         ]),
       };
     default:
