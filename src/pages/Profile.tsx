@@ -6,6 +6,7 @@ import VideoPostCard from "@/components/VideoPostCard";
 import EditProfileSheet from "@/components/EditProfileSheet";
 import JobSeekerResumeSection from "@/components/JobSeekerResumeSection";
 import ProfileSkillsSection from "@/components/ProfileSkillsSection";
+import ProfileLanguagesSection from "@/components/ProfileLanguagesSection";
 import ExperienceDialog, { AddExperienceButton } from "@/components/ExperienceDialog";
 import UserAvatar from "@/components/UserAvatar";
 import SecureVideo from "@/components/SecureVideo";
@@ -399,6 +400,14 @@ const Profile = () => {
           />
         )}
 
+        {!isHiring && (
+          <ProfileLanguagesSection
+            languages={profile.languages}
+            availability={profile.availability}
+            onEdit={() => setEditing(true)}
+          />
+        )}
+
         {!isHiring && <JobSeekerResumeSection variant="profile" />}
 
         {/* ===== Company (Hiring) ===== */}
@@ -428,6 +437,15 @@ const Profile = () => {
               <EmptyHint text="Add your company name and description from Edit Profile." />
             )}
           </Section>
+        )}
+
+        {isHiring && (
+          <ProfileLanguagesSection
+            languages={profile.languages}
+            availability={profile.availability}
+            showAvailability={false}
+            onEdit={() => setEditing(true)}
+          />
         )}
 
         {/* ===== Videos tabs ===== */}

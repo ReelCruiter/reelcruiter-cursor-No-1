@@ -31,6 +31,7 @@ import LastActiveLabel from "@/components/LastActiveLabel";
 import { communityPostPublicProfileCopy } from "@/lib/communityPostCopy";
 import CommunityPostInfoBanner from "@/components/CommunityPostInfoBanner";
 import ProfileSkillsSection from "@/components/ProfileSkillsSection";
+import ProfileLanguagesSection from "@/components/ProfileLanguagesSection";
 import ProfileVideosEmptyState from "@/components/ProfileVideosEmptyState";
 import { PROFILE_INTRO_VIDEO_GUIDANCE } from "@/lib/uploadVideoGuidance";
 import FollowListDialog from "@/components/FollowListDialog";
@@ -48,7 +49,6 @@ import { fetchUserPosts, brandPostForEmployer, employerProfileByline } from "@/l
 import { jobListingStatus } from "@/lib/applications";
 import { shareProfile } from "@/lib/sharePost";
 import { rolesWeHireFor } from "@/lib/companyRoles";
-import { availabilityLabel } from "@/lib/searchFilters";
 import { formatExperienceRange, formatMonthYear } from "@/lib/experienceDates";
 import { normalizeWebsiteUrl } from "@/lib/websiteUrl";
 import { fetchUserExperiences } from "@/lib/experiences";
@@ -492,24 +492,11 @@ const UserProfile = () => {
         )}
 
         {/* Step 4.2: languages and availability, shown only when set */}
-        {((profile?.languages?.length ?? 0) > 0 || (!isHiring && profile?.availability)) && (
-          <Section title="Languages and availability" icon={<Globe className="w-4 h-4" />}>
-            {(profile?.languages?.length ?? 0) > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {profile!.languages!.map((lang) => (
-                  <span key={lang} className="px-3 py-1.5 rounded-full text-xs font-medium bg-muted text-foreground border border-border">
-                    {lang}
-                  </span>
-                ))}
-              </div>
-            )}
-            {!isHiring && profile?.availability && (
-              <p className="text-sm text-foreground/80 mt-2">
-                Availability: {availabilityLabel(profile.availability)}
-              </p>
-            )}
-          </Section>
-        )}
+        <ProfileLanguagesSection
+          languages={profile?.languages}
+          availability={profile?.availability}
+          showAvailability={!isHiring}
+        />
 
         {/* Work history (Step 3.4): title/company/dates for signed-in
             viewers. No contact details — the CV stays gated (Step 1.2). */}
