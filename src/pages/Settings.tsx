@@ -48,6 +48,8 @@ import SupportAttachmentField from "@/components/SupportAttachmentField";
 import { toast } from "sonner";
 import InviteDialog from "@/components/InviteDialog";
 import ModeSwitcher from "@/components/ModeSwitcher";
+import { promptInstall, usePwaInstallStore } from "@/lib/pwaInstallStore";
+import { isIosSafari, isStandaloneMode } from "@/lib/pwaInstall";
 
 const Settings = () => {
   const navigate = useNavigate();
@@ -98,6 +100,29 @@ const Settings = () => {
       cancelled = true;
     };
   }, []);
+
+  // PWA install entry: only where installing is possible.
+  const deferredPrompt = usePwaInstallStore((s) => s.deferredPrompt);
+  const appInstalled = usePwaInstallStore((s) => s.installed);
+  const iosSafari = isIosSafari(
+    navigator.userAgent,
+    navigator.maxTouchPoints ?? 0,
+  );
+  const runningStandalone = isStandaloneMode({
+    displayModeStandalone: window.matchMedia("(display-mode: standalone)")
+      .matches,
+    navigatorStandalone: (navigator as Navigator & { standalone?: boolean })
+      .standalone,
+  });
+  const showInstallSection =
+    !runningStandalone && !appInstalled && (Boolean(deferredPrompt) || iosSafari);
+
+  const handleInstallApp = async () => {
+    const outcome = await promptInstall();
+    if (outcome === "accepted") {
+      toast.success("ReelCruiter added to your home screen");
+    }
+  };
 
   const saveNotificationsPref = async (enabled: boolean) => {
     setNotificationsEnabledState(enabled);
@@ -321,6 +346,32 @@ const Settings = () => {
             />
           </div>
         </Section>
+
+        {/* Install app */}
+        {showInstallSection && (
+          <Section title="App">
+            <div className="p-4 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-lg bg-muted text-foreground flex items-center justify-center flex-shrink-0">
+                  <Download className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="font-medium text-card-foreground">Install app</p>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    {deferredPrompt
+                      ? "Add ReelCruiter to your home screen for one tap access."
+                      : "Tap Share, then Add to Home Screen."}
+                  </p>
+                </div>
+              </div>
+              {deferredPrompt && (
+                <Button size="sm" onClick={handleInstallApp} className="flex-shrink-0">
+                  Install
+                </Button>
+              )}
+            </div>
+          </Section>
+        )}
 
         {/* Support */}
         <Section title="Support">

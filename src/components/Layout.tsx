@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import AppSidebar from "./AppSidebar";
 import Navbar from "./Navbar";
 import TopBar from "./TopBar";
+import InstallPromptBanner from "./InstallPromptBanner";
 import {
   handleTabLocation,
   handleTabPopState,
@@ -46,6 +47,7 @@ const Layout = ({ children }: { children: React.ReactNode }) => {
         <div className="lg:hidden">
           <Navbar />
         </div>
+        <InstallPromptBanner />
       </div>
     </div>
   );
