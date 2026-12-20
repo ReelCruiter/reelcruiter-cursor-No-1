@@ -1,6 +1,5 @@
 import { toast } from "sonner";
 import { useProfileStore } from "@/lib/profileStore";
-import { effectiveHidePhone } from "@/lib/resumeBlurSetting";
 import type { ApplyResumeResult } from "@/lib/applyResumeToProfile";
 
 const fileToDataUrl = (f: File) =>
@@ -12,15 +11,13 @@ const fileToDataUrl = (f: File) =>
   });
 
 export interface UploadResumeOptions {
-  /** Per-upload override. When omitted, the stored profile preference
-   * (Step 1.3, default ON) applies — every upload path honours it. */
-  hidePhone?: boolean;
   /** When true, shows success/error toasts (Edit Profile). Off for onboarding step flow. */
   showToasts?: boolean;
 }
 
 export interface UploadResumeOutcome {
   filled: ApplyResumeResult;
+  /** A blurred preview copy (contact line hidden) was stored. */
   phoneBlurred: boolean;
   error?: string;
   /** True when an existing CV was replaced file-only (Update 10):
@@ -33,10 +30,6 @@ export async function uploadResumeFile(
   options: UploadResumeOptions = {}
 ): Promise<UploadResumeOutcome> {
   const { showToasts = true } = options;
-  const hidePhone = effectiveHidePhone(
-    options.hidePhone,
-    useProfileStore.getState().profile.blurPhoneOnCv
-  );
   const { applyResumeFromFile, updateProfile, saveProfileToDb } = useProfileStore.getState();
 
   const emptyResult: ApplyResumeResult = {
@@ -48,34 +41,55 @@ export async function uploadResumeFile(
   };
 
   const toastId = showToasts
-    ? toast.loading(hidePhone ? "Reading your CV and blurring phone number…" : "Reading your CV…")
+    ? toast.loading("Reading your CV and preparing your preview copy…")
     : undefined;
 
   const hadBioBefore = Boolean(useProfileStore.getState().profile.bio.trim());
   const { isCvReupload } = await import("@/lib/applyResumeToProfile");
   const reupload = isCvReupload(useProfileStore.getState().profile.resumeUrl);
 
-  const processFile = async (): Promise<{ uploadFile: File; phoneBlurred: boolean }> => {
-    let uploadFile = file;
+  // CV preview model (Muhammad, 2026-12-20): store the original CV
+  // plus a preview copy with the contact line blurred. Signed-in
+  // viewers read the preview; employers see the original once the
+  // candidate applies. An image-only PDF (no text layer) cannot be
+  // checked or blurred safely, so it gets no preview copy and stays
+  // locked until application instead of leaking contact details.
+  const processFile = async (): Promise<{
+    uploadFile: File;
+    blurredFile: File | null;
+    phoneBlurred: boolean;
+  }> => {
+    let blurredFile: File | null = null;
     let phoneBlurred = false;
-    if (hidePhone) {
-      try {
-        const { blurPhoneNumbersInPdf, pdfContainsPhoneNumber } = await import(
-          "@/lib/resumePhoneRedact"
-        );
-        if (await pdfContainsPhoneNumber(file)) {
-          uploadFile = await blurPhoneNumbersInPdf(file);
-          phoneBlurred = true;
-        }
-      } catch {
+    try {
+      const { blurContactDetailsInPdf, pdfContactScan } = await import(
+        "@/lib/resumePhoneRedact"
+      );
+      const scan = await pdfContactScan(file);
+      if (!scan.hasText) {
         if (showToasts && toastId) {
-          toast.warning("Could not blur your phone number. Saved the original CV instead.", {
-            id: toastId,
-          });
+          toast.warning(
+            "We could not read this PDF, so no preview copy was made. Employers will see your CV after you apply.",
+            { id: toastId, duration: 10000 }
+          );
         }
+      } else if (!scan.hasContact) {
+        // Nothing to hide: the preview copy is the CV itself.
+        blurredFile = file;
+        phoneBlurred = true;
+      } else {
+        blurredFile = await blurContactDetailsInPdf(file);
+        phoneBlurred = true;
+      }
+    } catch {
+      if (showToasts && toastId) {
+        toast.warning(
+          "Could not prepare the preview copy. Employers will see your CV after you apply.",
+          { id: toastId, duration: 10000 }
+        );
       }
     }
-    return { uploadFile, phoneBlurred };
+    return { uploadFile: file, blurredFile, phoneBlurred };
   };
 
   try {
@@ -83,9 +97,14 @@ export async function uploadResumeFile(
     // replaces the file. No AI analysis, no bio/skills/experiences
     // changes, no dialog — profile details stay exactly as they are.
     if (reupload) {
-      const { uploadFile, phoneBlurred } = await processFile();
+      const { uploadFile, blurredFile, phoneBlurred } = await processFile();
       const url = await fileToDataUrl(uploadFile);
-      updateProfile({ resumeUrl: url, resumeName: uploadFile.name });
+      const blurredUrl = blurredFile ? await fileToDataUrl(blurredFile) : "";
+      updateProfile({
+        resumeUrl: url,
+        resumeBlurredUrl: blurredUrl,
+        resumeName: uploadFile.name,
+      });
       const save = await saveProfileToDb();
       if (save.error) {
         await useProfileStore.getState().loadProfileFromDb();
@@ -93,18 +112,26 @@ export async function uploadResumeFile(
         return { filled: emptyResult, phoneBlurred, error: save.error, replacedOnly: true };
       }
       if (showToasts && toastId) {
-        toast.success(phoneBlurred ? "CV replaced (phone blurred)." : "CV replaced.", {
-          id: toastId,
-        });
+        toast.success(
+          phoneBlurred
+            ? "CV replaced. Preview copy hides your contact details."
+            : "CV replaced.",
+          { id: toastId }
+        );
       }
       return { filled: emptyResult, phoneBlurred, replacedOnly: true };
     }
 
     const filled = await applyResumeFromFile(file);
-    const { uploadFile, phoneBlurred } = await processFile();
+    const { uploadFile, blurredFile, phoneBlurred } = await processFile();
 
     const url = await fileToDataUrl(uploadFile);
-    updateProfile({ resumeUrl: url, resumeName: uploadFile.name });
+    const blurredUrl = blurredFile ? await fileToDataUrl(blurredFile) : "";
+    updateProfile({
+      resumeUrl: url,
+      resumeBlurredUrl: blurredUrl,
+      resumeName: uploadFile.name,
+    });
 
     const save = await saveProfileToDb();
     if (save.error) {
@@ -178,7 +205,7 @@ export async function uploadResumeFile(
       }
       if (filled.name) parts.push("name");
       if (filled.location) parts.push("location");
-      if (phoneBlurred) parts.push("phone blurred");
+      if (phoneBlurred) parts.push("contact details hidden in preview");
 
       {
         // Update 10: a filled bio is a success, never an
@@ -197,9 +224,7 @@ export async function uploadResumeFile(
         });
         const message =
           !filled.bio && !hadBioBefore && !filled.aiError && parts.length === 0
-            ? hidePhone
-              ? "Resume uploaded (no phone number detected to blur)"
-              : outcome.message
+            ? "Resume uploaded"
             : outcome.message;
         if (outcome.tone === "warning") {
           toast.warning(message, { id: toastId, duration: 10000 });
@@ -217,24 +242,26 @@ export async function uploadResumeFile(
   }
 }
 
-export type ReprocessStoredCvResult =
-  | "blurred"
-  | "no_phone_found"
+export type EnsureBlurredCvResult =
+  | "created"
+  | "already_exists"
+  | "needs_reupload"
   | "no_cv"
   | "failed";
 
 /**
- * Step 1.3: apply the phone blur to the CV that is already stored, used
- * when the user switches the toggle ON with a CV on their profile.
- * Downloads the stored PDF (owner signed URL, Step 1.2), blurs any
- * readable phone numbers, and replaces the stored file. Profile details
- * (bio/skills/experiences) are untouched — same replace-only rule as a
- * CV re-upload. An already-blurred CV is image-only, so no readable
- * phone number is found and nothing changes.
+ * Backfill for CVs stored before the preview model: build the blurred
+ * preview copy from the stored original and save it alongside. The
+ * original file and profile details are untouched. A stored file with
+ * no readable text layer (a scan, or a copy blurred by the old
+ * phone-only flow) cannot be verified, so it reports needs_reupload
+ * and the CV stays locked until application rather than risk showing
+ * contact details in a preview.
  */
-export async function reprocessStoredCvBlur(): Promise<ReprocessStoredCvResult> {
+export async function ensureBlurredCvCopy(): Promise<EnsureBlurredCvResult> {
   const { profile, updateProfile, saveProfileToDb } = useProfileStore.getState();
   if (!profile.resumeUrl) return "no_cv";
+  if (profile.resumeBlurredUrl) return "already_exists";
 
   try {
     const { fetchResumePdfBytes } = await import("@/lib/resumePreview");
@@ -243,20 +270,21 @@ export async function reprocessStoredCvBlur(): Promise<ReprocessStoredCvResult> 
       type: "application/pdf",
     });
 
-    const { blurPhoneNumbersInPdf, pdfContainsPhoneNumber } = await import(
+    const { blurContactDetailsInPdf, pdfContactScan } = await import(
       "@/lib/resumePhoneRedact"
     );
-    if (!(await pdfContainsPhoneNumber(stored))) return "no_phone_found";
+    const scan = await pdfContactScan(stored);
+    if (!scan.hasText) return "needs_reupload";
 
-    const blurred = await blurPhoneNumbersInPdf(stored);
+    const blurred = scan.hasContact ? await blurContactDetailsInPdf(stored) : stored;
     const url = await fileToDataUrl(blurred);
-    updateProfile({ resumeUrl: url, resumeName: blurred.name });
+    updateProfile({ resumeBlurredUrl: url });
     const save = await saveProfileToDb();
     if (save.error) {
       await useProfileStore.getState().loadProfileFromDb();
       return "failed";
     }
-    return "blurred";
+    return "created";
   } catch {
     return "failed";
   }

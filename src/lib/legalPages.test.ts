@@ -61,6 +61,10 @@ describe("legal pages (Step 1.4)", () => {
   it("privacy page matches the real Step 1.2/1.4 behaviour", () => {
     expect(privacy).toContain("date of birth is never shown to employers");
     expect(privacy).toContain("active application");
+    // CV preview model (2026-12-20): preview copy hides contact
+    // details; the full CV opens on application.
+    expect(privacy).toContain("preview copy with your phone number and email address hidden");
+    expect(privacy).toContain("signed-out visitors cannot open any CV");
     expect(privacy).toContain("Download my data");
     expect(privacy).toContain("28 days after the decision");
     expect(privacy).toContain("18 or older");

@@ -192,17 +192,18 @@ describe("candidateFirstName", () => {
 describe("invite copy and wiring", () => {
   it("profile card uses the approved plain wording, dash-free", () => {
     const page = readFileSync("src/pages/UserProfile.tsx", "utf8");
-    expect(page).toContain("Full profile is private");
+    expect(page).toContain("See their full CV");
     expect(page).toContain(
-      "Candidates share their CV and contact details only with employers",
+      "to apply to see their full CV, including",
     );
+    expect(page).toContain("Or message them directly here.");
     expect(page).toContain("Invite to apply");
     expect(page).toContain("Invite to another job");
     expect(page).toContain("has applied to one of your jobs, so you can see their full");
     expect(page).toContain("canInviteAnother");
     expect(page).toContain("Invite declined");
     expect(page).toContain("Waiting for");
-    expect(page).not.toMatch(/Full profile is private[^<]*[—–]/);
+    expect(page).not.toMatch(/See their full CV[^<]*[—–]/);
   });
 
   it("dialog offers multi-select, already-applied and the no-jobs state", () => {

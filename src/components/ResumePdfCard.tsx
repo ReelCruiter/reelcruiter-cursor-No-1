@@ -46,7 +46,7 @@ const ResumePdfCard = ({ url, fileName = "Resume.pdf", variant = "public" }: Res
 
     setUploading(true);
     try {
-      // Step 1.3: no hidePhone override — the stored blur preference applies.
+      // Uploads always store the original plus a blurred preview copy.
       await uploadResumeFile(f, { showToasts: true });
     } finally {
       setUploading(false);

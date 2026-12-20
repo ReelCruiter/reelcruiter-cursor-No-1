@@ -6,7 +6,8 @@ import { useProfileStore } from "@/lib/profileStore";
 /**
  * Upload-page CV card (2026-12-20): seekers look for CV
  * upload under Upload, so the same CV flow lives there with
- * clear wording. Employers see the CV only after applying.
+ * clear wording. Employers read a preview with contact details
+ * hidden; the full CV opens when the candidate applies.
  */
 
 vi.mock("@/integrations/supabase/client", () => ({
@@ -27,7 +28,7 @@ vi.mock("@/integrations/supabase/client", () => ({
 
 vi.mock("@/lib/uploadResumeFile", () => ({
   uploadResumeFile: vi.fn(async () => ({ ok: true })),
-  reprocessStoredCvBlur: vi.fn(async () => ({ ok: true })),
+  ensureBlurredCvCopy: vi.fn(async () => "already_exists"),
 }));
 
 vi.mock("@/components/ResumePdfActions", () => ({
@@ -36,7 +37,12 @@ vi.mock("@/components/ResumePdfActions", () => ({
 
 function setResume(resumeUrl: string) {
   useProfileStore.setState((s) => ({
-    profile: { ...s.profile, resumeUrl, resumeName: resumeUrl ? "cv.pdf" : "" },
+    profile: {
+      ...s.profile,
+      resumeUrl,
+      resumeBlurredUrl: resumeUrl ? "user-1/resume-blurred-1.pdf" : "",
+      resumeName: resumeUrl ? "cv.pdf" : "",
+    },
   }));
 }
 
@@ -49,10 +55,14 @@ describe("JobSeekerResumeSection upload variant", () => {
     render(<JobSeekerResumeSection variant="upload" />);
     expect(screen.getByText("Your CV")).toBeInTheDocument();
     expect(
-      screen.getByText("Employers see your CV only after you apply. Add or update it here."),
+      screen.getByText(
+        "Signed-in employers can read your CV with your phone and email hidden. When you apply, they see the full CV.",
+      ),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Upload your CV/ })).toBeInTheDocument();
-    expect(screen.getByText("Blur phone number on CV")).toBeInTheDocument();
+    // The blur toggle is gone: hiding contact details is automatic.
+    expect(screen.queryByText("Blur phone number on CV")).not.toBeInTheDocument();
+    expect(screen.getByText("Your contact details stay hidden")).toBeInTheDocument();
   });
 
   it("offers Update your CV when a CV is already stored", () => {

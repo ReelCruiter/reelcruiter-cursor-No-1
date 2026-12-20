@@ -43,9 +43,9 @@ import { supabase } from "@/integrations/supabase/client";
 import {
   fetchProfileRow,
   PUBLIC_PROFILE_SELECT,
-  fetchCandidateContactAccess,
+  fetchCandidateCvView,
+  type CandidateCvView,
   fetchCandidateHasResume,
-  fetchCandidateResumeRef,
 } from "@/lib/profileFields";
 import { profileViewForOtherViewer } from "@/lib/profileView";
 import { fetchUserPosts, brandPostForEmployer, employerProfileByline } from "@/lib/posts";
@@ -168,10 +168,14 @@ const UserProfile = () => {
   const [userPosts, setUserPosts] = useState<VideoPost[]>([]);
   const [userExperiences, setUserExperiences] = useState<Experience[]>([]);
   const [userSkills, setUserSkills] = useState<{ id: string; name: string }[]>([]);
-  // Step 1.2: CV/contact access. "loading" until the check resolves so the
-  // locked card never flashes for someone who actually has access.
-  const [contactAccess, setContactAccess] = useState<"loading" | "locked" | "unlocked">("loading");
-  const [resumeRef, setResumeRef] = useState<string>("");
+  // CV preview model: "loading" until the access check resolves so the
+  // wrong card never flashes. full = original CV (owner, or employer
+  // with an active application); blurred = preview copy with the
+  // contact line hidden (any signed-in viewer); locked = CV exists
+  // but no preview copy yet; signin = signed-out visitor.
+  const [cvView, setCvView] = useState<CandidateCvView | { kind: "loading" }>({
+    kind: "loading",
+  });
   // Candidate signal for the public view: a stored CV exists
   // (boolean only, the path itself stays gated by Step 1.2).
   const [hasResume, setHasResume] = useState(false);
@@ -257,7 +261,7 @@ const UserProfile = () => {
           hasOpenToWorkPost: openToWorkPosts.length > 0,
           hasResume,
           hasHiringPosts: hiringPosts.length > 0,
-          hasActiveApplicationWithViewer: contactAccess === "unlocked",
+          hasActiveApplicationWithViewer: cvView.kind === "full",
         },
         !currentUserId ? "signed_out" : viewerIsHiring ? "hiring" : "seeker",
       ) === "employer";
@@ -273,26 +277,20 @@ const UserProfile = () => {
   const displayBio = profile?.bio || fallback?.description || "";
   const introVideoUrl = profile?.intro_video_url || "";
 
-  // Step 1.2: the CV reference is fetched only after the access check
-  // passes (self, or employer with an active application). Signed-out
-  // viewers never pass, so they never receive a CV path or link.
+  // The access check decides which CV copy (if any) this viewer may
+  // open. Signed-out viewers never receive a CV path or link; the
+  // storage policy enforces the same split server-side.
   useEffect(() => {
     if (!userId) return;
     let cancelled = false;
     (async () => {
-      setContactAccess("loading");
-      setResumeRef("");
+      setCvView({ kind: "loading" });
       // Fail closed on any error: locked is the safe state.
-      const allowed = await fetchCandidateContactAccess(userId).catch(() => false);
+      const view = await fetchCandidateCvView(userId).catch(
+        () => ({ kind: "locked" }) as CandidateCvView
+      );
       if (cancelled) return;
-      if (!allowed) {
-        setContactAccess("locked");
-        return;
-      }
-      const ref = await fetchCandidateResumeRef(userId).catch(() => "");
-      if (cancelled) return;
-      setResumeRef(ref);
-      setContactAccess("unlocked");
+      setCvView(view);
     })();
     return () => {
       cancelled = true;
@@ -534,17 +532,55 @@ const UserProfile = () => {
           </section>
         )}
 
-        {/* Resume PDF (Step 1.2): only for the candidate themself or an
-            employer they have an active application with. Everyone else —
-            including signed-out visitors — sees the locked card, and no CV
-            path or signed URL is ever minted for them. */}
-        {contactAccess === "unlocked" && resumeRef && (
-          <ResumePdfCard url={resumeRef} fileName={resumeFileName(resumeRef)} variant="public" />
+        {/* Resume PDF: the full CV for the candidate themself or an
+            employer they have an active application with; the blurred
+            preview copy for every other signed-in viewer. Signed-out
+            visitors get a sign-in card and never a CV path or link. */}
+        {cvView.kind === "full" && (
+          <ResumePdfCard url={cvView.ref} fileName={resumeFileName(cvView.ref)} variant="public" />
+        )}
+        {cvView.kind === "blurred" && (
+          <>
+            <ResumePdfCard url={cvView.ref} fileName="Resume preview.pdf" variant="public" />
+            <p className="mt-2 text-xs text-muted-foreground leading-relaxed">
+              Preview copy: phone and email are hidden. They become visible
+              automatically when this candidate applies to your job.
+            </p>
+          </>
+        )}
+        {cvView.kind === "signin" && hasResume && !isHiring && (
+          <section
+            className="mt-5 rounded-2xl border border-border bg-muted/40 p-5 sm:p-6"
+            aria-label="Sign in to view CV"
+          >
+            <div className="flex items-start gap-4">
+              <div className="w-12 h-12 rounded-2xl bg-muted flex items-center justify-center shrink-0">
+                <Lock className="w-6 h-6 text-muted-foreground" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="font-heading font-bold text-base text-foreground">
+                  Sign in to view this CV
+                </h2>
+                <p className="text-sm text-muted-foreground mt-1 leading-relaxed">
+                  Signed-in employers can read the CV with contact details
+                  hidden. The full CV, including phone and email, opens when
+                  the candidate applies to your job.
+                </p>
+                <Button
+                  type="button"
+                  className="mt-3"
+                  onClick={() => navigate("/signin", { state: { from: `/user/${userId}` } })}
+                >
+                  Sign in
+                </Button>
+              </div>
+            </div>
+          </section>
         )}
         {/* Applied state: the CV is unlocked, and the employer
             can still invite this candidate to another open job
             they have not applied to (Muhammad, 2026-12-20). */}
-        {contactAccess === "unlocked" && !isHiring && viewerIsHiring && !!currentUserId && !isSelf && (() => {
+        {cvView.kind === "full" && !isHiring && viewerIsHiring && !!currentUserId && !isSelf && (() => {
           const appliedState = inviteCardState(invites, true, inviteJobTitles, otherOpenJobCount);
           if (appliedState.kind !== "applied" || !appliedState.canInviteAnother) return null;
           const firstName = candidateFirstName(profile?.full_name || displayName);
@@ -558,7 +594,7 @@ const UserProfile = () => {
               </h2>
               <p className="text-sm text-muted-foreground mt-1 leading-relaxed">
                 {firstName} has applied to one of your jobs, so you can see their full
-                profile and CV. You can invite them to another open job too.
+                CV including phone and email. You can invite them to another open job too.
               </p>
               <Button
                 type="button"
@@ -570,7 +606,7 @@ const UserProfile = () => {
             </section>
           );
         })()}
-        {contactAccess === "locked" && !isHiring && (() => {
+        {(cvView.kind === "locked" || cvView.kind === "blurred" || cvView.kind === "none") && !isHiring && (() => {
           const firstName = candidateFirstName(profile?.full_name || displayName);
           const inviteState = inviteCardState(invites, false, inviteJobTitles);
           const canInvite = viewerIsHiring && !!currentUserId && !isSelf;
@@ -593,7 +629,7 @@ const UserProfile = () => {
                         <p className="text-sm text-muted-foreground mt-1 leading-relaxed">
                           Invite sent for {inviteState.jobTitles.join(", ")}. Waiting for{" "}
                           {firstName} to apply. When they apply, you can see their full
-                          profile and CV.
+                          CV including phone and email.
                         </p>
                         <Button
                           type="button"
@@ -609,9 +645,9 @@ const UserProfile = () => {
                           Invite declined
                         </h2>
                         <p className="text-sm text-muted-foreground mt-1 leading-relaxed">
-                          {firstName} declined the invite. Candidates share their CV and
-                          contact details only with employers they apply to, so you can
-                          invite them again if a better fitting job opens.
+                          {firstName} declined the invite. Their phone and email stay
+                          hidden until they apply, so you can invite them again if a
+                          better fitting job opens.
                         </p>
                         <Button
                           type="button"
@@ -624,12 +660,11 @@ const UserProfile = () => {
                     ) : (
                       <>
                         <h2 className="font-heading font-bold text-base text-foreground">
-                          Full profile is private
+                          See their full CV
                         </h2>
                         <p className="text-sm text-muted-foreground mt-1 leading-relaxed">
-                          Candidates share their CV and contact details only with employers
-                          they apply to. Invite {firstName} to apply to one of your jobs.
-                          When they apply, you can see their full profile and CV.
+                          Invite {firstName} to apply to see their full CV, including
+                          phone and email. Or message them directly here.
                         </p>
                         <Button
                           type="button"
@@ -659,7 +694,8 @@ const UserProfile = () => {
                     Contact details unlock after they apply
                   </h2>
                   <p className="text-sm text-muted-foreground mt-1 leading-relaxed">
-                    Their CV and contact details stay private until they apply to one of your jobs.
+                    Their phone and email stay hidden until they apply to a job.
+                    You can message them directly here.
                   </p>
                 </div>
               </div>
@@ -698,7 +734,7 @@ const UserProfile = () => {
         )}
 
         {/* Work history (Step 3.4): title/company/dates for signed-in
-            viewers. No contact details — the CV stays gated (Step 1.2). */}
+            viewers. No contact details here; the CV preview hides them. */}
         {!isHiring && currentUserId && userExperiences.length > 0 && (
           <Section title="Work history" icon={<Briefcase className="w-4 h-4" />}>
             <ul className="space-y-3">

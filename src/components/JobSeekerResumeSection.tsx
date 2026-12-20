@@ -1,10 +1,8 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, FileText, Loader2, Trash2, Upload as UploadIcon } from "lucide-react";
 import { toast } from "sonner";
 import ResumePdfActions from "@/components/ResumePdfActions";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -17,8 +15,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { useProfileStore } from "@/lib/profileStore";
-import { reprocessStoredCvBlur, uploadResumeFile } from "@/lib/uploadResumeFile";
-import { blurToggleMessage, shouldReprocessStoredCv } from "@/lib/resumeBlurSetting";
+import { ensureBlurredCvCopy, uploadResumeFile } from "@/lib/uploadResumeFile";
 import { cvHelperCopy } from "@/lib/resumeCopy";
 
 interface JobSeekerResumeSectionProps {
@@ -32,13 +29,34 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [reprocessing, setReprocessing] = useState(false);
-  // Step 1.3: persisted profile preference (default ON), not local state.
-  const blurPhoneOnCv = profile.blurPhoneOnCv;
+  const [preparingPreview, setPreparingPreview] = useState(false);
+  const [previewNeedsReupload, setPreviewNeedsReupload] = useState(false);
 
   const hasResume = Boolean(profile.resumeUrl);
+  const hasPreviewCopy = Boolean(profile.resumeBlurredUrl);
   const isPublishing = hasResume && profile.resumeUrl.startsWith("data:");
-  const busy = uploading || deleting || reprocessing;
+  const busy = uploading || deleting || preparingPreview;
+
+  // CVs stored before the preview model have no blurred copy yet.
+  // Build one quietly when the owner opens this section; if the stored
+  // file cannot be read safely, say so and let a re-upload fix it.
+  useEffect(() => {
+    if (!hasResume || hasPreviewCopy || isPublishing) return;
+    let cancelled = false;
+    setPreparingPreview(true);
+    void ensureBlurredCvCopy().then((result) => {
+      if (cancelled) return;
+      setPreparingPreview(false);
+      if (result === "needs_reupload") setPreviewNeedsReupload(true);
+      if (result === "created") {
+        toast.success("Preview copy ready. Your contact details stay hidden until you apply.");
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasResume, hasPreviewCopy, isPublishing]);
 
   const onFile = async (f: File | null) => {
     if (!f) return;
@@ -60,48 +78,10 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
     }
   };
 
-  const onToggleBlur = async (next: boolean) => {
-    const hasStoredCv = Boolean(profile.resumeUrl);
-    updateProfile({ blurPhoneOnCv: next });
-    const save = await saveProfileToDb();
-    if (save.error) {
-      toast.error(save.error);
-      await useProfileStore.getState().loadProfileFromDb();
-      return;
-    }
-
-    if (!shouldReprocessStoredCv(next, hasStoredCv)) {
-      toast.success(blurToggleMessage(next, hasStoredCv));
-      return;
-    }
-
-    // Switching ON with a CV already stored: blur that stored CV too, so
-    // the live file matches what the toggle promises.
-    const toastId = toast.loading(blurToggleMessage(next, hasStoredCv));
-    setReprocessing(true);
-    try {
-      const result = await reprocessStoredCvBlur();
-      if (result === "blurred") {
-        toast.success("Phone number blurred on your saved CV.", { id: toastId });
-      } else if (result === "no_phone_found") {
-        toast.success("No readable phone number found in your saved CV. Nothing to blur.", {
-          id: toastId,
-        });
-      } else {
-        toast.warning(
-          "Phone blur is on, but we couldn't update your saved CV. Re-upload it to apply the blur.",
-          { id: toastId, duration: 10000 }
-        );
-      }
-    } finally {
-      setReprocessing(false);
-    }
-  };
-
   const onDelete = async () => {
     setDeleting(true);
     try {
-      updateProfile({ resumeUrl: "", resumeName: "" });
+      updateProfile({ resumeUrl: "", resumeBlurredUrl: "", resumeName: "" });
       const save = await saveProfileToDb();
       if (save.error) {
         toast.error(save.error);
@@ -117,30 +97,34 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
   // replacing a CV swaps the file and leaves the profile untouched.
   const introCopy =
     variant === "upload"
-      ? "Employers see your CV only after you apply. Add or update it here."
+      ? "Signed-in employers can read your CV with your phone and email hidden. When you apply, they see the full CV."
       : variant === "edit"
         ? cvHelperCopy(hasResume)
-        : "Recruiters can open your full CV from this section.";
+        : "This is your full CV. Employers see it with contact details hidden until you apply to their job.";
 
   const body = (
     <>
       <p className="text-xs text-muted-foreground leading-relaxed">{introCopy}</p>
 
-      <div className="flex items-start justify-between gap-3 rounded-lg border border-border bg-muted/30 px-3 py-3">
-        <div className="space-y-1">
-          <Label htmlFor={`hide-phone-cv-${variant}`} className="text-sm font-medium leading-snug">
-            Blur phone number on CV
-          </Label>
-            <p className="text-xs text-muted-foreground">
-              Hides phone numbers in the saved PDF. Switching it on also updates your saved CV.
-            </p>
-        </div>
-        <Switch
-          id={`hide-phone-cv-${variant}`}
-          checked={blurPhoneOnCv}
-          disabled={reprocessing}
-          onCheckedChange={onToggleBlur}
-        />
+      <div className="rounded-lg border border-border bg-muted/30 px-3 py-3">
+        <p className="text-sm font-medium leading-snug">Your contact details stay hidden</p>
+        <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+          Signed-in employers can read your CV with your phone and email hidden.
+          When you apply to their job, they can see the full CV including your
+          contact details. Nobody needs to ask you for your number in chat.
+        </p>
+        {preparingPreview && (
+          <p className="text-xs text-muted-foreground mt-2 flex items-center gap-1.5">
+            <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+            Preparing your preview copy…
+          </p>
+        )}
+        {previewNeedsReupload && (
+          <p className="text-xs text-muted-foreground mt-2 leading-relaxed">
+            We could not make a preview copy from your saved CV, so employers see
+            it only after you apply. Replace the PDF to enable the preview.
+          </p>
+        )}
       </div>
 
       {hasResume ? (

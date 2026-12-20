@@ -9,7 +9,7 @@ import { firstMeaningfulWord } from "@/lib/avatarDisplay";
 /**
  * Invite to apply.
  *
- * A candidate's CV and contact details stay private until they
+ * A candidate's contact details stay hidden in the CV preview until they
  * apply to one of the employer's jobs (Step 1.2). When an
  * employer opens a candidate they cannot see yet, the locked
  * card explains that plainly and offers an invite: pick one or

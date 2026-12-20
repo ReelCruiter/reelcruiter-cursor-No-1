@@ -16,7 +16,7 @@ export const PUBLIC_PROFILE_SELECT =
 
 /** Fields when loading/saving your own profile. */
 export const OWN_PROFILE_SELECT =
-  `${PUBLIC_PROFILE_SELECT}, resume_url, company_website, company_industry, company_size, bio_user_edited, blur_phone_on_cv, age_verified`;
+  `${PUBLIC_PROFILE_SELECT}, resume_url, resume_blurred_url, company_website, company_industry, company_size, bio_user_edited, blur_phone_on_cv, age_verified`;
 
 /**
  * Application statuses that keep an employer's CV access open (Step 1.2).
@@ -119,6 +119,70 @@ export async function fetchCandidateResumeRef(candidateId: string): Promise<stri
   return data.resume_url;
 }
 
+/**
+ * CV preview model (Muhammad, 2026-12-20): signed-in viewers can read
+ * a candidate's CV with the contact line blurred; an employer with an
+ * active application sees the full CV automatically; signed-out
+ * visitors see no CV at all.
+ */
+export type CandidateCvView =
+  | { kind: "full"; ref: string }
+  | { kind: "blurred"; ref: string }
+  | { kind: "locked" }
+  | { kind: "signin" }
+  | { kind: "none" };
+
+/** Pure mapping from the candidate_cv_access RPC payload to a view. */
+export function cvViewFromAccessPayload(data: unknown): CandidateCvView {
+  if (!data || typeof data !== "object") return { kind: "locked" };
+  const access = (data as { access?: unknown }).access;
+  const path = (data as { path?: unknown }).path;
+  if (access === "full" && typeof path === "string" && path) {
+    return { kind: "full", ref: path };
+  }
+  if (access === "blurred" && typeof path === "string" && path) {
+    return { kind: "blurred", ref: path };
+  }
+  if (access === "none") return { kind: "none" };
+  return { kind: "locked" };
+}
+
+/**
+ * Which CV copy may this viewer open? Uses the candidate_cv_access RPC
+ * (migration 20261220200000), which returns the original path only to
+ * the owner or an employer with an active application, the blurred
+ * preview path to any other signed-in viewer, and no path otherwise.
+ * The storage policy enforces the same split server-side. Before the
+ * migration is applied, falls back to the old Step 1.2 behaviour
+ * (full CV after the access check, locked otherwise) so nothing leaks.
+ */
+export async function fetchCandidateCvView(candidateId: string): Promise<CandidateCvView> {
+  const { data: userData } = await supabase.auth.getUser();
+  const viewerId = userData?.user?.id;
+  if (!viewerId) return { kind: "signin" };
+
+  const { data, error } = await supabase.rpc("candidate_cv_access", {
+    candidate_id: candidateId,
+  });
+  if (!error && data) {
+    const view = cvViewFromAccessPayload(data);
+    if (view.kind === "full" && viewerId !== candidateId) {
+      // Step 4.3 (silent): full contact access still routes through
+      // the entitlement check and usage counter. The blurred preview
+      // is free for every signed-in viewer.
+      if (!canUseEmployerFeature("contactUnlock")) return { kind: "locked" };
+      recordEmployerUsage("contact_unlocks");
+    }
+    return view;
+  }
+
+  // RPC missing (migration not applied yet): old gated behaviour.
+  const allowed = await fetchCandidateContactAccess(candidateId).catch(() => false);
+  if (!allowed) return { kind: "locked" };
+  const ref = await fetchCandidateResumeRef(candidateId).catch(() => "");
+  return ref ? { kind: "full", ref } : { kind: "none" };
+}
+
 function isMissingColumn(error: { message?: string; code?: string } | null, column: string): boolean {
   if (!error) return false;
   const msg = (error.message || "").toLowerCase();
@@ -143,6 +207,11 @@ export function isMissingBlurPhoneColumn(error: { message?: string; code?: strin
   return isMissingColumn(error, "blur_phone_on_cv");
 }
 
+/** CV preview model: true while the resume_blurred_url migration has not been applied yet. */
+export function isMissingBlurredResumeColumn(error: { message?: string; code?: string } | null): boolean {
+  return isMissingColumn(error, "resume_blurred_url");
+}
+
 /** Step 4.2: true while the languages/availability migration has not been applied yet. */
 export function isMissingStep42Columns(error: { message?: string; code?: string } | null): boolean {
   return isMissingColumn(error, "languages") || isMissingColumn(error, "availability");
@@ -165,6 +234,7 @@ export async function fetchProfileRow(userId: string, fields: string) {
     (isMissingCompanyLocationColumn(result.error) ||
       isMissingBioUserEditedColumn(result.error) ||
       isMissingBlurPhoneColumn(result.error) ||
+      isMissingBlurredResumeColumn(result.error) ||
       isMissingStep42Columns(result.error))
   ) {
     // Retry without the not-yet-migrated columns so profile loading keeps
@@ -176,6 +246,7 @@ export async function fetchProfileRow(userId: string, fields: string) {
         (f) =>
           f !== "bio_user_edited" &&
           f !== "blur_phone_on_cv" &&
+          f !== "resume_blurred_url" &&
           f !== "languages" &&
           f !== "availability"
       )

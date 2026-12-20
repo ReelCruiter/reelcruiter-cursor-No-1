@@ -113,7 +113,7 @@ const InviteToApplyDialog = ({ open, onOpenChange, candidateId, candidateName, o
           <DialogTitle>Invite {firstName} to apply</DialogTitle>
           <DialogDescription>
             Pick one or more of your jobs. {firstName} gets a notification with a link to
-            each job. When they apply, you can see their full profile and CV.
+            each job. When they apply, you can see their full CV including phone and email.
           </DialogDescription>
         </DialogHeader>
 

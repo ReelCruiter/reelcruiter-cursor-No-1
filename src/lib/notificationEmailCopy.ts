@@ -331,7 +331,7 @@ export function notificationEmailCopy(
           ? `${label} invited you to apply on ReelCruiter`
           : "You were invited to apply on ReelCruiter",
         body: withFooter(siteUrl, [
-          `${opening} They saw your profile and would like you to apply. If you apply, they can see your full profile and CV.`,
+          `${opening} They saw your profile and would like you to apply. Your phone number and email address stay private until you choose to apply. If you apply, they can see them on your full CV.`,
           ctx.postId
             ? `View the job: ${seekerJobUrl}`
             : `Browse jobs: ${seekerJobsUrl}`,
@@ -347,7 +347,7 @@ export function notificationEmailCopy(
             : "You were invited to apply",
           recipientName: ctx.recipientName,
           paragraphs: [
-            `${labelHtml ? `${labelHtml} saw your profile` : "An employer saw your profile"} and would like you to apply${job ? ` for ${job}` : " for a job"}. Your CV and contact details stay private until you choose to apply. If you apply, they can see your full profile and CV.`,
+            `${labelHtml ? `${labelHtml} saw your profile` : "An employer saw your profile"} and would like you to apply${job ? ` for ${job}` : " for a job"}. Your phone number and email address stay private until you choose to apply. If you apply, they can see them on your full CV.`,
           ],
           jobCard,
           ctaLabel: "View job and apply",

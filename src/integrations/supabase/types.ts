@@ -511,6 +511,7 @@ export type Database = {
           languages: string[]
           last_active_at: string | null
           location: string | null
+          resume_blurred_url: string | null
           resume_url: string | null
           role: string | null
           updated_at: string
@@ -547,6 +548,7 @@ export type Database = {
           languages?: string[]
           last_active_at?: string | null
           location?: string | null
+          resume_blurred_url?: string | null
           resume_url?: string | null
           role?: string | null
           updated_at?: string
@@ -583,6 +585,7 @@ export type Database = {
           languages?: string[]
           last_active_at?: string | null
           location?: string | null
+          resume_blurred_url?: string | null
           resume_url?: string | null
           role?: string | null
           updated_at?: string
@@ -847,6 +850,10 @@ export type Database = {
       can_view_candidate_contact: {
         Args: { candidate_id: string }
         Returns: boolean
+      }
+      candidate_cv_access: {
+        Args: { candidate_id: string }
+        Returns: Json
       }
     }
     Enums: {

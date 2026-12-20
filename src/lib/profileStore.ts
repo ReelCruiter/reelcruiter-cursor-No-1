@@ -3,11 +3,11 @@ import {
   fetchProfileRow,
   isMissingBioUserEditedColumn,
   isMissingBlurPhoneColumn,
+  isMissingBlurredResumeColumn,
   isMissingCompanyLocationColumn,
   isMissingStep42Columns,
   OWN_PROFILE_SELECT,
 } from "@/lib/profileFields";
-import { resolveBlurPhoneSetting } from "@/lib/resumeBlurSetting";
 import { emptyExperiences as mockExperiences, emptyPosts as mockPosts } from "./models";
 import type { Experience, VideoPost } from "./models";
 import { supabase } from "@/integrations/supabase/client";
@@ -99,6 +99,10 @@ export interface ProfileData {
   companyYoutube: string;
   companyWhatsapp: string;
   resumeUrl: string;
+  /** Blurred preview copy of the CV (contact line hidden), shown to
+   * signed-in viewers before the candidate applies. Empty when no
+   * safe preview copy exists yet. */
+  resumeBlurredUrl: string;
   resumeName: string;
   /** Step 1.3: persisted "Blur phone number on CV" preference.
    * Defaults ON; every CV upload/replace path honours it. */
@@ -271,13 +275,20 @@ async function ensureIntroVideoUploaded(
  */
 async function ensureResumeUploaded(
   url: string,
-  userId: string
+  userId: string,
+  kind: "original" | "blurred" = "original"
 ): Promise<{ url: string; error: string | null }> {
   if (!url || !url.startsWith("data:")) return { url, error: null };
   try {
     const res = await fetch(url);
     const blob = await res.blob();
-    const path = `${userId}/resume-${Date.now()}.pdf`;
+    // The blurred preview copy carries the resume-blurred- prefix: the
+    // storage policy lets any signed-in user sign those objects, while
+    // originals stay owner-or-active-application only.
+    const path =
+      kind === "blurred"
+        ? `${userId}/resume-blurred-${Date.now()}.pdf`
+        : `${userId}/resume-${Date.now()}.pdf`;
     const { error } = await supabase.storage
       .from(RESUME_BUCKET)
       .upload(path, blob, { contentType: "application/pdf", upsert: true });
@@ -360,6 +371,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
     companyYoutube: "",
     companyWhatsapp: "",
     resumeUrl: "",
+    resumeBlurredUrl: "",
     resumeName: "",
     blurPhoneOnCv: true,
     languages: [],
@@ -482,8 +494,10 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
         companyWhatsapp: (data as any)?.company_whatsapp || "",
         introVideoUrl: (data as any)?.intro_video_url || "",
         resumeUrl: pendingSafe?.resumeUrl || dbResumeUrl,
+        resumeBlurredUrl:
+          pendingSafe?.resumeBlurredUrl || (data as any)?.resume_blurred_url || "",
         resumeName: pendingSafe?.resumeName || s.profile.resumeName,
-        blurPhoneOnCv: resolveBlurPhoneSetting((data as any)?.blur_phone_on_cv),
+        blurPhoneOnCv: (data as any)?.blur_phone_on_cv !== false,
         languages: Array.isArray((data as any)?.languages) ? (data as any).languages : [],
         availability: (data as any)?.availability || "",
         skills,
@@ -564,6 +578,15 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
       set((s) => ({ profile: { ...s.profile, resumeUrl } }));
     }
 
+    // 1b2. Upload the blurred preview copy alongside the original.
+    let resumeBlurredUrl = profile.resumeBlurredUrl;
+    if (resumeBlurredUrl && resumeBlurredUrl.startsWith("data:")) {
+      const res = await ensureResumeUploaded(resumeBlurredUrl, userId, "blurred");
+      if (res.error) return { error: `Resume preview upload failed: ${res.error}` };
+      resumeBlurredUrl = res.url;
+      set((s) => ({ profile: { ...s.profile, resumeBlurredUrl } }));
+    }
+
     // 1c. Upload avatar / company logo data: URLs to the avatars
     // bucket (resized) and store the path. A failed upload keeps
     // the data URL so saving still works before the bucket
@@ -597,6 +620,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
       company_whatsapp: profile.companyWhatsapp || null,
       intro_video_url: introUrl || null,
       resume_url: resumeUrl || null,
+      resume_blurred_url: resumeBlurredUrl || null,
       blur_phone_on_cv: profile.blurPhoneOnCv,
       languages: profile.languages,
       availability: profile.availability || null,
@@ -611,6 +635,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
       (isMissingCompanyLocationColumn(error) ||
         isMissingBioUserEditedColumn(error) ||
         isMissingBlurPhoneColumn(error) ||
+        isMissingBlurredResumeColumn(error) ||
         isMissingStep42Columns(error))
     ) {
       // Retry without not-yet-migrated columns so saving keeps working
@@ -619,6 +644,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
         company_location: _omitLocation,
         bio_user_edited: _omitBioFlag,
         blur_phone_on_cv: _omitBlurFlag,
+        resume_blurred_url: _omitBlurredResume,
         languages: _omitLanguages,
         availability: _omitAvailability,
         ...legacyPayload
