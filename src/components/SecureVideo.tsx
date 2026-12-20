@@ -109,6 +109,7 @@ const SecureVideo = forwardRef<HTMLVideoElement, Props>(function SecureVideo(
             <img
               src={poster}
               alt=""
+              loading="lazy"
               className="absolute inset-0 w-full h-full object-cover opacity-60"
               aria-hidden
             />

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Play, Briefcase, Calendar, CheckCircle, MapPin, Pencil, Trash2, Settings as SettingsIcon, Bookmark, Inbox, Video as VideoIcon, BadgeCheck, Plus, Search, Building2, FileText, MessageSquare } from "lucide-react";
 import VideoPostCard from "@/components/VideoPostCard";
+import { usePostCardData } from "@/lib/usePostCardData";
 import EditProfileSheet from "@/components/EditProfileSheet";
 import JobSeekerResumeSection from "@/components/JobSeekerResumeSection";
 import ProfileSkillsSection from "@/components/ProfileSkillsSection";
@@ -160,6 +161,8 @@ const Profile = () => {
   }, [userId, loadMyPostsFromDb]);
 
   const userPosts = userId ? posts.filter((p) => p.userId === userId) : [];
+  // Batched stats + posters for every card on this page.
+  const { statsById, posterById } = usePostCardData(userPosts);
 
   // In Hiring mode, the displayed avatar/name is the company logo + name.
   const displayAvatar = isHiring
@@ -507,7 +510,7 @@ const Profile = () => {
             workplacePosts.length > 0 ? (
               <div className="grid sm:grid-cols-2 gap-4">
                 {workplacePosts.map((post) => (
-                  <VideoPostCard key={post.id} post={brandEmployerPost(post)} />
+                  <VideoPostCard key={post.id} post={brandEmployerPost(post)} stats={statsById[post.id]} signedPoster={posterById[post.id]} />
                 ))}
               </div>
             ) : (
@@ -519,7 +522,7 @@ const Profile = () => {
             openToWorkPosts.length > 0 ? (
               <div className="grid sm:grid-cols-2 gap-4">
                 {openToWorkPosts.map((post) => (
-                  <VideoPostCard key={post.id} post={post} />
+                  <VideoPostCard key={post.id} post={post} stats={statsById[post.id]} signedPoster={posterById[post.id]} />
                 ))}
               </div>
             ) : (
@@ -531,7 +534,7 @@ const Profile = () => {
             hiringPosts.length > 0 ? (
               <div className="grid sm:grid-cols-2 gap-4">
                 {hiringPosts.map((post) => (
-                  <VideoPostCard key={post.id} post={brandEmployerPost(post)} />
+                  <VideoPostCard key={post.id} post={brandEmployerPost(post)} stats={statsById[post.id]} signedPoster={posterById[post.id]} />
                 ))}
               </div>
             ) : (
@@ -548,7 +551,7 @@ const Profile = () => {
               {communityPosts.length > 0 ? (
                 <div className="grid sm:grid-cols-2 gap-4">
                   {communityPosts.map((post) => (
-                    <VideoPostCard key={post.id} post={post} />
+                    <VideoPostCard key={post.id} post={post} stats={statsById[post.id]} signedPoster={posterById[post.id]} />
                   ))}
                 </div>
               ) : (

@@ -3,14 +3,14 @@ import VideoPostCard from "@/components/VideoPostCard";
 import EmptyState from "@/components/EmptyState";
 import { FeedSkeleton } from "@/components/skeletons/FeedSkeleton";
 import { jobTypes, jobTypeLabels } from "@/lib/models";
-import { isJobAcceptingApplications } from "@/lib/applications";
-import { dedupePostsById, withoutPosts, feedCountLabel, postKindOf } from "@/lib/feedCards";
+import { withoutPosts, countByKind, feedCountLabelFromCounts } from "@/lib/feedCards";
 import { countries } from "@/lib/locations";
 import { useCitiesForCountry } from "@/lib/useCitiesForCountry";
 import { jobCategories } from "@/lib/categories";
 import SearchableCombobox from "@/components/SearchableCombobox";
 import { useProfileStore } from "@/lib/profileStore";
-import { useState, useMemo, useEffect } from "react";
+import { fetchSeekerPostMeta } from "@/lib/posts";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { Search, SlidersHorizontal, X, MapPin, Briefcase, Tag, Users, Sparkles, Rss } from "lucide-react";
 import { useUserMode } from "@/lib/userMode";
 import { useFeedSearchStore } from "@/lib/feedSearchStore";
@@ -28,20 +28,14 @@ import LastActiveLabel from "@/components/LastActiveLabel";
 import {
   AVAILABILITY_OPTIONS,
   DISTANCE_OPTIONS,
-  EMPTY_AUTHOR_META,
-  EMPTY_FILTERS,
   activeFilterChips,
   availabilityLabel,
   clearFilter,
   countActiveFilters,
   matchesTokens,
-  postMatchesFilters,
-  postSearchFields,
   seekerMatchesFilters,
   seekerSearchFields,
   tokeniseQuery,
-  type AuthorMeta,
-  type FeedFilters,
   type SeekerPostMeta,
 } from "@/lib/searchFilters";
 import { mergeLanguageFilterOptions } from "@/lib/languages";
@@ -63,14 +57,24 @@ const Feed = () => {
   const isHiring = mode === "hiring";
 
   const allPosts = useProfileStore((s) => s.posts);
-  const loadPostsFromDb = useProfileStore((s) => s.loadPostsFromDb);
   const myProfile = useProfileStore((s) => s.profile);
   const userId = useProfileStore((s) => s.userId);
-
-  useEffect(() => {
-    setPostsLoading(true);
-    loadPostsFromDb().finally(() => setPostsLoading(false));
-  }, [loadPostsFromDb, mode]);
+  // Paginated feed cache (Performance PR A): pages of 20 with
+  // batched stats and posters live in the store, so returning
+  // to this tab re-renders instantly instead of refetching.
+  const ensureFeed = useProfileStore((s) => s.ensureFeed);
+  const loadMoreFeed = useProfileStore((s) => s.loadMoreFeed);
+  const feedLoading = useProfileStore((s) => s.feedLoading);
+  const feedLoaded = useProfileStore((s) => s.feedLoaded);
+  const feedMode = useProfileStore((s) => s.feedMode);
+  const feedTotals = useProfileStore((s) => s.feedTotals);
+  const feedTruncated = useProfileStore((s) => s.feedTruncated);
+  const feedVisibleCount = useProfileStore((s) => s.feedVisibleCount);
+  const feedHasMore = useProfileStore((s) => s.feedHasMore);
+  const feedLoadingMore = useProfileStore((s) => s.feedLoadingMore);
+  const feedStats = useProfileStore((s) => s.feedStats);
+  const feedPosters = useProfileStore((s) => s.feedPosters);
+  const authorMeta = useProfileStore((s) => s.authorMeta);
   // The search field lives in the top bar now; the Feed reads
   // the shared store so typing there filters this page in place.
   const search = useFeedSearchStore((s) => s.search);
@@ -85,10 +89,15 @@ const Feed = () => {
   const [showFilters, setShowFilters] = useState(false);
   // Back closes the filter panel instead of leaving the Feed.
   const closeFilters = useModalHistory(showFilters, () => setShowFilters(false), "feed-filters");
-  const [authorMeta, setAuthorMeta] = useState<Record<string, AuthorMeta>>({});
   const [seekers, setSeekers] = useState<SeekerProfile[]>([]);
   const [seekersLoading, setSeekersLoading] = useState(false);
-  const [postsLoading, setPostsLoading] = useState(true);
+  const [seekerPostMeta, setSeekerPostMeta] = useState<Record<string, SeekerPostMeta>>({});
+  // Typing in the top bar search should not refetch per keystroke.
+  const [debouncedSearch, setDebouncedSearch] = useState(search);
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedSearch(search), 300);
+    return () => window.clearTimeout(t);
+  }, [search]);
   // Top segment filter. Step 4.1: the Candidates and Jobs tabs deep-link
   // here through the `segment` query parameter, validated per role.
   const [searchParams, setSearchParams] = useSearchParams();
@@ -139,37 +148,48 @@ const Feed = () => {
   const hasActiveFilters = activeFilterCount > 0;
   const viewerCity = isHiring ? myProfile.companyCity : myProfile.city;
 
-  // Step 4.2: author languages/availability/intro-video facts for
-  // the filters. Falls back to the pre-4.2 columns while the
-  // migration is not applied yet.
+  // Load (or reuse) the paginated feed for this exact view.
+  // ensureFeed is a no-op when the cached pages already match
+  // the segment, search and filters, so tab returns and back
+  // navigation keep their posts and scroll position. Author
+  // languages/availability facts for the filters are fetched
+  // chunked for loaded-page authors inside the store.
   useEffect(() => {
-    const authorIds = [...new Set(allPosts.map((p) => p.userId))].filter(Boolean);
-    if (authorIds.length === 0) return;
-    let cancelled = false;
-    (async () => {
-      let { data, error } = await supabase
-        .from("profiles")
-        .select("user_id, languages, availability, intro_video_url")
-        .in("user_id", authorIds);
-      if (error) {
-        ({ data } = await supabase
-          .from("profiles")
-          .select("user_id, intro_video_url")
-          .in("user_id", authorIds));
-      }
-      if (cancelled || !data) return;
-      const map: Record<string, AuthorMeta> = {};
-      for (const row of data as any[]) {
-        map[row.user_id] = {
-          languages: Array.isArray(row.languages) ? row.languages : [],
-          availability: row.availability || "",
-          hasIntroVideo: Boolean(row.intro_video_url),
-        };
-      }
-      setAuthorMeta(map);
-    })();
-    return () => { cancelled = true; };
-  }, [allPosts]);
+    void ensureFeed({
+      isHiring,
+      segment,
+      search: debouncedSearch,
+      filters,
+      viewerCity,
+      userId,
+    });
+  }, [ensureFeed, isHiring, segment, debouncedSearch, filters, viewerCity, userId]);
+
+  // Infinite scroll: load the next page (or reveal more search
+  // matches) when the sentinel nears the viewport.
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) void loadMoreFeed();
+      },
+      { rootMargin: "600px 0px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [loadMoreFeed, feedHasMore, feedLoaded]);
+  // After a page lands the sentinel may still be near the
+  // viewport without a fresh intersection event; re-check so
+  // short pages keep filling the screen.
+  useEffect(() => {
+    if (feedLoadingMore || !feedHasMore || !feedLoaded) return;
+    const el = sentinelRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.top < window.innerHeight + 600) void loadMoreFeed();
+  }, [feedLoadingMore, feedHasMore, feedLoaded, loadMoreFeed, allPosts.length]);
 
   // Load job seekers when in hiring mode
   useEffect(() => {
@@ -198,78 +218,40 @@ const Feed = () => {
     return () => { cancelled = true; };
   }, [isHiring]);
 
-  const filtered = useMemo(() => {
-    // Always exclude hidden + the viewer's own posts (no self-duplication in feed).
-    // Step 3.1: dedupe by post id — the same post must never appear twice.
-    let posts = dedupePostsById(allPosts.filter((p) => !p.hiddenFromFeed && p.userId !== userId));
+  // Loaded feed posts for this view. Segment, expiry, filters
+  // and search were applied by the store (in the query where
+  // feasible, client-side over a capped scan for search); the
+  // only local guard left is excluding hidden and own posts,
+  // which the store may hold for the Profile page. Order is
+  // already priority kind first, then newest first.
+  const filtered = useMemo(
+    () => allPosts.filter((p) => !p.hiddenFromFeed && p.userId !== userId),
+    [allPosts, userId]
+  );
 
-    // Hide filled or expired job listings from the public feed
-    // (Step 3.4: expiry = deadline, else 30 days after posting).
-    // Expired jobs are excluded here, so honest counts never include them.
-    posts = posts.filter((p) => {
-      const isHiringJob = p.tag === "hiring" || p.postKind === "hiring";
-      if (!isHiringJob) return true;
-      return isJobAcceptingApplications({
-        deadline: p.deadline ?? null,
-        expires_at: p.expiresAt ?? null,
-        created_at: p.createdAtIso ?? null,
-        is_public: true,
-        hidden_from_feed: p.hiddenFromFeed ?? false,
-      });
-    });
+  // Search mode reveals matches in pages of 20; browse mode
+  // shows every loaded page.
+  const visiblePosts = useMemo(
+    () => (feedMode === "search" ? filtered.slice(0, feedVisibleCount) : filtered),
+    [filtered, feedMode, feedVisibleCount]
+  );
 
-    // Role-based scoping. We infer post kind from postKind, falling back to tag.
-    const kindOf = postKindOf;
+  // Honest counts: exact server totals in browse mode; matched
+  // counts in search mode, marked with "+" when the scan cap
+  // stopped early.
+  const countLabel = useMemo(
+    () =>
+      feedMode === "search"
+        ? feedCountLabelFromCounts(countByKind(filtered), {
+            segment,
+            isHiring,
+            truncated: feedTruncated,
+          })
+        : feedCountLabelFromCounts(feedTotals, { segment, isHiring }),
+    [feedMode, filtered, feedTotals, feedTruncated, segment, isHiring]
+  );
 
-    if (isHiring) {
-      // Employers — All Posts: Open to Work + Community. Open to Work: only seeker videos.
-      posts = posts.filter((p) => {
-        const k = kindOf(p);
-        if (segment === "open_to_work") return k === "open_to_work";
-        if (segment === "community") return k === "community";
-        return k === "open_to_work" || k === "community";
-      });
-    } else {
-      // Job seekers — All Posts: Jobs + Workplace + Community. Jobs Only: just job ads.
-      posts = posts.filter((p) => {
-        const k = kindOf(p);
-        if (segment === "jobs") return k === "hiring";
-        if (segment === "community") return k === "community";
-        return k === "hiring" || k === "workplace" || k === "community";
-      });
-    }
-
-    // Step 4.2: filters plus tokenised search over name, role,
-    // location, description and the author's languages, so
-    // "waiter Zaandam" finds a waiter post in Zaandam.
-    const tokens = tokeniseQuery(search);
-    posts = posts.filter((p) => {
-      const author = authorMeta[p.userId] ?? EMPTY_AUTHOR_META;
-      return (
-        postMatchesFilters(p, filters, author, viewerCity) &&
-        matchesTokens(postSearchFields(p, author), tokens)
-      );
-    });
-
-    // Priority sort: primary kind for the viewer first, then by recency.
-    const priority = (p: VideoPost) => {
-      const k = kindOf(p);
-      if (isHiring) {
-        if (k === "open_to_work") return 0;
-        if (k === "hiring") return 1;
-        return 2; // community
-      }
-      if (k === "hiring") return 0;
-      return 1; // community
-    };
-    posts = [...posts].sort((a, b) => {
-      const d = priority(a) - priority(b);
-      if (d !== 0) return d;
-      return a.daysAgo - b.daysAgo;
-    });
-
-    return posts;
-  }, [allPosts, userId, isHiring, segment, search, filters, authorMeta, viewerCity]);
+  const postsLoading = feedLoading && filtered.length === 0;
 
   // Recommended jobs for job seekers, based on profile city/country
   const recommended = useMemo(() => {
@@ -287,28 +269,25 @@ const Feed = () => {
   }, [filtered, myProfile.city, myProfile.country, isHiring]);
 
   // Step 3.1: recommended posts are shown in their own section, so the
-  // main list below excludes them — no card ever appears twice.
+  // main list below excludes them: no card ever appears twice.
   const mainPosts = useMemo(
-    () => withoutPosts(filtered, new Set(recommended.map((p) => p.id))),
-    [filtered, recommended]
+    () => withoutPosts(visiblePosts, new Set(recommended.map((p) => p.id))),
+    [visiblePosts, recommended]
   );
 
   // Step 4.2: role/job-type/video facts for the candidate
-  // directory, taken from each seeker's open-to-work post.
-  const seekerPostMeta = useMemo(() => {
-    const map: Record<string, SeekerPostMeta> = {};
-    for (const p of allPosts) {
-      if (postKindOf(p) !== "open_to_work") continue;
-      if (!map[p.userId]) {
-        map[p.userId] = {
-          category: p.category,
-          jobType: String(p.jobType || ""),
-          hasVideo: Boolean(p.videoUrl),
-        };
-      }
-    }
-    return map;
-  }, [allPosts]);
+  // directory, fetched for the listed seekers directly (chunked)
+  // instead of derived from loaded feed posts.
+  useEffect(() => {
+    if (!isHiring || seekers.length === 0) return;
+    let cancelled = false;
+    void fetchSeekerPostMeta(seekers.map((s) => s.user_id)).then((map) => {
+      if (!cancelled) setSeekerPostMeta(map);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isHiring, seekers]);
 
   const filteredSeekers = useMemo(() => {
     if (!isHiring) return [];
@@ -607,7 +586,7 @@ const Feed = () => {
           <>
             {/* Employer feed: Open to Work first, then Hiring + Community */}
             <p className="text-xs text-muted-foreground mb-3">
-              {feedCountLabel(filtered, { segment, isHiring: true })}
+              {countLabel}
             </p>
             {postsLoading ? (
               <FeedSkeleton />
@@ -615,8 +594,13 @@ const Feed = () => {
               <>
             {/* Step 3.1 (Claude A): white cards on the #E8ECF2 band */}
             <div className="max-w-[640px] mx-auto bg-[#E8ECF2] dark:bg-muted/30 rounded-3xl px-3 py-4 sm:px-4 flex flex-col gap-6">
-              {filtered.map((post) => (
-                <VideoPostCard key={post.id} post={post} />
+              {visiblePosts.map((post) => (
+                <VideoPostCard
+                  key={post.id}
+                  post={post}
+                  stats={feedStats[post.id]}
+                  signedPoster={feedPosters[post.id] ?? ""}
+                />
               ))}
             </div>
             {!seekersLoading && !modeLoading && filtered.length === 0 && filteredSeekers.length === 0 && (
@@ -718,14 +702,19 @@ const Feed = () => {
                 </h2>
                 <div className="flex flex-col gap-4">
                   {recommended.map((post) => (
-                    <VideoPostCard key={`rec-${post.id}`} post={post} />
+                    <VideoPostCard
+                      key={`rec-${post.id}`}
+                      post={post}
+                      stats={feedStats[post.id]}
+                      signedPoster={feedPosters[post.id] ?? ""}
+                    />
                   ))}
                 </div>
               </section>
             )}
 
             <p className="text-xs text-muted-foreground mb-3">
-              {feedCountLabel(filtered, { segment, isHiring: false })}
+              {countLabel}
             </p>
 
             {postsLoading ? (
@@ -734,7 +723,12 @@ const Feed = () => {
               <>
             <div className="flex flex-col gap-6">
               {mainPosts.map((post) => (
-                <VideoPostCard key={post.id} post={post} />
+                <VideoPostCard
+                  key={post.id}
+                  post={post}
+                  stats={feedStats[post.id]}
+                  signedPoster={feedPosters[post.id] ?? ""}
+                />
               ))}
             </div>
 
@@ -756,6 +750,16 @@ const Feed = () => {
             )}
             </div>
           </>
+        )}
+
+        {/* Infinite scroll sentinel: approaching it loads the
+            next page of 20 (or reveals more search matches). */}
+        {feedLoaded && feedHasMore && (
+          <div ref={sentinelRef} className="py-6 text-center" aria-hidden>
+            {feedLoadingMore && (
+              <p className="text-xs text-muted-foreground">Loading more posts</p>
+            )}
+          </div>
         )}
       </div>
     </Layout>

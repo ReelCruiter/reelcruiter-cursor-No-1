@@ -425,7 +425,7 @@ const JobApplications = () => {
                   className="w-full h-full object-cover"
                 />
               ) : post.thumbnailUrl ? (
-                <img src={post.thumbnailUrl} alt="" className="w-full h-full object-cover" />
+                <img src={post.thumbnailUrl} alt="" loading="lazy" className="w-full h-full object-cover" />
               ) : (
                 <div className="w-full h-full min-h-[120px] flex items-center justify-center">
                   <Briefcase className="w-8 h-8 text-muted-foreground" />

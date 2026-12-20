@@ -33,6 +33,7 @@ import { toast } from "sonner";
 import { useUserMode } from "@/lib/userMode";
 import { chatMessageDisplay } from "@/lib/maskContactDetails";
 import { initialsForName } from "@/lib/avatarDisplay";
+import { resolveAvatarUrl } from "@/lib/avatarImage";
 import { chatContactUnlocked } from "@/lib/entitlements";
 import { unblockUser } from "@/lib/safety";
 import { Button } from "@/components/ui/button";
@@ -75,8 +76,9 @@ const SquareAvatar = ({ src, name, size = 56 }: { src?: string | null; name?: st
   >
     {src ? (
       <img
-        src={src}
+        src={resolveAvatarUrl(src)}
         alt={name ?? "User"}
+        loading="lazy"
         className="absolute inset-0 w-full h-full object-cover"
         draggable={false}
         onContextMenu={(e) => e.preventDefault()}

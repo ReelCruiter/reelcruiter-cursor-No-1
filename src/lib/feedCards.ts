@@ -115,31 +115,46 @@ export function countByKind(posts: KindFields[]): FeedCounts {
   return counts;
 }
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const plural = (n: number, one: string, many: string, more = false) =>
+  `${n}${more ? "+" : ""} ${n === 1 && !more ? one : many}`;
 
 export type FeedSegment = "all" | "jobs" | "open_to_work" | "community";
 
 /**
- * Honest feed count label. "Jobs found" counts job posts only — community
- * and workplace posts are named separately instead of inflating the number.
+ * Honest feed count label from kind counts. "Jobs found" counts
+ * job posts only: community and workplace posts are named
+ * separately instead of inflating the number. With paginated
+ * data the counts come from exact server head counts; in search
+ * mode they count the matches found, and `truncated` adds a "+"
+ * when the scan cap stopped early so the label never pretends
+ * to be a global total.
  */
+export function feedCountLabelFromCounts(
+  c: FeedCounts,
+  opts: { segment: FeedSegment; isHiring: boolean; truncated?: boolean }
+): string {
+  const more = opts.truncated === true;
+  if (opts.isHiring) {
+    const parts: string[] = [];
+    if (c.openToWork > 0) parts.push(`${c.openToWork}${more ? "+" : ""} open to work`);
+    if (c.community > 0)
+      parts.push(plural(c.community, "community post", "community posts", more));
+    return parts.length ? parts.join(" · ") : "0 posts";
+  }
+  if (opts.segment === "jobs") return `${plural(c.jobs, "job", "jobs", more)} found`;
+  if (opts.segment === "community")
+    return plural(c.community, "community post", "community posts", more);
+  const parts: string[] = [];
+  if (c.jobs > 0) parts.push(plural(c.jobs, "job", "jobs", more));
+  if (c.workplace > 0) parts.push(plural(c.workplace, "workplace post", "workplace posts", more));
+  if (c.community > 0) parts.push(plural(c.community, "community post", "community posts", more));
+  return parts.length ? parts.join(" · ") : "0 jobs found";
+}
+
+/** Count label from an in-memory post list (pre-pagination callers). */
 export function feedCountLabel(
   posts: KindFields[],
   opts: { segment: FeedSegment; isHiring: boolean }
 ): string {
-  const c = countByKind(posts);
-  if (opts.isHiring) {
-    const parts: string[] = [];
-    if (c.openToWork > 0) parts.push(`${c.openToWork} open to work`);
-    if (c.community > 0) parts.push(plural(c.community, "community post", "community posts"));
-    return parts.length ? parts.join(" · ") : "0 posts";
-  }
-  if (opts.segment === "jobs") return `${plural(c.jobs, "job", "jobs")} found`;
-  if (opts.segment === "community")
-    return plural(c.community, "community post", "community posts");
-  const parts: string[] = [];
-  if (c.jobs > 0) parts.push(plural(c.jobs, "job", "jobs"));
-  if (c.workplace > 0) parts.push(plural(c.workplace, "workplace post", "workplace posts"));
-  if (c.community > 0) parts.push(plural(c.community, "community post", "community posts"));
-  return parts.length ? parts.join(" · ") : "0 jobs found";
+  return feedCountLabelFromCounts(countByKind(posts), opts);
 }
