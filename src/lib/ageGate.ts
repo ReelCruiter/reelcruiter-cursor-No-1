@@ -28,7 +28,14 @@ export const AGE_GATE_COPY = {
     "We're sorry. Because you're under 18, we can't create this account yet. Reelcruiter connects people directly with employers, so accounts are for adults. We hope to welcome you when you turn 18.",
   underageBlocked:
     "We're sorry. Because you're under 18, you can't use Reelcruiter yet. Reelcruiter connects people directly with employers, so accounts are for adults. We hope to welcome you when you turn 18. You can delete this account now, or sign out and come back when you're 18.",
+  wrongDate: "I entered the wrong date",
+  wrongDateHint: "Made a typing mistake? You can enter your date of birth again.",
+  retriesExhausted:
+    "If you made a mistake, contact support@reelcruiter.com and we will help.",
 } as const;
+
+/** How many DOB submissions the confirmation dialog allows per session. */
+export const MAX_DOB_ATTEMPTS = 3;
 
 /** Parse a YYYY-MM-DD date input value into a Date, or null if invalid. */
 export function parseDateOfBirth(value: string): Date | null {

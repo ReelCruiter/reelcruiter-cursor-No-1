@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { AGE_GATE_COPY, checkDateOfBirth } from "@/lib/ageGate";
+import { AGE_GATE_COPY, MAX_DOB_ATTEMPTS, checkDateOfBirth } from "@/lib/ageGate";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -26,6 +26,7 @@ export default function AgeGate() {
   const [userId, setUserId] = useState<string | null>(null);
   const [dateOfBirth, setDateOfBirth] = useState("");
   const [underage, setUnderage] = useState(false);
+  const [underageAttempts, setUnderageAttempts] = useState(0);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -61,6 +62,7 @@ export default function AgeGate() {
     const result = checkDateOfBirth(dateOfBirth);
     if (!result.ok) {
       if (result.reason === "underage") {
+        setUnderageAttempts((count) => count + 1);
         setUnderage(true);
       } else {
         toast.error(AGE_GATE_COPY.missingDob);
@@ -94,6 +96,14 @@ export default function AgeGate() {
     window.location.replace("/signin");
   };
 
+  // A mistyped year should not trap a real adult: return to the
+  // cleared form. Retries are capped per dialog session so the
+  // gate does not become an instant guessing loop.
+  const retryDate = () => {
+    setDateOfBirth("");
+    setUnderage(false);
+  };
+
   const signOut = async () => {
     await supabase.auth.signOut();
     window.location.replace("/signin");
@@ -109,7 +119,14 @@ export default function AgeGate() {
           <AlertDialogDescription>{AGE_GATE_COPY.confirmHelper}</AlertDialogDescription>
         </AlertDialogHeader>
         {underage ? (
-          <p className="text-sm text-muted-foreground">{AGE_GATE_COPY.underageBlocked}</p>
+          <div className="space-y-2">
+            <p className="text-sm text-muted-foreground">{AGE_GATE_COPY.underageBlocked}</p>
+            {underageAttempts < MAX_DOB_ATTEMPTS ? (
+              <p className="text-sm text-muted-foreground">{AGE_GATE_COPY.wrongDateHint}</p>
+            ) : (
+              <p className="text-sm text-muted-foreground">{AGE_GATE_COPY.retriesExhausted}</p>
+            )}
+          </div>
         ) : (
           <div className="space-y-1.5">
             <Label htmlFor="ageGateDob">{AGE_GATE_COPY.dobLabel}</Label>
@@ -128,6 +145,11 @@ export default function AgeGate() {
               <Button variant="outline" onClick={signOut} disabled={busy}>
                 Sign out
               </Button>
+              {underageAttempts < MAX_DOB_ATTEMPTS && (
+                <Button variant="outline" onClick={retryDate} disabled={busy}>
+                  {AGE_GATE_COPY.wrongDate}
+                </Button>
+              )}
               <Button variant="destructive" onClick={deleteAccount} disabled={busy}>
                 {busy ? "Deleting…" : "Delete my account"}
               </Button>
