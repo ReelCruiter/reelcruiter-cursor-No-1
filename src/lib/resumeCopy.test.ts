@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
-  cvContactHiddenCopy,
   cvHelperCopy,
+  cvIntroCopy,
+  cvPreviewButtonLabel,
   cvSignupEncouragementCopy,
-  cvUploadIntroCopy,
-  employerPreviewCopy,
+  fullCvPreviewCopy,
+  publicCvPreviewCopy,
 } from "@/lib/resumeCopy";
 
 describe("Step 3.4b CV helper copy", () => {
@@ -65,36 +66,55 @@ describe("Sign-up CV encouragement copy", () => {
 });
 
 describe("CV visibility copy follows the paywall switch", () => {
-  it("pilot wording says applying unlocks the full CV", () => {
-    expect(employerPreviewCopy(false)).toBe(
-      "This is how an employer sees your CV before you apply. Your phone number and email are hidden. After you apply, they see your full CV."
+  it("pilot wording uses the approved simple public-view copy", () => {
+    expect(cvIntroCopy(false)).toBe(
+      "People can read your CV. Your phone and email stay hidden."
     );
-    expect(cvUploadIntroCopy(false)).toContain("When you apply, they see the full CV.");
-    expect(cvContactHiddenCopy(false)).toContain(
-      "When you apply to their job, they can see the full CV including your contact details."
+    expect(publicCvPreviewCopy(false)).toBe(
+      "This is how others see your CV. Your phone and email are hidden. Only an employer you apply to can see them."
     );
+    expect(fullCvPreviewCopy(false)).toBe(
+      "This is your full CV. Only you see it like this."
+    );
+    expect(cvPreviewButtonLabel("public")).toBe("Preview public view");
+    expect(cvPreviewButtonLabel("full")).toBe("Preview my full CV");
   });
 
   it("paid wording keeps contact details hidden until unlock, never promising apply-unlock", () => {
     for (const copy of [
-      employerPreviewCopy(true),
-      cvUploadIntroCopy(true),
-      cvContactHiddenCopy(true),
+      cvIntroCopy(true),
+      publicCvPreviewCopy(true),
+      fullCvPreviewCopy(true),
     ]) {
-      expect(copy).not.toMatch(/when you apply|after you apply/i);
+      expect(copy).not.toMatch(/when you apply|after you apply|employer you apply/i);
       expect(copy).not.toContain("—");
     }
-    expect(employerPreviewCopy(true)).toContain("stay hidden until an employer unlocks them");
-    expect(cvContactHiddenCopy(true)).toContain("stay hidden until an employer unlocks them");
+    expect(cvIntroCopy(true)).toContain("until an employer unlocks them");
+    expect(publicCvPreviewCopy(true)).toContain("after unlocking your contact details");
+    expect(fullCvPreviewCopy(true)).toContain("only after unlocking your contact details");
   });
 
   it("pilot wording uses no em-dashes", () => {
     for (const copy of [
-      employerPreviewCopy(false),
-      cvUploadIntroCopy(false),
-      cvContactHiddenCopy(false),
+      cvIntroCopy(false),
+      publicCvPreviewCopy(false),
+      fullCvPreviewCopy(false),
+      cvPreviewButtonLabel("public"),
+      cvPreviewButtonLabel("full"),
     ]) {
       expect(copy).not.toContain("—");
     }
+  });
+
+  it("the old employer-preview wording is gone from the CV surfaces", () => {
+    const section = readFileSync("src/components/JobSeekerResumeSection.tsx", "utf8");
+    const block = readFileSync("src/components/ResumeUploadBlock.tsx", "utf8");
+    for (const src of [section, block]) {
+      expect(src).not.toContain("Employer preview");
+      expect(src).not.toContain("Your contact details stay hidden");
+      expect(src).not.toContain("cvContactHiddenCopy");
+    }
+    expect(section).toContain("Public view");
+    expect(section).toContain("cvPreviewButtonLabel(viewMode)");
   });
 });

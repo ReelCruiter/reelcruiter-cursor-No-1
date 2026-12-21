@@ -19,6 +19,8 @@ interface ResumePdfActionsProps {
   layout?: "inline" | "prominent";
   /** Hide download; preview button and dialog only */
   previewOnly?: boolean;
+  /** Optional preview button label for views with more than one CV copy */
+  previewLabel?: string;
 }
 
 const ResumePdfActions = ({
@@ -27,6 +29,7 @@ const ResumePdfActions = ({
   size = "default",
   layout = "inline",
   previewOnly = false,
+  previewLabel,
 }: ResumePdfActionsProps) => {
   const [previewOpen, setPreviewOpen] = useState(false);
 
@@ -69,7 +72,7 @@ const ResumePdfActions = ({
           className={prominent ? "w-full sm:flex-1 h-11 font-semibold shadow-md shadow-primary/20" : undefined}
         >
           <Eye className="w-4 h-4 mr-2" />
-          {prominent ? (previewOnly ? "Preview your CV" : "Preview CV now") : "Preview"}
+          {previewLabel ?? (prominent ? (previewOnly ? "Preview your CV" : "Preview CV now") : "Preview")}
         </Button>
         {!previewOnly && (
           <Button

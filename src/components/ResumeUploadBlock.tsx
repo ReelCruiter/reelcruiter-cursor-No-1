@@ -7,8 +7,7 @@ import {
   type UploadResumeOutcome,
 } from "@/lib/uploadResumeFile";
 import { useProfileStore } from "@/lib/profileStore";
-import { cvContactHiddenCopy, cvHelperCopy } from "@/lib/resumeCopy";
-import { PAYWALL_ENABLED } from "@/lib/entitlements";
+import { cvHelperCopy } from "@/lib/resumeCopy";
 
 interface ResumeUploadBlockProps {
   compact?: boolean;
@@ -54,13 +53,6 @@ const ResumeUploadBlock = ({
       {!compact && (
         <p className="text-xs text-muted-foreground">{cvHelperCopy(hasResume)}</p>
       )}
-
-      <div className="rounded-lg border border-border bg-muted/30 px-3 py-3">
-        <p className="text-sm font-medium leading-snug">Your contact details stay hidden</p>
-        <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
-          {cvContactHiddenCopy(PAYWALL_ENABLED)}
-        </p>
-      </div>
 
       <Button
         type="button"

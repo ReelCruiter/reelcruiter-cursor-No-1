@@ -135,7 +135,7 @@ describe("contact line detection", () => {
 });
 
 describe("preview model wiring", () => {
-  it("the blur toggle is gone from both CV upload surfaces", () => {
+  it("the blur toggle and repeated hidden-details card are gone from both CV upload surfaces", () => {
     for (const file of [
       "src/components/JobSeekerResumeSection.tsx",
       "src/components/ResumeUploadBlock.tsx",
@@ -143,8 +143,12 @@ describe("preview model wiring", () => {
       const src = readFileSync(file, "utf8");
       expect(src).not.toContain("Blur phone number on CV");
       expect(src).not.toContain("onToggleBlur");
-      expect(src).toContain("Your contact details stay hidden");
+      expect(src).not.toContain("Your contact details stay hidden");
+      expect(src).not.toContain("Employer preview");
     }
+    const section = readFileSync("src/components/JobSeekerResumeSection.tsx", "utf8");
+    expect(section).toContain("Public view");
+    expect(section).toContain("cvPreviewButtonLabel(viewMode)");
   });
 
   it("uploads store the original plus a blurred preview copy", () => {
