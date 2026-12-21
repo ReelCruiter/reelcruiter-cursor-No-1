@@ -4,10 +4,10 @@ import JobSeekerResumeSection from "@/components/JobSeekerResumeSection";
 import { useProfileStore } from "@/lib/profileStore";
 
 /**
- * Upload-page CV card (2026-12-20): seekers look for CV
- * upload under Upload, so the same CV flow lives there with
- * clear wording. Employers read a preview with contact details
- * hidden; the full CV opens when the candidate applies.
+ * Candidate CV section (2026-12-21): seekers look for CV upload
+ * under Upload, so the same CV flow lives there with clear wording.
+ * Other signed-in people read the public view with phone and email
+ * hidden; only an employer the candidate applies to sees them.
  */
 
 vi.mock("@/integrations/supabase/client", () => ({
@@ -32,7 +32,11 @@ vi.mock("@/lib/uploadResumeFile", () => ({
 }));
 
 vi.mock("@/components/ResumePdfActions", () => ({
-  default: ({ url }: { url: string }) => <div data-testid="pdf-actions" data-url={url} />,
+  default: ({ url, previewLabel }: { url: string; previewLabel?: string }) => (
+    <button type="button" data-testid="pdf-actions" data-url={url}>
+      {previewLabel}
+    </button>
+  ),
 }));
 
 function setResume(resumeUrl: string) {
@@ -55,14 +59,13 @@ describe("JobSeekerResumeSection upload variant", () => {
     render(<JobSeekerResumeSection variant="upload" />);
     expect(screen.getByText("Your CV")).toBeInTheDocument();
     expect(
-      screen.getByText(
-        "Signed-in employers can read your CV with your phone and email hidden. When you apply, they see the full CV.",
-      ),
+      screen.getByText("People can read your CV. Your phone and email stay hidden."),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Upload your CV/ })).toBeInTheDocument();
-    // The blur toggle is gone: hiding contact details is automatic.
+    // The blur toggle and repeated hidden-details card are gone.
     expect(screen.queryByText("Blur phone number on CV")).not.toBeInTheDocument();
-    expect(screen.getByText("Your contact details stay hidden")).toBeInTheDocument();
+    expect(screen.queryByText("Your contact details stay hidden")).not.toBeInTheDocument();
+    expect(screen.queryByText("Employer preview")).not.toBeInTheDocument();
   });
 
   it("offers Update your CV when a CV is already stored", () => {
@@ -72,28 +75,40 @@ describe("JobSeekerResumeSection upload variant", () => {
     expect(screen.getByText("Live on your profile")).toBeInTheDocument();
   });
 
-  it("defaults to the candidate's full CV and toggles to the employer preview", () => {
+  it("defaults to the candidate's full CV and toggles to the public view", () => {
     setResume("https://example.com/cv.pdf");
     render(<JobSeekerResumeSection variant="profile" />);
 
+    expect(screen.getByRole("heading", { name: "Your CV" })).toBeInTheDocument();
+    expect(
+      screen.getByText("People can read your CV. Your phone and email stay hidden."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Resume (PDF)")).not.toBeInTheDocument();
+    expect(screen.queryByText("Your contact details stay hidden")).not.toBeInTheDocument();
+
     const fullToggle = screen.getByRole("button", { name: "My full CV" });
-    const employerToggle = screen.getByRole("button", { name: "Employer preview" });
+    const publicToggle = screen.getByRole("button", { name: "Public view" });
     expect(fullToggle).toHaveAttribute("aria-pressed", "true");
-    expect(employerToggle).toHaveAttribute("aria-pressed", "false");
+    expect(publicToggle).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByTestId("pdf-actions")).toHaveAttribute(
       "data-url",
       "https://example.com/cv.pdf",
     );
+    expect(screen.getByRole("button", { name: "Preview my full CV" })).toBeInTheDocument();
+    expect(
+      screen.getByText("This is your full CV. Only you see it like this."),
+    ).toBeInTheDocument();
 
-    fireEvent.click(employerToggle);
-    expect(employerToggle).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(publicToggle);
+    expect(publicToggle).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByTestId("pdf-actions")).toHaveAttribute(
       "data-url",
       "user-1/resume-blurred-1.pdf",
     );
+    expect(screen.getByRole("button", { name: "Preview public view" })).toBeInTheDocument();
     expect(
       screen.getByText(
-        "This is how an employer sees your CV before you apply. Your phone number and email are hidden. After you apply, they see your full CV.",
+        "This is how others see your CV. Your phone and email are hidden. Only an employer you apply to can see them.",
       ),
     ).toBeInTheDocument();
 
@@ -102,6 +117,17 @@ describe("JobSeekerResumeSection upload variant", () => {
       "data-url",
       "https://example.com/cv.pdf",
     );
+    expect(screen.getByRole("button", { name: "Preview my full CV" })).toBeInTheDocument();
+    expect(
+      screen.getByText("This is your full CV. Only you see it like this."),
+    ).toBeInTheDocument();
+  });
+
+  it("uses the Your CV heading in the edit variant too", () => {
+    setResume("https://example.com/cv.pdf");
+    render(<JobSeekerResumeSection variant="edit" />);
+    expect(screen.getByText("Your CV")).toBeInTheDocument();
+    expect(screen.queryByText("Resume (PDF)")).not.toBeInTheDocument();
   });
 
   it("explains the missing preview copy instead of showing the full CV as the preview", async () => {
@@ -117,7 +143,7 @@ describe("JobSeekerResumeSection upload variant", () => {
     }));
     render(<JobSeekerResumeSection variant="profile" />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Employer preview" }));
+    fireEvent.click(screen.getByRole("button", { name: "Public view" }));
     expect(
       (await screen.findAllByText(/Replace the PDF to enable the preview/)).length,
     ).toBeGreaterThan(0);

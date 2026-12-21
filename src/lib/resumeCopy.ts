@@ -24,31 +24,34 @@ export function cvSignupEncouragementCopy(): string {
 }
 
 /**
- * CV visibility wording (Muhammad, 2026-12-20). Pilot: applying
- * unlocks the full CV. Paid era (PAYWALL_ENABLED on): contact
- * details stay hidden until an employer unlocks them, so first
- * contact stays in the app. The wording follows the switch so the
- * copy can never promise the wrong model.
+ * CV visibility wording (Muhammad, 2026-12-21). Phone and email are
+ * hidden from everyone signed in, including other job seekers. Pilot:
+ * only an employer the candidate applies to can see them. Paid era
+ * (PAYWALL_ENABLED on): an employer sees them after unlocking the
+ * contact details. The wording follows the switch so the copy can
+ * never promise the wrong model.
  */
-export function cvContactHiddenCopy(paywallEnabled: boolean): string {
+export function cvIntroCopy(paywallEnabled: boolean): string {
   return paywallEnabled
-    ? "Signed-in employers can read your CV with your phone and email hidden. Your contact details stay hidden until an employer unlocks them, so first contact stays in the app."
-    : "Signed-in employers can read your CV with your phone and email hidden. When you apply to their job, they can see the full CV including your contact details. Nobody needs to ask you for your number in chat.";
+    ? "People can read your CV. Your phone and email stay hidden until an employer unlocks them."
+    : "People can read your CV. Your phone and email stay hidden.";
 }
 
-/** Short intro line for the Upload CV card, same switch rule. */
-export function cvUploadIntroCopy(paywallEnabled: boolean): string {
+/** Explainer shown while the candidate previews the public CV view. */
+export function publicCvPreviewCopy(paywallEnabled: boolean): string {
   return paywallEnabled
-    ? "Signed-in employers can read your CV with your phone and email hidden."
-    : "Signed-in employers can read your CV with your phone and email hidden. When you apply, they see the full CV.";
+    ? "This is how others see your CV. Your phone and email are hidden. An employer can see them after unlocking your contact details."
+    : "This is how others see your CV. Your phone and email are hidden. Only an employer you apply to can see them.";
 }
 
-/**
- * Explainer shown while the candidate previews their CV the way an
- * employer sees it before an application (Muhammad, 2026-12-20).
- */
-export function employerPreviewCopy(paywallEnabled: boolean): string {
+/** Explainer shown while the candidate previews their full CV. */
+export function fullCvPreviewCopy(paywallEnabled: boolean): string {
   return paywallEnabled
-    ? "This is how an employer sees your CV. Your phone number and email stay hidden until an employer unlocks them, so first contact stays in the app."
-    : "This is how an employer sees your CV before you apply. Your phone number and email are hidden. After you apply, they see your full CV.";
+    ? "This is your full CV. An employer sees it like this only after unlocking your contact details."
+    : "This is your full CV. Only you see it like this.";
+}
+
+/** Preview button label follows the selected CV view. */
+export function cvPreviewButtonLabel(viewMode: "full" | "public"): string {
+  return viewMode === "public" ? "Preview public view" : "Preview my full CV";
 }
