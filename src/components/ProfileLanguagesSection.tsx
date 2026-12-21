@@ -1,31 +1,18 @@
 import { Globe } from "lucide-react";
-import { availabilityDisplayLabel } from "@/lib/searchFilters";
 
 interface ProfileLanguagesSectionProps {
   languages?: string[] | null;
-  availability?: string | null;
-  availabilityDate?: string | null;
-  /** Availability is a job-seeker field; hiring profiles hide it. */
-  showAvailability?: boolean;
   onEdit?: () => void;
 }
 
 /**
- * Languages and availability, shown only when set. Shared by the own
- * profile page and public profiles so both render the same section.
+ * Languages, shown only when set. Shared by the own profile page and
+ * public profiles so both render the same section. Availability
+ * lives near the top of the profile instead (ProfileAvailabilityLine).
  */
-const ProfileLanguagesSection = ({
-  languages,
-  availability,
-  availabilityDate,
-  showAvailability = true,
-  onEdit,
-}: ProfileLanguagesSectionProps) => {
+const ProfileLanguagesSection = ({ languages, onEdit }: ProfileLanguagesSectionProps) => {
   const langs = (languages ?? []).filter((lang) => lang.trim().length > 0);
-  const availabilityText = showAvailability
-    ? availabilityDisplayLabel(availability, availabilityDate)
-    : "";
-  if (langs.length === 0 && !availabilityText) return null;
+  if (langs.length === 0) return null;
 
   return (
     <section className="mt-4 bg-background rounded-2xl px-5 py-5 card-shadow">
@@ -34,7 +21,7 @@ const ProfileLanguagesSection = ({
           <span className="text-primary">
             <Globe className="w-4 h-4" />
           </span>
-          Languages and availability
+          Languages
         </h2>
         {onEdit && (
           <button
@@ -46,21 +33,16 @@ const ProfileLanguagesSection = ({
           </button>
         )}
       </div>
-      {langs.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {langs.map((lang) => (
-            <span
-              key={lang}
-              className="px-3 py-1.5 rounded-full text-xs font-medium bg-muted text-foreground border border-border"
-            >
-              {lang}
-            </span>
-          ))}
-        </div>
-      )}
-      {availabilityText && (
-        <p className="text-sm text-foreground/80 mt-2">Availability: {availabilityText}</p>
-      )}
+      <div className="flex flex-wrap gap-2">
+        {langs.map((lang) => (
+          <span
+            key={lang}
+            className="px-3 py-1.5 rounded-full text-xs font-medium bg-muted text-foreground border border-border"
+          >
+            {lang}
+          </span>
+        ))}
+      </div>
     </section>
   );
 };
