@@ -80,7 +80,7 @@ const SupportAttachmentField = ({ files, onChange, disabled }: Props) => {
       </Button>
 
       <p className="text-xs text-muted-foreground">
-        Photos, PDFs, Word docs, text files, or short videos (10MB max each).
+        Photos, PDFs, Word docs, text files, or short videos. Videos are compressed for you before sending.
       </p>
 
       {files.length > 0 && (

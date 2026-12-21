@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { getCurrentUserId } from "@/lib/authCache";
+import { inferVideoMimeType } from "@/lib/videoUpload";
 
 /**
  * Persistent draft system for the Upload / Create Post flow.
@@ -96,7 +97,13 @@ async function getVideo(key: string): Promise<File | null> {
         if (!v || !v.blob) return resolve(null);
         try {
           const file = new File([v.blob], v.name || "video", {
-            type: v.type || "video/webm",
+            // Trust the stored type, then the blob's own type, then
+            // the name's extension. Never guess WebM: mislabelling
+            // an MP4 draft as WebM would poison every later stage.
+            type: inferVideoMimeType(
+              v.name || "video",
+              v.type || v.blob.type,
+            ) || "video/mp4",
             lastModified: v.lastModified || Date.now(),
           });
           resolve(file);

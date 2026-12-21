@@ -78,7 +78,7 @@ describe("buildProfilePatchFromResume location", () => {
   });
 });
 
-describe("Update 10: re-uploads keep the existing About", () => {
+describe("Fill only empty areas: a real About is never overwritten", () => {
   const aiBio = "I'm a hospitality professional with five years of guest service experience.";
 
   it("first upload with an empty bio applies the AI bio", () => {
@@ -126,7 +126,7 @@ describe("Update 10: re-uploads keep the existing About", () => {
   });
 });
 
-describe("isCvReupload (Update 10 replace-only rule)", () => {
+describe("isCvReupload (wording only, analysis always runs)", () => {
   it("treats a stored CV as a re-upload and no CV as first upload", () => {
     expect(isCvReupload("https://example.com/resumes/u1/resume-1.pdf")).toBe(true);
     expect(isCvReupload("data:application/pdf;base64,AAAA")).toBe(true);
@@ -171,19 +171,39 @@ describe("CV auto-fill languages and AI location (2026-12-21)", () => {
     expect(patch.languages).toEqual(["Dutch", "English", "German"]);
   });
 
-  it("falls back to parsed CV languages and never overwrites set languages", () => {
+  it("falls back to parsed CV languages and adds missing ones without removing existing", () => {
     const filled = buildProfilePatchFromResume(
       { ...baseProfile(), languages: [] },
       { skills: [], experiences: [], languages: ["French"] }
     );
     expect(filled.languages).toEqual(["French"]);
 
-    const kept = buildProfilePatchFromResume(
+    // Muhammad's rule: every upload fills only what is not done.
+    // Existing languages stay, missing CV languages are added.
+    const merged = buildProfilePatchFromResume(
       { ...baseProfile(), languages: ["Italian"] },
       { skills: [], experiences: [], languages: ["French"] },
       { aiLanguages: ["Dutch"] }
     );
-    expect(kept.languages).toBeUndefined();
+    expect(merged.languages).toEqual(["Italian", "Dutch"]);
+
+    const unchanged = buildProfilePatchFromResume(
+      { ...baseProfile(), languages: ["Italian", "Dutch"] },
+      { skills: [], experiences: [], languages: ["Dutch"] },
+      { aiLanguages: ["dutch"] }
+    );
+    expect(unchanged.languages).toBeUndefined();
+  });
+
+  it("fills an empty bio on a re-upload (interrupted first upload recovery)", () => {
+    const patch = buildProfilePatchFromResume(
+      { ...baseProfile(), bio: "", city: "", country: "", resumeUrl: "https://example.com/resumes/u1/resume-1.pdf" },
+      { skills: [], experiences: [], languages: ["Dutch"], city: "Rotterdam", country: "Netherlands" },
+      { aiBio: "Store supervisor with eight years of retail and hospitality experience." }
+    );
+    expect(patch.bio).toContain("Store supervisor");
+    expect(patch.city).toBe("Rotterdam");
+    expect(patch.languages).toEqual(["Dutch"]);
   });
 
   it("fills city and country from the AI result when the parse missed them", () => {

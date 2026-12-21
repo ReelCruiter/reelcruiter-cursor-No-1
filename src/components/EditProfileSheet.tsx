@@ -30,7 +30,7 @@ import { useModalHistory } from "@/lib/useModalHistory";
 import SecureVideo from "@/components/SecureVideo";
 import JobSeekerResumeSection from "@/components/JobSeekerResumeSection";
 import FormSection from "@/components/FormSection";
-import { checkVideoDuration, prepareVideoForUpload } from "@/lib/videoUpload";
+import { asVideoFile, checkVideoDuration, isVideoFile, prepareVideoForUpload } from "@/lib/videoUpload";
 import { formatVideoSize, SAVED_VIDEO_SUCCESS, type UploadProgressReporter } from "@/lib/videoUploadProgress";
 import { useVideoUpload } from "@/lib/useVideoUpload";
 import VideoUploadProgress from "@/components/VideoUploadProgress";
@@ -103,6 +103,7 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
   const [progressPhase, setProgressPhase] = useState<"pick" | "save">("pick");
   const [introVideoDirty, setIntroVideoDirty] = useState(false);
   const introFileRef = useRef<File | null>(null);
+  const introPickTokenRef = useRef(0);
   const [socialsOpen, setSocialsOpen] = useState(false);
   const [introRecorderOpen, setIntroRecorderOpen] = useState(false);
   const introRecordRef = useRef<HTMLInputElement>(null);
@@ -133,11 +134,17 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
 
   const onIntroVideo = async (f: File | null) => {
     if (!f) return;
-    if (!f.type.startsWith("video/")) return toast.error("Please choose a video file");
+    // Accept by extension too: some pickers report an empty type.
+    if (!isVideoFile(f)) return toast.error("Please choose a video file");
+    const file = asVideoFile(f);
     // Duration is probed up front so an over-long clip is refused now.
-    const check = await checkVideoDuration(f);
+    const check = await checkVideoDuration(file);
     if (check.ok === false) return toast.error(check.error);
-    introFileRef.current = f;
+    introFileRef.current = file;
+    // A newer pick supersedes any preparation still running: its
+    // result must never overwrite the newer video's preview or
+    // pending upload file.
+    const pickToken = ++introPickTokenRef.current;
     setProgressPhase("pick");
     // Compress/convert at pick time. The prepared File itself is
     // kept in the store for Save to upload directly; the data URL
@@ -151,6 +158,11 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
         if (!file) return { ok: false as const, error: "Please choose a video file" };
         const prepared = await prepareVideoForUpload(file, reporter);
         if (prepared.ok === false) return { ok: false as const, error: prepared.error };
+        // Superseded by a newer pick while preparing: discard this
+        // result so Save can never upload the older video.
+        if (introPickTokenRef.current !== pickToken) {
+          return { ok: true as const, value: undefined };
+        }
         reporter.setStage("finishing");
         try {
           const url = await fileToDataUrl(prepared.file);

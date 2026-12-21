@@ -1,10 +1,31 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { parseResumeText } from "@/lib/resumeParse";
+import { parseResumeText, rawItemsToText } from "@/lib/resumeParse";
 import { preloadCitiesData } from "@/lib/locations";
 import { resolveCityCountry } from "@/lib/locationResolve";
 
 beforeAll(async () => {
   await preloadCitiesData();
+});
+
+describe("rawItemsToText fallback extraction", () => {
+  it("joins raw PDF items with end-of-line markers into readable text", () => {
+    const items = [
+      { str: "Sanne", hasEOL: false },
+      { str: "de Vries", hasEOL: true },
+      { str: "Store Supervisor, Jumbo", hasEOL: true },
+      { str: "Rotterdam,", hasEOL: false },
+      { str: "Netherlands", hasEOL: true },
+    ] as never[];
+    const text = rawItemsToText(items);
+    expect(text).toContain("Sanne de Vries");
+    expect(text).toContain("Store Supervisor, Jumbo");
+    expect(text).toContain("Rotterdam, Netherlands");
+    expect(text.length).toBeGreaterThan(40);
+  });
+
+  it("returns empty text for no items", () => {
+    expect(rawItemsToText([])).toBe("");
+  });
 });
 
 describe("parseResumeText header", () => {

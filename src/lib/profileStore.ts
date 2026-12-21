@@ -37,7 +37,9 @@ import {
 import { fetchPostStats } from "./interactions";
 import { signPosterUrls } from "./videoUrl";
 import {
+  baseVideoMimeType,
   prepareVideoForUpload,
+  preparedVideoExtension,
   reportUploadStage,
   VIDEO_TOO_LARGE_MESSAGE,
 } from "@/lib/videoUpload";
@@ -259,20 +261,12 @@ export function profileLocationForMode(
 const INTRO_VIDEO_BUCKET = "post-videos";
 const RESUME_BUCKET = "resumes";
 
-/** Base MIME type without codec parameters, e.g. "video/webm". */
-export function baseVideoMimeType(type: string | undefined | null): string {
-  const base = (type ?? "").split(";")[0].trim().toLowerCase();
-  return base.startsWith("video/") ? base : "video/mp4";
-}
-
-/** File extension matching a prepared video file's real container. */
-export function preparedVideoExtension(file: Pick<File, "name" | "type">): string {
-  const fromName = file.name.split(".").pop()?.toLowerCase() ?? "";
-  if (/^(mp4|webm|mov|m4v)$/.test(fromName)) return fromName;
-  const subtype = baseVideoMimeType(file.type).split("/")[1];
-  if (subtype === "quicktime") return "mov";
-  return subtype || "mp4";
-}
+/**
+ * Base MIME type and container extension helpers live in
+ * videoUpload.ts so every upload path stores videos the same way.
+ * Re-exported here for the intro-video tests and callers.
+ */
+export { baseVideoMimeType, preparedVideoExtension };
 
 /**
  * Upload an intro video that pick-time preparation already produced
@@ -992,11 +986,25 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
       : "none";
     if (patch.name) result.name = true;
     if (patch.city || patch.country) result.location = true;
-    if (patch.languages) result.languages = patch.languages.length;
+    if (patch.languages) {
+      result.languages =
+        patch.languages.length - (profile.languages ?? []).length;
+    }
 
-    if (aiProfile.skills.length > 0) {
-      patch.skills = aiProfile.skills.map((name) => ({ id: uid(), name }));
-      result.skills = patch.skills.length;
+    // Skills (Muhammad's rule, 2026-12-21): add CV skills that are
+    // not already on the profile, never remove existing ones. AI
+    // skills win, the client parse fills gaps.
+    const { newSkillsToAdd } = await import("./applyResumeToProfile");
+    const skillsToAdd = newSkillsToAdd(profile, [
+      ...aiProfile.skills,
+      ...parsed.skills,
+    ]);
+    if (skillsToAdd.length > 0) {
+      patch.skills = [
+        ...profile.skills,
+        ...skillsToAdd.map((name) => ({ id: uid(), name })),
+      ];
+      result.skills = skillsToAdd.length;
     }
 
     if (Object.keys(patch).length > 0) {

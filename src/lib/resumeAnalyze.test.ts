@@ -644,26 +644,19 @@ describe("Update 10 honest bio messaging", () => {
     ).toBe("warning");
   });
 
-  it("re-upload replaces only the CV file and never analyses (Update 10)", () => {
+  it("every upload analyses and fills only empty areas (Muhammad's rule, 2026-12-21)", () => {
     const src = readFileSync("src/lib/uploadResumeFile.ts", "utf8");
-    // The re-upload branch is decided from the stored resume_url and
-    // returns before the first-upload flow (parse, save, analyse).
+    // No early return for re-uploads: the fill pipeline (parse,
+    // save, analyse, apply) runs on every upload. isCvReupload
+    // only drives the honest "CV replaced" wording when nothing
+    // new was filled.
     expect(src).toContain("isCvReupload(useProfileStore.getState().profile.resumeUrl)");
-    const branchAt = src.indexOf("if (reupload)");
-    const analyzeAt = src.indexOf("await store.parseResumeFile(file)");
-    expect(branchAt).toBeGreaterThan(-1);
-    expect(analyzeAt).toBeGreaterThan(branchAt);
-    const branch = src.slice(branchAt, analyzeAt);
-    expect(branch).toContain("CV replaced.");
-    expect(branch).toContain("replacedOnly: true");
-    expect(branch).not.toContain("parseResumeFile");
-    expect(branch).not.toContain("applyAiResumeResult");
-    expect(branch).not.toContain("analyzeResumeWithAi");
-    expect(branch).not.toContain("analyzeStoredResumeWithAi");
-    expect(branch).not.toContain("buildProfilePatchFromResume");
-    // First upload still runs the full flow after the branch, and
-    // the file save comes before analysis (2026-12-21 sequencing).
+    expect(src).not.toContain("if (reupload) {");
     expect(src).toContain("await store.parseResumeFile(file)");
+    expect(src).toContain("applyAiResumeResult");
+    expect(src).toContain("replacedOnly: !filledAnything");
+    expect(src).toContain("CV replaced. Preview copy hides your contact details.");
+    // The file save comes before analysis (2026-12-21 sequencing).
     expect(src.indexOf("const save = await saveProfileToDb()")).toBeLessThan(
       src.indexOf("analyzeStoredResumeWithAi(storedPath)")
     );

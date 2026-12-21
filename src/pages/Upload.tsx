@@ -54,7 +54,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import UploadStepIndicator from "@/components/UploadStepIndicator";
 import VideoRecorderDialog from "@/components/VideoRecorderDialog";
 import { usePostDraft } from "@/lib/postDrafts";
-import { checkVideoDuration, VIDEO_DURATION_HINT } from "@/lib/videoUpload";
+import { asVideoFile, checkVideoDuration, VIDEO_DURATION_HINT } from "@/lib/videoUpload";
 import { POST_VIDEO_SUCCESS, type UploadProgressReporter } from "@/lib/videoUploadProgress";
 import { useVideoUpload } from "@/lib/useVideoUpload";
 import { useVideoPreparation } from "@/lib/useVideoPreparation";
@@ -93,17 +93,20 @@ const VideoPicker = ({ file, onChange, existingVideoUrl, kind, disabled = false 
 
   const pick = async (f: File | null) => {
     if (!f) return;
+    // Some pickers hand over an empty MIME type; normalise from the
+    // extension so the pipeline sees the real container.
+    const file = asVideoFile(f);
     // Duration is probed from metadata up front so an over-long clip
     // is refused now, not after a long upload. Large files are fine:
     // they are compressed before uploading.
     setChecking(true);
-    const check = await checkVideoDuration(f);
+    const check = await checkVideoDuration(file);
     setChecking(false);
     if (check.ok === false) {
       toast.error(check.error);
       return;
     }
-    onChange(f);
+    onChange(file);
   };
 
   // Step 2.2: never let Record fail silently. Prefer the in-browser

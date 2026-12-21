@@ -174,20 +174,48 @@ function pageItemsToLines(items: PdfTextItem[]): string[] {
   return lines;
 }
 
+/**
+ * Last-resort text from raw PDF items: join every item string in
+ * reading order, using the item end-of-line markers. Used when the
+ * line-grouped extraction yields too little text (unusual layouts
+ * can defeat the grouping), so a normal text PDF still sends real
+ * text to the analysis instead of nothing.
+ */
+export function rawItemsToText(items: PdfTextItem[]): string {
+  let out = "";
+  for (const item of items) {
+    const str = item.str ?? "";
+    if (!str) continue;
+    out += out && !out.endsWith("\n") && !out.endsWith(" ") ? ` ${str}` : str;
+    if ((item as { hasEOL?: boolean }).hasEOL) out += "\n";
+  }
+  return normalizeText(out);
+}
+
 export async function extractTextFromPdf(file: File): Promise<string> {
   const pdfjs = await getPdfJs();
   const data = new Uint8Array(await file.arrayBuffer());
   const pdf = await pdfjs.getDocument({ data }).promise;
   const pageTexts: string[] = [];
+  const rawPageTexts: string[] = [];
 
   for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
     const page = await pdf.getPage(pageNum);
     const content = await page.getTextContent();
-    const lines = pageItemsToLines(content.items as PdfTextItem[]);
+    const items = content.items as PdfTextItem[];
+    const lines = pageItemsToLines(items);
     pageTexts.push(lines.join("\n"));
+    rawPageTexts.push(rawItemsToText(items));
   }
 
-  return repairFragmentedText(normalizeText(pageTexts.join("\n\n")));
+  const grouped = repairFragmentedText(normalizeText(pageTexts.join("\n\n")));
+  if (grouped.length >= 40) return grouped;
+
+  // The grouped lines came out near-empty. Fall back to the raw
+  // item join so any text the PDF carries still reaches the
+  // analysis; only a truly textless PDF returns near-empty here.
+  const raw = repairFragmentedText(normalizeText(rawPageTexts.join("\n\n")));
+  return raw.length > grouped.length ? raw : grouped;
 }
 
 function splitSections(text: string): Map<string, string> {

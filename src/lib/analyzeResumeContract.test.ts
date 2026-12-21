@@ -515,7 +515,7 @@ describe("Step 1.1 analyze-resume contract", () => {
     });
   });
 
-  it("never overwrites an existing bio on re-upload (Update 10)", () => {
+  it("never overwrites an existing bio on any upload (fill only empty areas)", () => {
     // Any present bio — AI-written or hand-edited — is protected.
     expect(resolveBioSaveAction({ id: "p1", bio: "Existing bio.", bio_user_edited: false })).toBe(
       "protected"
@@ -880,7 +880,7 @@ describe("CV auto-fill partial acceptance (2026-12-21)", () => {
     expect(sanitizeCvPlace("Netherlands")).toBe("Netherlands");
   });
 
-  it("builds profile save fields only for empty profile fields", () => {
+  it("builds profile save fields only for areas not already done", () => {
     const empty = buildAiProfileSaveFields(
       { id: "p1", bio: "", bio_user_edited: false, languages: [], location: "" },
       { ...bioOnly, experiences: [exp] }
@@ -889,11 +889,19 @@ describe("CV auto-fill partial acceptance (2026-12-21)", () => {
     expect(empty.languages).toEqual(["Dutch", "English", "German"]);
     expect(empty.location).toBe("Utrecht, Netherlands");
 
+    // Muhammad's rule (2026-12-21): a real bio and a set location
+    // are never overwritten, but missing languages are added.
     const filled = buildAiProfileSaveFields(
       { id: "p1", bio: "Mine", bio_user_edited: true, languages: ["Spanish"], location: "Amsterdam, Netherlands" },
       { ...bioOnly, experiences: [exp] }
     );
-    expect(filled).toEqual({});
+    expect(filled).toEqual({ languages: ["Spanish", "Dutch", "English", "German"] });
+
+    const complete = buildAiProfileSaveFields(
+      { id: "p1", bio: "Mine", bio_user_edited: true, languages: ["Dutch", "English", "German"], location: "Amsterdam, Netherlands" },
+      { ...bioOnly, experiences: [exp] }
+    );
+    expect(complete).toEqual({});
   });
 
   it("whitelists languages and location in the profile payload", () => {

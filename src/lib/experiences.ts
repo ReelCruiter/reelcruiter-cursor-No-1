@@ -1,6 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { Experience } from "@/lib/models";
-import { reportUploadStage } from "@/lib/videoUpload";
+import { reportUploadStage, videoStorageMeta } from "@/lib/videoUpload";
 import {
   resolvePreparedVideo,
   type VideoPreparationHandle,
@@ -45,11 +45,11 @@ export async function uploadExperienceVideo(
   if (prepared.ok === false) return { url: null, error: prepared.error };
 
   reportUploadStage(reporter, prepared.file.size);
-  const ext = prepared.file.name.split(".").pop() || "mp4";
+  const { ext, contentType } = videoStorageMeta(prepared.file);
   const path = `${userId}/experiences/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
   const { error } = await supabase.storage
     .from("post-videos")
-    .upload(path, prepared.file, { contentType: prepared.file.type, upsert: false });
+    .upload(path, prepared.file, { contentType, upsert: false });
   if (error) return { url: null, error: error.message };
   // Step 1.2: store the storage path; playback signs it on demand.
   return { url: path, error: null };
