@@ -1,3 +1,4 @@
+import { CURRENCY_CODES, DEFAULT_CURRENCY } from "./currencies";
 import type { VideoPost } from "./models";
 
 export interface OpenToWorkFields {
@@ -8,6 +9,9 @@ export interface OpenToWorkFields {
   city: string;
   jobTypes: VideoPost["jobType"][];
   immediate: boolean;
+  /** ISO currency code (shared list in currencies.ts). Legacy drafts
+   * may hold a bare symbol; readers normalize with
+   * normalizeCurrencyCode. */
   salaryCurrency: string;
   salaryMin: string;
   salaryMax: string;
@@ -17,7 +21,8 @@ export interface OpenToWorkFields {
 export const OPEN_TO_WORK_INITIAL: OpenToWorkFields = {
   caption: "", hashtags: "", desiredRole: "", country: "", city: "",
   jobTypes: [], immediate: false,
-  salaryCurrency: "€", salaryMin: "", salaryMax: "", salaryPeriod: "year",
+  salaryCurrency: DEFAULT_CURRENCY, salaryMin: "", salaryMax: "", salaryPeriod: "year",
 };
 
-export const SALARY_CURRENCIES = ["€", "$", "£", "₹", "¥", "A$", "C$"];
+/** The shared currency list, EUR first: same options as job pay. */
+export const SALARY_CURRENCIES: string[] = CURRENCY_CODES;

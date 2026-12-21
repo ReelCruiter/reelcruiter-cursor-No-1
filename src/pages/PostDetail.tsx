@@ -3,7 +3,9 @@ import { useAuth } from "@/lib/authCache";
 import type { VideoPost } from "@/lib/models";
 import { formatJobTypeLabels, fetchPostById, dbRowToVideoPost, isEmployerPost } from "@/lib/posts";
 import { useParams, Link, useNavigate, useLocation } from "react-router-dom";
-import { Heart, MessageCircle, Bookmark, MapPin, Briefcase, Clock, Euro, Send, ArrowLeft, Play, Share2, Trash2, MoreHorizontal, ThumbsUp, Smile, Image as ImageIcon, ChevronDown, Users, Settings2 } from "lucide-react";
+import { Heart, MessageCircle, Bookmark, MapPin, Briefcase, Clock, Send, ArrowLeft, Play, Share2, Trash2, MoreHorizontal, ThumbsUp, Smile, Image as ImageIcon, ChevronDown, Users, Settings2 } from "lucide-react";
+import CurrencyIcon from "@/components/CurrencyIcon";
+import { resolvePayCurrencyCode } from "@/lib/currencies";
 import { useEffect, useRef, useState } from "react";
 import UserAvatar from "@/components/UserAvatar";
 import SecureVideo from "@/components/SecureVideo";
@@ -622,7 +624,7 @@ const PostDetail = () => {
             </span>
             {payLabel && (
               <span className="flex items-center gap-1.5">
-                <Euro className="w-4 h-4" />
+                <CurrencyIcon currency={resolvePayCurrencyCode(post)} className="w-4 h-4" />
                 {payLabel}
               </span>
             )}

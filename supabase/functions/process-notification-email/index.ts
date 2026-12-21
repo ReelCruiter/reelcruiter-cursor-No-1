@@ -177,7 +177,21 @@ function formatPayLabel(
 ): string | null {
   if (amount === null || amount === undefined || Number.isNaN(amount)) return null;
   const code = (currency ?? "EUR").trim().toUpperCase();
-  const symbol = code === "EUR" ? "€" : code === "GBP" ? "£" : code === "USD" ? "$" : `${code} `;
+  // Mirrors CURRENCIES in src/lib/currencies.ts: keep the two in sync.
+  const SYMBOLS: Record<string, string> = {
+    EUR: "€", USD: "$", GBP: "£", CHF: "CHF", PLN: "zł", SEK: "kr",
+    NOK: "kr", DKK: "kr", CZK: "Kč", HUF: "Ft", RON: "lei", BGN: "лв",
+    TRY: "₺", AED: "AED", SAR: "SAR", QAR: "QAR", INR: "₹", PKR: "Rs",
+    BDT: "৳", PHP: "₱", IDR: "Rp", AUD: "A$", CAD: "C$", NZD: "NZ$",
+    JPY: "¥", CNY: "¥", ZAR: "R", NGN: "₦", KES: "KSh", EGP: "E£",
+    MAD: "MAD", BRL: "R$", MXN: "MX$",
+  };
+  const LEGACY: Record<string, string> = {
+    "€": "EUR", "$": "USD", "£": "GBP", "₹": "INR", "¥": "JPY",
+    "A$": "AUD", "C$": "CAD", "NZ$": "NZD", "R$": "BRL",
+  };
+  const normalized = LEGACY[(currency ?? "").trim()] ?? code;
+  const symbol = SYMBOLS[normalized] ?? `${normalized} `;
   const per =
     period === "hour"
       ? "per hour"
