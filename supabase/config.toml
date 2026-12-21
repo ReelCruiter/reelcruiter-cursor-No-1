@@ -1,1 +1,10 @@
 project_id = "qubhkwpuqkmezvvphsvw"
+
+# analyze-resume verifies the caller itself (Auth API getUser plus an
+# RLS-scoped token proof) and runs every query through the caller's
+# own token, so the platform JWT check is redundant. It stays off so
+# a platform-level rejection can never again mask the function's own
+# identity diagnostics (live 403s on 2026-12-21 carried no log line).
+# Dashboard deploys: keep the function's "Verify JWT" toggle OFF.
+[functions.analyze-resume]
+verify_jwt = false

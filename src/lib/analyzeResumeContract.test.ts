@@ -20,8 +20,10 @@ import {
   mergeProfileLookupResults,
   normalizeExperienceDate,
   runPostAiSaves,
+  decodeJwtSubject,
+  normalizeResumePath,
   parseResumeStoragePath,
-  resolveAnalyzeUserId,
+  resolveAnalyzeIdentity,
   resolveBioSaveAction,
   resolveCvTextSource,
   resolveResumePathForUser,
@@ -46,22 +48,78 @@ describe("Step 1.1 analyze-resume contract", () => {
     expect(body.hints).toEqual({ name: "Jane", city: "Amsterdam", country: "Netherlands" });
   });
 
-  it("uses the JWT user id as the primary identity", () => {
-    expect(resolveAnalyzeUserId("user-123", "user-123")).toEqual({ ok: true, userId: "user-123" });
-    expect(resolveAnalyzeUserId("user-123", undefined)).toEqual({ ok: true, userId: "user-123" });
+  it("uses the verified JWT user as the identity for an own-CV request", () => {
+    expect(
+      resolveAnalyzeIdentity({
+        verifiedUserId: "user-123",
+        jwtSubject: "user-123",
+        bodyUserId: "user-123",
+      })
+    ).toEqual({ ok: true, userId: "user-123", source: "verified", bodyMismatch: false });
+    expect(
+      resolveAnalyzeIdentity({
+        verifiedUserId: "user-123",
+        jwtSubject: "user-123",
+        bodyUserId: undefined,
+      })
+    ).toEqual({ ok: true, userId: "user-123", source: "verified", bodyMismatch: false });
   });
 
-  it("rejects a body userId that does not match the JWT user", () => {
-    expect(resolveAnalyzeUserId("user-123", "someone-else")).toEqual({
-      ok: false,
-      status: 403,
-      code: "user_mismatch",
-    });
+  it("never lets a body userId block or replace the JWT identity (2026-12-21 403 regression)", () => {
+    // The live failure: a signed-in user's own upload was rejected
+    // with 403 before any CV resolution. A disagreeing body id is
+    // now ignored and flagged; the JWT identity proceeds.
+    expect(
+      resolveAnalyzeIdentity({
+        verifiedUserId: "user-123",
+        jwtSubject: "user-123",
+        bodyUserId: "someone-else",
+      })
+    ).toEqual({ ok: true, userId: "user-123", source: "verified", bodyMismatch: true });
   });
 
-  it("falls back to the body userId only when no JWT user is resolvable", () => {
-    expect(resolveAnalyzeUserId(null, "user-123")).toEqual({ ok: true, userId: "user-123" });
-    expect(resolveAnalyzeUserId(undefined, "  user-123  ")).toEqual({ ok: true, userId: "user-123" });
+  it("falls back to the decoded JWT subject when Auth verification is unavailable", () => {
+    expect(
+      resolveAnalyzeIdentity({
+        verifiedUserId: null,
+        jwtSubject: "user-123",
+        bodyUserId: "user-123",
+      })
+    ).toEqual({ ok: true, userId: "user-123", source: "jwt", bodyMismatch: false });
+  });
+
+  it("rejects a body-only identity with no JWT behind it", () => {
+    expect(
+      resolveAnalyzeIdentity({
+        verifiedUserId: null,
+        jwtSubject: "",
+        bodyUserId: "user-123",
+      })
+    ).toEqual({ ok: false, status: 401, code: "unauthorized" });
+  });
+
+  it("decodes the subject from a JWT and rejects non-JWT credentials", () => {
+    const b64 = (value: unknown) =>
+      Buffer.from(JSON.stringify(value))
+        .toString("base64")
+        .replace(/\+/g, "-")
+        .replace(/\//g, "_")
+        .replace(/=+$/, "");
+    const token = `${b64({ alg: "ES256" })}.${b64({
+      sub: "user-123",
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    })}.signature`;
+    expect(decodeJwtSubject(token)).toBe("user-123");
+    expect(decodeJwtSubject(`Bearer ${token}`)).toBe("user-123");
+    const expired = `${b64({ alg: "ES256" })}.${b64({
+      sub: "user-123",
+      exp: Math.floor(Date.now() / 1000) - 60,
+    })}.signature`;
+    expect(decodeJwtSubject(expired)).toBe("");
+    expect(decodeJwtSubject("sb_publishable_abc123")).toBe("");
+    expect(decodeJwtSubject("")).toBe("");
+    expect(decodeJwtSubject(null)).toBe("");
+    expect(decodeJwtSubject("not-a-jwt")).toBe("");
   });
 
   it("includes the explicit resumePath when the client already uploaded the CV", () => {
@@ -119,6 +177,24 @@ describe("Step 1.1 analyze-resume contract", () => {
       status: 403,
       code: "resume_path_mismatch",
     });
+  });
+
+  it("accepts format variants of the caller's own CV path (2026-12-21 403 regression)", () => {
+    // Leading slash, bucket prefix and percent-encoding are the same
+    // file; none of them may make the owner look like a stranger.
+    expect(normalizeResumePath("/auth-1/resume-1.pdf")).toBe("auth-1/resume-1.pdf");
+    expect(normalizeResumePath("resumes/auth-1/resume-1.pdf")).toBe("auth-1/resume-1.pdf");
+    expect(normalizeResumePath("auth-1/resume%2D1.pdf")).toBe("auth-1/resume-1.pdf");
+    expect(
+      resolveResumePathForUser("auth-1", "auth-1/resume-1.pdf", "/resumes/auth-1/resume-1.pdf")
+    ).toEqual({ ok: true, path: "auth-1/resume-1.pdf", source: "body" });
+    expect(
+      resolveResumePathForUser("auth-1", "", "resumes/auth-1/resume-2.pdf")
+    ).toEqual({ ok: true, path: "auth-1/resume-2.pdf", source: "body" });
+    // Normalisation never widens ownership to another user.
+    expect(
+      resolveResumePathForUser("auth-1", "auth-1/resume-1.pdf", "/resumes/auth-2/resume-1.pdf")
+    ).toEqual({ ok: false, status: 403, code: "resume_path_mismatch" });
   });
 
   it("treats 200+ chars of provided text as sufficient (onboarding text path)", () => {
@@ -531,21 +607,15 @@ describe("Step 1.1 analyze-resume contract", () => {
   });
 
   it("rejects calls with no identity at all", () => {
-    expect(resolveAnalyzeUserId(null, undefined)).toEqual({
-      ok: false,
-      status: 401,
-      code: "unauthorized",
-    });
-    expect(resolveAnalyzeUserId("", "")).toEqual({
-      ok: false,
-      status: 401,
-      code: "unauthorized",
-    });
-    expect(resolveAnalyzeUserId(null, 42)).toEqual({
-      ok: false,
-      status: 401,
-      code: "unauthorized",
-    });
+    expect(
+      resolveAnalyzeIdentity({ verifiedUserId: null, jwtSubject: "", bodyUserId: undefined })
+    ).toEqual({ ok: false, status: 401, code: "unauthorized" });
+    expect(
+      resolveAnalyzeIdentity({ verifiedUserId: "", jwtSubject: "", bodyUserId: "" })
+    ).toEqual({ ok: false, status: 401, code: "unauthorized" });
+    expect(
+      resolveAnalyzeIdentity({ verifiedUserId: null, jwtSubject: null, bodyUserId: 42 })
+    ).toEqual({ ok: false, status: 401, code: "unauthorized" });
   });
 
   it("normalises experience dates to the client's YYYY-MM format", () => {
