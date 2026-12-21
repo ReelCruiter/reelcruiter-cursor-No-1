@@ -77,10 +77,11 @@ describe("reapplyConfirmation copy (Step 3.3b)", () => {
 });
 
 describe("withdrawConfirmation copy", () => {
-  it("warns the employer loses CV access", () => {
+  it("warns the employer loses full CV access and contact details hide again", () => {
     const copy = withdrawConfirmation();
     expect(copy.title).toBe("Withdraw your application?");
-    expect(copy.description).toContain("lose access to your CV");
+    expect(copy.description).toContain("lose access to your full CV");
+    expect(copy.description).toContain("contact details will be hidden again");
     expect(copy.confirmLabel).toBe("Withdraw");
     expect(copy.cancelLabel).toBe("Keep application");
     expect(copy.destructive).toBe(true);

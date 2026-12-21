@@ -93,7 +93,7 @@ export function withdrawConfirmation(): ConfirmationCopy {
   return {
     title: "Withdraw your application?",
     description:
-      "The employer will lose access to your CV and can no longer consider you for this job. You can apply again later if the job is still open.",
+      "The employer will lose access to your full CV, and your contact details will be hidden again. They can no longer consider you for this job. You can apply again later if the job is still open.",
     confirmLabel: "Withdraw",
     cancelLabel: "Keep application",
     destructive: true,
