@@ -48,3 +48,18 @@ describe("ProfileLanguagesSection", () => {
     expect(screen.getByText("Availability: Flexible")).toBeInTheDocument();
   });
 });
+
+describe("ProfileLanguagesSection start date", () => {
+  it("shows the exact start date for from_date availability", () => {
+    render(
+      <ProfileLanguagesSection
+        languages={[]}
+        availability="from_date"
+        availabilityDate="2099-01-05"
+      />,
+    );
+    expect(
+      screen.getByText("Availability: Available from 5 January 2099"),
+    ).toBeInTheDocument();
+  });
+});

@@ -12,6 +12,9 @@ import {
   seekerMatchesFilters,
   tokeniseQuery,
   withinDistance,
+  availabilityDisplayLabel,
+  availabilityMatches,
+  availabilitySelectionPatch,
   type FilterablePost,
 } from "./searchFilters";
 
@@ -159,5 +162,81 @@ describe("filter chips", () => {
     const noCountry = clearFilter(filters, "country");
     expect(noCountry.country).toBe("");
     expect(noCountry.city).toBe("");
+  });
+});
+
+describe("availability start date", () => {
+  const now = new Date(2026, 11, 21); // 21 December 2026
+
+  it("names the exact day for a future from_date", () => {
+    expect(availabilityDisplayLabel("from_date", "2027-01-05", now)).toBe(
+      "Available from 5 January 2027"
+    );
+  });
+
+  it("reads Available now once the date has arrived", () => {
+    expect(availabilityDisplayLabel("from_date", "2026-12-21", now)).toBe("Available now");
+    expect(availabilityDisplayLabel("from_date", "2026-12-01", now)).toBe("Available now");
+  });
+
+  it("falls back to From a date when no date is stored", () => {
+    expect(availabilityDisplayLabel("from_date", null, now)).toBe("From a date");
+    expect(availabilityDisplayLabel("from_date", "", now)).toBe("From a date");
+  });
+
+  it("keeps the legacy labels for the old values", () => {
+    expect(availabilityDisplayLabel("immediate", null, now)).toBe("Can start immediately");
+    expect(availabilityDisplayLabel("two_weeks", null, now)).toBe("Within 2 weeks");
+    expect(availabilityDisplayLabel("one_month", null, now)).toBe("Within a month");
+    expect(availabilityDisplayLabel("flexible", null, now)).toBe("Flexible");
+    expect(availabilityDisplayLabel("", null, now)).toBe("");
+    expect(availabilityDisplayLabel(null, null, now)).toBe("");
+  });
+
+  it("matches window filters by the chosen date", () => {
+    // 30 December 2026 is 9 days out: within 2 weeks and a month.
+    expect(availabilityMatches("two_weeks", "from_date", "2026-12-30", now)).toBe(true);
+    expect(availabilityMatches("one_month", "from_date", "2026-12-30", now)).toBe(true);
+    expect(availabilityMatches("immediate", "from_date", "2026-12-30", now)).toBe(false);
+    // 15 January 2027 is 25 days out: only within a month.
+    expect(availabilityMatches("two_weeks", "from_date", "2027-01-15", now)).toBe(false);
+    expect(availabilityMatches("one_month", "from_date", "2027-01-15", now)).toBe(true);
+    // A date that has arrived matches immediate too.
+    expect(availabilityMatches("immediate", "from_date", "2026-12-20", now)).toBe(true);
+    // Exact values still match themselves; unrelated values do not.
+    expect(availabilityMatches("from_date", "from_date", "2027-03-01", now)).toBe(true);
+    expect(availabilityMatches("two_weeks", "flexible", null, now)).toBe(false);
+    expect(availabilityMatches("", "from_date", "2027-03-01", now)).toBe(true);
+  });
+
+  it("keeps from_date candidates in filtered seeker results", () => {
+    const seeker = {
+      full_name: "Test Seeker",
+      bio: "",
+      location: "Zaandam, Netherlands",
+      languages: [],
+      availability: "from_date",
+      availability_date: "2026-12-30",
+      intro_video_url: null,
+    };
+    const filters = { ...EMPTY_FILTERS, availability: "two_weeks" };
+    expect(seekerMatchesFilters(seeker, filters, undefined, "Zaandam")).toBe(true);
+    const strict = { ...EMPTY_FILTERS, availability: "immediate" };
+    expect(seekerMatchesFilters(seeker, strict, undefined, "Zaandam")).toBe(false);
+  });
+
+  it("clears the date when another option is chosen", () => {
+    expect(availabilitySelectionPatch("two_weeks", "2027-01-05")).toEqual({
+      availability: "two_weeks",
+      availabilityDate: "",
+    });
+    expect(availabilitySelectionPatch("", "2027-01-05")).toEqual({
+      availability: "",
+      availabilityDate: "",
+    });
+    expect(availabilitySelectionPatch("from_date", "2027-01-05")).toEqual({
+      availability: "from_date",
+      availabilityDate: "2027-01-05",
+    });
   });
 });

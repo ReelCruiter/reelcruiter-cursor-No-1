@@ -597,12 +597,13 @@ export async function fetchAuthorMeta(
     user_id: string;
     languages?: string[] | null;
     availability?: string | null;
+    availability_date?: string | null;
     intro_video_url?: string | null;
   }
   for (const chunk of chunkIds(userIds)) {
     const first = await supabase
       .from("profiles")
-      .select("user_id, languages, availability, intro_video_url")
+      .select("user_id, languages, availability, availability_date, intro_video_url")
       .in("user_id", chunk);
     let data = first.data as MetaRow[] | null;
     if (first.error) {
@@ -616,6 +617,7 @@ export async function fetchAuthorMeta(
       map[row.user_id] = {
         languages: Array.isArray(row.languages) ? row.languages : [],
         availability: row.availability || "",
+        availabilityDate: row.availability_date || null,
         hasIntroVideo: Boolean(row.intro_video_url),
       };
     }

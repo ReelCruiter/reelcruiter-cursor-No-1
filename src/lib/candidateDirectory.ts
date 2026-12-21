@@ -29,10 +29,13 @@ export interface CandidateProfile {
   last_active_at: string | null;
   languages?: string[] | null;
   availability?: string | null;
+  availability_date?: string | null;
   intro_video_url?: string | null;
 }
 
 const FULL_SELECT =
+  "user_id, full_name, avatar_url, bio, location, active_mode, languages, availability, availability_date, intro_video_url, last_active_at";
+const STEP42_SELECT =
   "user_id, full_name, avatar_url, bio, location, active_mode, languages, availability, intro_video_url, last_active_at";
 const LEGACY_SELECT =
   "user_id, full_name, avatar_url, bio, location, active_mode, intro_video_url, last_active_at";
@@ -101,6 +104,15 @@ async function runCandidateQuery(
     return {
       seekers: (first.data ?? []) as CandidateProfile[],
       total: typeof first.count === "number" ? first.count : null,
+    };
+  }
+  // Availability-date fallback: the availability_date column may
+  // not exist yet on an unmigrated database.
+  const step42 = await build(STEP42_SELECT);
+  if (!step42.error) {
+    return {
+      seekers: (step42.data ?? []) as CandidateProfile[],
+      total: typeof step42.count === "number" ? step42.count : null,
     };
   }
   // Pre-Step-4.2 fallback: languages/availability columns may not

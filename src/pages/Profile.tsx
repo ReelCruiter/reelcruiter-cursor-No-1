@@ -418,6 +418,7 @@ const Profile = () => {
           <ProfileLanguagesSection
             languages={profile.languages}
             availability={profile.availability}
+            availabilityDate={profile.availabilityDate}
             onEdit={() => setEditing(true)}
           />
         )}

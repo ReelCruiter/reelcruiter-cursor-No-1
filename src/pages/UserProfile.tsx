@@ -84,6 +84,7 @@ type PublicProfile = {
   role: string | null;
   languages?: string[] | null;
   availability?: string | null;
+  availability_date?: string | null;
   active_mode?: string | null;
   company_name?: string | null;
   company_description?: string | null;
@@ -754,6 +755,7 @@ const UserProfile = () => {
           <ProfileLanguagesSection
             languages={profile?.languages}
             availability={profile?.availability}
+            availabilityDate={profile?.availability_date}
             showAvailability={!isHiring}
           />
         )}

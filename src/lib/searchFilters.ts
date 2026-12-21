@@ -44,11 +44,97 @@ export const AVAILABILITY_OPTIONS = [
   { value: "immediate", label: "Can start immediately" },
   { value: "two_weeks", label: "Within 2 weeks" },
   { value: "one_month", label: "Within a month" },
+  { value: "from_date", label: "From a date" },
   { value: "flexible", label: "Flexible" },
 ] as const;
 
 export function availabilityLabel(value: string | null | undefined): string {
   return AVAILABILITY_OPTIONS.find((o) => o.value === value)?.label ?? "";
+}
+
+/** Parse a stored availability_date ("2027-01-05") as a local date. */
+export function parseAvailabilityDate(
+  value: string | null | undefined
+): Date | null {
+  if (!value) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
+  if (!match) return null;
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function startOfDay(date: Date): number {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+}
+
+/** "2027-01-05" -> "5 January 2027". Empty when unparseable. */
+export function formatAvailabilityDate(value: string | null | undefined): string {
+  const date = parseAvailabilityDate(value);
+  if (!date) return "";
+  return date.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+}
+
+/**
+ * Display label for a candidate's availability. A from_date in the
+ * future names the exact day ("Available from 5 January 2027") so
+ * employers never have to guess; a date that has arrived reads
+ * "Available now". Legacy values keep their original labels.
+ */
+export function availabilityDisplayLabel(
+  value: string | null | undefined,
+  date?: string | null,
+  now: Date = new Date()
+): string {
+  if (value === "from_date") {
+    const parsed = parseAvailabilityDate(date);
+    if (!parsed) return "From a date";
+    if (startOfDay(parsed) <= startOfDay(now)) return "Available now";
+    return `Available from ${formatAvailabilityDate(date)}`;
+  }
+  return availabilityLabel(value);
+}
+
+/**
+ * Does a candidate's availability satisfy an availability filter?
+ * Exact values match themselves. A from_date candidate also matches
+ * the window filters their date falls into: a date that has arrived
+ * matches "immediate", within 14 days matches "two_weeks", and
+ * within 31 days matches "one_month".
+ */
+export function availabilityMatches(
+  filterValue: string,
+  candidateValue: string | null | undefined,
+  candidateDate?: string | null,
+  now: Date = new Date()
+): boolean {
+  if (!filterValue) return true;
+  if ((candidateValue ?? "") === filterValue) return true;
+  if (candidateValue !== "from_date") return false;
+  const parsed = parseAvailabilityDate(candidateDate);
+  if (!parsed) return false;
+  const days = Math.round((startOfDay(parsed) - startOfDay(now)) / 86400000);
+  if (filterValue === "immediate") return days <= 0;
+  if (filterValue === "two_weeks") return days <= 14;
+  if (filterValue === "one_month") return days <= 31;
+  return false;
+}
+
+/**
+ * Profile patch for an availability select change: choosing any
+ * option other than from_date clears the stored date.
+ */
+export function availabilitySelectionPatch(
+  value: string,
+  currentDate: string
+): { availability: string; availabilityDate: string } {
+  return {
+    availability: value,
+    availabilityDate: value === "from_date" ? currentDate : "",
+  };
 }
 
 /**
@@ -200,12 +286,14 @@ export function withinDistance(
 export interface AuthorMeta {
   languages: string[];
   availability: string;
+  availabilityDate?: string | null;
   hasIntroVideo: boolean;
 }
 
 export const EMPTY_AUTHOR_META: AuthorMeta = {
   languages: [],
   availability: "",
+  availabilityDate: null,
   hasIntroVideo: false,
 };
 
@@ -250,7 +338,11 @@ export function postMatchesFilters(
   }
   if (filters.category && post.category !== filters.category) return false;
   if (!withinDistance(viewerCity, post.location.city, filters.distanceKm)) return false;
-  if (filters.availability && author.availability !== filters.availability) return false;
+  if (
+    filters.availability &&
+    !availabilityMatches(filters.availability, author.availability, author.availabilityDate)
+  )
+    return false;
   if (
     filters.language &&
     !author.languages.some((l) => l.toLowerCase() === filters.language.toLowerCase())
@@ -266,6 +358,7 @@ export interface FilterableSeeker {
   location: string | null;
   languages?: string[] | null;
   availability?: string | null;
+  availability_date?: string | null;
   intro_video_url?: string | null;
 }
 
@@ -303,7 +396,11 @@ export function seekerMatchesFilters(
     if (!types.includes(filters.jobType)) return false;
   }
   if (!withinDistance(viewerCity, city, filters.distanceKm)) return false;
-  if (filters.availability && (seeker.availability ?? "") !== filters.availability) return false;
+  if (
+    filters.availability &&
+    !availabilityMatches(filters.availability, seeker.availability, seeker.availability_date)
+  )
+    return false;
   if (
     filters.language &&
     !(seeker.languages ?? []).some((l) => l.toLowerCase() === filters.language.toLowerCase())

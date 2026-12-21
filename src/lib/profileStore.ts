@@ -6,6 +6,7 @@ import {
   isMissingBlurredResumeColumn,
   isMissingCompanyLocationColumn,
   isMissingStep42Columns,
+  isMissingAvailabilityDateColumn,
   OWN_PROFILE_SELECT,
 } from "@/lib/profileFields";
 import { emptyExperiences as mockExperiences, emptyPosts as mockPosts } from "./models";
@@ -111,6 +112,8 @@ export interface ProfileData {
   languages: string[];
   /** Step 4.2: when a job seeker can start. "" = not set. */
   availability: string;
+  /** Exact start date ("2027-01-05") when availability is "from_date". "" otherwise. */
+  availabilityDate: string;
   skills: Skill[];
   education: Education[];
   certificates: Certificate[];
@@ -376,6 +379,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
     blurPhoneOnCv: true,
     languages: [],
     availability: "",
+    availabilityDate: "",
     skills: [],
     education: [],
     certificates: [],
@@ -500,6 +504,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
         blurPhoneOnCv: (data as any)?.blur_phone_on_cv !== false,
         languages: Array.isArray((data as any)?.languages) ? (data as any).languages : [],
         availability: (data as any)?.availability || "",
+        availabilityDate: (data as any)?.availability_date || "",
         skills,
         education,
         certificates,
@@ -624,6 +629,8 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
       blur_phone_on_cv: profile.blurPhoneOnCv,
       languages: profile.languages,
       availability: profile.availability || null,
+      availability_date:
+        profile.availability === "from_date" ? profile.availabilityDate || null : null,
     };
     onVideoProgress?.setStage("finishing");
     let { error } = await supabase
@@ -636,7 +643,8 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
         isMissingBioUserEditedColumn(error) ||
         isMissingBlurPhoneColumn(error) ||
         isMissingBlurredResumeColumn(error) ||
-        isMissingStep42Columns(error))
+        isMissingStep42Columns(error) ||
+        isMissingAvailabilityDateColumn(error))
     ) {
       // Retry without not-yet-migrated columns so saving keeps working
       // before the migrations are applied.
@@ -647,6 +655,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
         resume_blurred_url: _omitBlurredResume,
         languages: _omitLanguages,
         availability: _omitAvailability,
+        availability_date: _omitAvailabilityDate,
         ...legacyPayload
       } = payload;
       ({ error } = await supabase.from("profiles").upsert(legacyPayload, { onConflict: "user_id" }));

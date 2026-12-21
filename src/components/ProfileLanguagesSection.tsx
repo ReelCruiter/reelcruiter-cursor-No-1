@@ -1,9 +1,10 @@
 import { Globe } from "lucide-react";
-import { availabilityLabel } from "@/lib/searchFilters";
+import { availabilityDisplayLabel } from "@/lib/searchFilters";
 
 interface ProfileLanguagesSectionProps {
   languages?: string[] | null;
   availability?: string | null;
+  availabilityDate?: string | null;
   /** Availability is a job-seeker field; hiring profiles hide it. */
   showAvailability?: boolean;
   onEdit?: () => void;
@@ -16,11 +17,14 @@ interface ProfileLanguagesSectionProps {
 const ProfileLanguagesSection = ({
   languages,
   availability,
+  availabilityDate,
   showAvailability = true,
   onEdit,
 }: ProfileLanguagesSectionProps) => {
   const langs = (languages ?? []).filter((lang) => lang.trim().length > 0);
-  const availabilityText = showAvailability ? availabilityLabel(availability) : "";
+  const availabilityText = showAvailability
+    ? availabilityDisplayLabel(availability, availabilityDate)
+    : "";
   if (langs.length === 0 && !availabilityText) return null;
 
   return (
