@@ -1,3 +1,4 @@
+import FormSection from "@/components/FormSection";
 import Layout from "@/components/Layout";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -152,8 +153,7 @@ const VideoPicker = ({ file, onChange, existingVideoUrl, kind, disabled = false 
   const guidance = getUploadVideoGuidance(kind);
 
   return (
-    <section className="space-y-3">
-      <h2 className="font-heading font-bold text-base text-foreground">Add a video</h2>
+    <FormSection title="Add a video" titleClassName="font-heading font-bold text-base">
       <div className="rounded-xl border border-border/70 bg-muted/40 px-4 py-3">
         <p className="text-sm font-semibold text-foreground">{guidance.title}</p>
         <ul className="mt-2 space-y-1.5 text-xs text-muted-foreground leading-relaxed list-disc pl-4">
@@ -272,7 +272,7 @@ const VideoPicker = ({ file, onChange, existingVideoUrl, kind, disabled = false 
         onRecorded={(f) => pick(f)}
         onUploadInstead={handleUploadClick}
       />
-    </section>
+    </FormSection>
   );
 };
 
@@ -357,7 +357,7 @@ const OpenToWorkForm = () => {
   };
 
   return (
-    <form onSubmit={submit} className="space-y-6">
+    <form onSubmit={submit} className="space-y-4">
       <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 px-4 py-3 flex items-center gap-2">
         <span className="text-[10px] tracking-wide font-bold bg-emerald-500 text-white px-2 py-0.5 rounded-full whitespace-nowrap shrink-0">
           Open to work
@@ -369,31 +369,29 @@ const OpenToWorkForm = () => {
 
       <VideoPicker file={video} onChange={setVideo} kind="open_to_work" disabled={submitting} />
 
-      <section className="space-y-2">
-        <label className="block text-sm font-medium text-foreground">Caption</label>
+      <FormSection title="Caption">
         <Textarea
           rows={3}
           value={fields.caption}
           onChange={(e) => setField("caption", e.target.value)}
           placeholder="e.g. Open to senior product designer roles in remote teams"
         />
-      </section>
+      </FormSection>
 
-      <section className="space-y-2">
-        <label className="flex items-center gap-1.5 text-sm font-medium text-foreground">
-          <Hash className="w-4 h-4" /> Hashtags <span className="text-xs text-muted-foreground font-normal">(optional)</span>
-        </label>
+      <FormSection title="Hashtags" optional optionalLabel="(optional)" icon={<Hash className="w-4 h-4" />}>
         <Input
           value={fields.hashtags}
           onChange={(e) => setField("hashtags", e.target.value)}
           placeholder="opentowork productdesign remote"
         />
-      </section>
+      </FormSection>
 
-      <section className="space-y-4 bg-muted/30 border border-border/60 rounded-xl p-4">
-        <p className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-          <Sparkles className="w-3.5 h-3.5 text-emerald-500" /> Optional details (recommended)
-        </p>
+      <FormSection
+        title="Optional details (recommended)"
+        icon={<Sparkles className="w-3.5 h-3.5 text-emerald-500" />}
+        titleClassName="text-xs"
+        contentClassName="space-y-4"
+      >
 
         <div>
           <label className="block text-xs font-medium text-muted-foreground mb-1.5">Desired role</label>
@@ -516,7 +514,7 @@ const OpenToWorkForm = () => {
           />
           Available to start immediately
         </label>
-      </section>
+      </FormSection>
 
       <VideoUploadProgress
         progress={upload.progress}
@@ -587,7 +585,7 @@ const CommunityForm = ({ tag }: { tag: "job-seeker" | "hiring" }) => {
   };
 
   return (
-    <form onSubmit={submit} className="space-y-6">
+    <form onSubmit={submit} className="space-y-4">
       <CommunityPostInfoBanner text={profileVisibilityNote} />
 
       {restoredFromDraft && <DraftRestoredBanner onClear={clear} />}
@@ -599,26 +597,22 @@ const CommunityForm = ({ tag }: { tag: "job-seeker" | "hiring" }) => {
         disabled={submitting}
       />
 
-      <section className="space-y-2">
-        <label className="block text-sm font-medium text-foreground">Caption</label>
+      <FormSection title="Caption">
         <Textarea
           rows={4}
           value={fields.caption}
           onChange={(e) => setField("caption", e.target.value)}
           placeholder="What's on your mind?"
         />
-      </section>
+      </FormSection>
 
-      <section className="space-y-2">
-        <label className="flex items-center gap-1.5 text-sm font-medium text-foreground">
-          <Hash className="w-4 h-4" /> Hashtags <span className="text-xs text-muted-foreground font-normal">(optional)</span>
-        </label>
+      <FormSection title="Hashtags" optional optionalLabel="(optional)" icon={<Hash className="w-4 h-4" />}>
         <Input
           value={fields.hashtags}
           onChange={(e) => setField("hashtags", e.target.value)}
           placeholder="career advice motivation"
         />
-      </section>
+      </FormSection>
 
       <VideoUploadProgress
         progress={upload.progress}
@@ -817,7 +811,7 @@ const HiringForm = ({ editId }: { editId?: string }) => {
   }
 
   return (
-    <form onSubmit={submit} className="space-y-6">
+    <form onSubmit={submit} className="space-y-4">
       <div className="rounded-xl bg-hiring/10 border border-hiring/30 px-4 py-3">
         <p className="text-xs text-muted-foreground">Post a vacancy and reach the right candidates.</p>
       </div>
@@ -826,35 +820,29 @@ const HiringForm = ({ editId }: { editId?: string }) => {
 
       <VideoPicker file={video} onChange={setVideo} existingVideoUrl={existingVideoUrl} kind="hiring" disabled={submitting} />
 
-      <section className="space-y-4">
-        <div>
-          <label className="block text-sm font-medium text-foreground mb-2">Job title</label>
+      <FormSection title="Job title">
           <Input
             value={fields.jobTitle}
             onChange={(e) => setField("jobTitle", e.target.value)}
             placeholder="e.g. Senior Frontend Developer"
           />
-        </div>
+      </FormSection>
 
-        <div>
-          <label className="block text-sm font-medium text-foreground mb-2">
-            Description <span className="text-xs text-muted-foreground font-normal">(optional)</span>
-          </label>
-          <p className="text-xs text-muted-foreground mb-2 leading-relaxed">
-            Your job video already explains the role. Add text here only if you want extra details.
-          </p>
+      <FormSection
+        title="Description"
+        optional
+        optionalLabel="(optional)"
+        description="Your job video already explains the role. Add text here only if you want extra details."
+      >
           <Textarea
             value={fields.description}
             onChange={(e) => setField("description", e.target.value)}
             rows={3}
             placeholder="Extra details, perks, or requirements not covered in your video…"
           />
-        </div>
+      </FormSection>
 
-        <div>
-          <label className="flex items-center gap-1.5 text-sm font-medium text-foreground mb-2">
-            <MapPin className="w-4 h-4" /> Location
-          </label>
+      <FormSection title="Location" icon={<MapPin className="w-4 h-4" />}>
           <div className="grid grid-cols-2 gap-2">
             <SearchableCombobox
               value={fields.country}
@@ -893,10 +881,9 @@ const HiringForm = ({ editId }: { editId?: string }) => {
               onChange={(e) => setField("fullAddress", e.target.value)}
             />
           </div>
-        </div>
+      </FormSection>
 
-        <div>
-          <label className="block text-sm font-medium text-foreground mb-2">Work arrangement</label>
+      <FormSection title="Work arrangement">
           <select
             value={fields.workArrangement}
             onChange={(e) => setField("workArrangement", e.target.value as HiringFields["workArrangement"])}
@@ -907,12 +894,9 @@ const HiringForm = ({ editId }: { editId?: string }) => {
             <option value="hybrid">Hybrid</option>
             <option value="onsite">On site</option>
           </select>
-        </div>
+      </FormSection>
 
-        <div>
-          <label className="block text-sm font-medium text-foreground mb-2">
-            Job type <span className="text-xs text-muted-foreground font-normal">(select all that apply)</span>
-          </label>
+      <FormSection title={<>Job type <span className="text-xs text-muted-foreground font-normal">(select all that apply)</span></>}>
           <div className="flex flex-wrap gap-2">
             {jobTypes.map((t) => {
               const active = fields.jobTypes.includes(t);
@@ -939,10 +923,9 @@ const HiringForm = ({ editId }: { editId?: string }) => {
               );
             })}
           </div>
-        </div>
+      </FormSection>
 
-        <div>
-          <label className="block text-sm font-medium text-foreground mb-2">Category</label>
+      <FormSection title="Category">
           <SearchableCombobox
             value={fields.category}
             onChange={(v) => { setField("category", v); if (v !== "Other") setField("otherCategory", ""); }}
@@ -959,12 +942,9 @@ const HiringForm = ({ editId }: { editId?: string }) => {
               onChange={(e) => setField("otherCategory", e.target.value)}
             />
           )}
-        </div>
+      </FormSection>
 
-        <div>
-          <label className="flex items-center gap-1.5 text-sm font-medium text-foreground mb-2">
-            <CurrencyIcon currency={fields.payCurrency} className="w-4 h-4" /> Pay <span className="text-xs text-muted-foreground font-normal">(optional)</span>
-          </label>
+      <FormSection title="Pay" optional optionalLabel="(optional)" icon={<CurrencyIcon currency={fields.payCurrency} className="w-4 h-4" />}>
           <div className="grid grid-cols-[1fr_auto] gap-2">
             <Input
               inputMode="decimal"
@@ -1018,10 +998,9 @@ const HiringForm = ({ editId }: { editId?: string }) => {
               Current pay text: “{fields.salary.trim()}”. Add an amount above to replace it.
             </p>
           )}
-        </div>
+      </FormSection>
 
-        <div>
-          <label className="block text-sm font-medium text-foreground mb-2">Openings</label>
+      <FormSection title="Openings">
           <Input
             type="number"
             min={1}
@@ -1029,8 +1008,9 @@ const HiringForm = ({ editId }: { editId?: string }) => {
             onChange={(e) => setField("openings", e.target.value)}
             placeholder="1"
           />
-        </div>
+      </FormSection>
 
+      <FormSection>
         <OptionalDatePicker
           id="job-deadline"
           label="Application deadline (optional, otherwise the job expires after 30 days)"
@@ -1038,7 +1018,7 @@ const HiringForm = ({ editId }: { editId?: string }) => {
           onChange={(deadline) => setField("deadline", deadline)}
           minToday
         />
-      </section>
+      </FormSection>
 
       <VideoUploadProgress
         progress={upload.progress}
@@ -1102,7 +1082,7 @@ const WorkplaceVideoForm = () => {
   };
 
   return (
-    <form onSubmit={submit} className="space-y-6">
+    <form onSubmit={submit} className="space-y-4">
       <div className="rounded-xl bg-primary/10 border border-primary/30 px-4 py-3 flex items-center gap-2">
         <span className="text-[10px] tracking-wide font-bold bg-primary text-primary-foreground px-2 py-0.5 rounded-full">
           WORKPLACE
@@ -1114,26 +1094,22 @@ const WorkplaceVideoForm = () => {
 
       <VideoPicker file={video} onChange={setVideo} kind="workplace" disabled={submitting} />
 
-      <section className="space-y-2">
-        <label className="block text-sm font-medium text-foreground">Caption</label>
+      <FormSection title="Caption">
         <Textarea
           rows={3}
           value={fields.caption}
           onChange={(e) => setField("caption", e.target.value)}
           placeholder="e.g. A look inside our design studio in Berlin"
         />
-      </section>
+      </FormSection>
 
-      <section className="space-y-2">
-        <label className="flex items-center gap-1.5 text-sm font-medium text-foreground">
-          <Hash className="w-4 h-4" /> Hashtags <span className="text-xs text-muted-foreground font-normal">(optional)</span>
-        </label>
+      <FormSection title="Hashtags" optional optionalLabel="(optional)" icon={<Hash className="w-4 h-4" />}>
         <Input
           value={fields.hashtags}
           onChange={(e) => setField("hashtags", e.target.value)}
           placeholder="culture team office"
         />
-      </section>
+      </FormSection>
 
       <VideoUploadProgress
         progress={upload.progress}
