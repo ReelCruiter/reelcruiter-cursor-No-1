@@ -343,25 +343,71 @@ function getAiConfig(): AiConfig | null {
 }
 
 /**
- * Step 1.1 contract fix: the caller is identified from the Authorization
- * JWT (primary source). The body's userId is accepted only as a fallback;
- * when both are present they must match, otherwise the call is rejected
- * with 403 so one account can never analyse as another. Mirrors
- * resolveAnalyzeUserId in src/lib/analyzeResumeContract.ts — keep in sync.
+ * Extract the `sub` (subject = auth user id) claim from a Bearer JWT
+ * without verifying the signature. Returns "" for anything that is
+ * not a well-formed, unexpired JWT with a subject (publishable keys,
+ * legacy anon keys and garbage all yield ""). The subject alone never
+ * proves identity: it is either confirmed through the Auth API
+ * (getUser) or proven through an RLS-scoped query, which PostgREST
+ * rejects for a forged or expired token. Mirrors decodeJwtSubject in
+ * src/lib/analyzeResumeContract.ts — keep in sync.
  */
-function resolveAnalyzeUserId(
-  jwtUserId: string | null | undefined,
-  bodyUserId: unknown
-): { ok: true; userId: string } | { ok: false; status: 401 | 403; code: string } {
-  const jwtId = typeof jwtUserId === "string" ? jwtUserId.trim() : "";
-  const bodyId = typeof bodyUserId === "string" ? bodyUserId.trim() : "";
-
-  if (jwtId && bodyId && jwtId !== bodyId) {
-    return { ok: false, status: 403, code: "user_mismatch" };
+function decodeJwtSubject(token: string | null | undefined): string {
+  if (typeof token !== "string") return "";
+  const raw = token.trim().replace(/^Bearer\s+/i, "");
+  const parts = raw.split(".");
+  if (parts.length !== 3) return "";
+  try {
+    const payload = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = payload + "=".repeat((4 - (payload.length % 4)) % 4);
+    const json = atob(padded);
+    const claims = JSON.parse(json) as { sub?: unknown; exp?: unknown };
+    if (typeof claims.exp === "number" && claims.exp * 1000 <= Date.now()) {
+      return "";
+    }
+    return typeof claims.sub === "string" ? claims.sub.trim() : "";
+  } catch {
+    return "";
   }
-  if (jwtId) return { ok: true, userId: jwtId };
-  if (bodyId) return { ok: true, userId: bodyId };
-  return { ok: false, status: 401, code: "unauthorized" };
+}
+
+/**
+ * Identity for CV analysis (2026-12-21 403 fix). The caller's JWT is
+ * the only identity: the Auth-API-verified user id wins, then the
+ * decoded JWT subject (proven downstream through RLS). A body userId
+ * is never trusted as identity and never blocks the call: when it
+ * disagrees with the JWT identity it is ignored and flagged, because
+ * every database and storage operation runs through the caller's own
+ * token under RLS, so analysing "as" a body-supplied id is
+ * impossible. The previous contract rejected a signed-in user's own
+ * upload with 403 whenever the network getUser() result and the body
+ * id disagreed (live failure 2026-12-21: POST 403 before any CV
+ * resolution, bio and experiences never filled), and accepted a
+ * body-only identity with no token at all; both failure modes are
+ * removed. No JWT identity means 401. Mirrors resolveAnalyzeIdentity
+ * in src/lib/analyzeResumeContract.ts — keep in sync.
+ */
+function resolveAnalyzeIdentity(input: {
+  verifiedUserId: string | null | undefined;
+  jwtSubject: string | null | undefined;
+  bodyUserId: unknown;
+}):
+  | { ok: true; userId: string; source: "verified" | "jwt"; bodyMismatch: boolean }
+  | { ok: false; status: 401; code: string } {
+  const verified =
+    typeof input.verifiedUserId === "string" ? input.verifiedUserId.trim() : "";
+  const subject =
+    typeof input.jwtSubject === "string" ? input.jwtSubject.trim() : "";
+  const bodyId = typeof input.bodyUserId === "string" ? input.bodyUserId.trim() : "";
+
+  const userId = verified || subject;
+  if (!userId) return { ok: false, status: 401, code: "unauthorized" };
+  return {
+    ok: true,
+    userId,
+    source: verified ? "verified" : "jwt",
+    bodyMismatch: Boolean(bodyId && bodyId !== userId),
+  };
 }
 
 /** The bucket CV PDFs actually live in (client: ensureResumeUploaded). */
@@ -397,9 +443,34 @@ function parseResumeStoragePath(url: string): { bucket: string; path: string } |
 }
 
 /**
+ * Normalise a stored-CV path for ownership comparison: trim, drop
+ * leading slashes, URL-decode, and drop a leading bucket prefix
+ * ("resumes/"). The same file can be referenced in several of these
+ * forms (bare path, signed-URL tail, bucket-prefixed), and a format
+ * difference must never make a user look like a stranger to their
+ * own CV. Mirrors normalizeResumePath in the client contract.
+ */
+function normalizeResumePath(path: string): string {
+  let out = typeof path === "string" ? path.trim() : "";
+  if (!out) return "";
+  try {
+    out = decodeURIComponent(out);
+  } catch {
+    /* keep the raw form when it is not valid percent-encoding */
+  }
+  out = out.replace(/^\/+/, "");
+  if (out.startsWith(`${RESUME_BUCKET}/`)) {
+    out = out.slice(RESUME_BUCKET.length + 1).replace(/^\/+/, "");
+  }
+  return out;
+}
+
+/**
  * Decide which stored CV this caller may read. An explicit body
  * resumePath is honoured only when it belongs to the caller: exactly the
  * path recorded on their profile, or under their own auth-user folder.
+ * Both sides are normalised first, so format variants of the caller's
+ * own path pass while another user's path is still rejected.
  * Mirrors resolveResumePathForUser in the client contract.
  */
 function resolveResumePathForUser(
@@ -407,8 +478,9 @@ function resolveResumePathForUser(
   profileResumePath: string,
   bodyResumePath: unknown
 ): { ok: true; path: string; source: string } | { ok: false; status: 403; code: string } {
-  const profilePath = profileResumePath.trim();
-  const bodyPath = typeof bodyResumePath === "string" ? bodyResumePath.trim() : "";
+  const profilePath = normalizeResumePath(profileResumePath);
+  const bodyPath =
+    typeof bodyResumePath === "string" ? normalizeResumePath(bodyResumePath) : "";
 
   if (bodyPath) {
     const owned =
@@ -527,7 +599,8 @@ function mergeProfileLookupResults(
  * which drops a PGRST204-named column and retries and converts even a
  * thrown client error into a non-fatal outcome. After a successful AI
  * parse the function ALWAYS returns HTTP 200 with the bio — the only
- * non-200 responses are auth (401/403), no_cv (404, only when there
+ * non-200 responses are auth (401, or 403 only for a resumePath
+ * belonging to another user), no_cv (404, only when there
  * is truly no CV/text), resume_unreadable (422), not_configured
  * (503), and provider_error (502, only when the AI itself failed).
  * Mirrors the helpers in src/lib/analyzeResumeContract.ts — keep in
@@ -1513,25 +1586,50 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => null);
 
     const authHeader = req.headers.get("Authorization");
-    let jwtUserId: string | null = null;
+    const bearerToken = authHeader
+      ? authHeader.trim().replace(/^Bearer\s+/i, "")
+      : "";
+    let verifiedUserId: string | null = null;
     // deno-lint-ignore no-explicit-any
     let userClient: any = null;
     if (authHeader) {
       const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
       const anonKey =
-        Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? Deno.env.get("SUPABASE_ANON_KEY")!;
+        Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ??
+        Deno.env.get("SUPABASE_ANON_KEY") ??
+        "";
       userClient = createClient(supabaseUrl, anonKey, {
         global: { headers: { Authorization: authHeader } },
       });
-      const { data: userData } = await userClient.auth.getUser();
-      jwtUserId = userData.user?.id ?? null;
+      // Pass the token explicitly: getUser() without an argument
+      // depends on session storage, which an edge runtime does not
+      // have, and silently yields no user.
+      const { data: userData } = await userClient.auth.getUser(bearerToken);
+      verifiedUserId = userData.user?.id ?? null;
     }
 
-    const identity = resolveAnalyzeUserId(jwtUserId, body?.userId);
+    const identity = resolveAnalyzeIdentity({
+      verifiedUserId,
+      jwtSubject: decodeJwtSubject(bearerToken),
+      bodyUserId: body?.userId,
+    });
+    // Identity diagnostics (booleans/outcomes only, never tokens or
+    // ids): every rejection is conclusive from the logs. The
+    // 2026-12-21 live 403s carried no log line at all, which made
+    // the failing gate impossible to identify after the fact.
+    console.log("[analyze-resume] identity", {
+      authHeaderPresent: Boolean(authHeader),
+      verified: Boolean(verifiedUserId),
+      jwtSubjectPresent: Boolean(decodeJwtSubject(bearerToken)),
+      bodyUserIdPresent: typeof body?.userId === "string" && body.userId.trim().length > 0,
+      ok: identity.ok,
+      source: identity.ok ? identity.source : "none",
+      bodyMismatch: identity.ok ? identity.bodyMismatch : false,
+    });
     if (!identity.ok) {
       return new Response(
         JSON.stringify({
-          error: identity.code === "user_mismatch" ? "userId does not match the signed-in user" : "Unauthorized",
+          error: "Unauthorized",
           code: identity.code,
         }),
         {
@@ -1539,6 +1637,32 @@ Deno.serve(async (req) => {
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         }
       );
+    }
+
+    if (identity.source === "jwt") {
+      // The Auth API did not confirm this token, so prove it through
+      // an RLS-scoped query with the caller's own client: PostgREST
+      // rejects a forged or expired JWT, while a valid token simply
+      // returns the caller's profile row (or none, mid-sign-up).
+      // Only a query error rejects the call.
+      let tokenProven = false;
+      if (userClient) {
+        const probe = await userClient
+          .from("profiles")
+          .select("user_id")
+          .eq("user_id", identity.userId)
+          .maybeSingle();
+        tokenProven = !probe.error;
+      }
+      if (!tokenProven) {
+        return new Response(
+          JSON.stringify({ error: "Unauthorized", code: "unauthorized" }),
+          {
+            status: 401,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          }
+        );
+      }
     }
 
     const ai = getAiConfig();

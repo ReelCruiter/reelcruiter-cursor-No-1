@@ -2,11 +2,10 @@ import type { ParsedResume } from "@/lib/resumeParse";
 
 /**
  * Step 1.1 contract fix: the analyze-resume edge function identifies the
- * caller from the Authorization JWT and cross-checks the body's userId.
- * The client must therefore send the signed-in user's id on every call
- * (sign-up upload and profile upload both go through
- * analyzeResumeWithAi). The edge function mirrors resolveAnalyzeUserId —
- * keep the two in sync.
+ * caller from the Authorization JWT. The client sends the signed-in
+ * user's id in the body as a diagnostic only; the JWT identity always
+ * wins (see resolveAnalyzeIdentity). The edge function mirrors these
+ * helpers — keep the two in sync.
  */
 export interface AnalyzeResumeBody {
   userId: string;
@@ -90,10 +89,35 @@ export type ResumePathResolution =
   | { ok: false; status: 403; code: "resume_path_mismatch" };
 
 /**
+ * Normalise a stored-CV path for ownership comparison: trim, drop
+ * leading slashes, URL-decode, and drop a leading bucket prefix
+ * ("resumes/"). The same file can be referenced in several of these
+ * forms (bare path, signed-URL tail, bucket-prefixed), and a format
+ * difference must never make a user look like a stranger to their
+ * own CV. Mirrored in the edge function — keep the two in sync.
+ */
+export function normalizeResumePath(path: string): string {
+  let out = typeof path === "string" ? path.trim() : "";
+  if (!out) return "";
+  try {
+    out = decodeURIComponent(out);
+  } catch {
+    /* keep the raw form when it is not valid percent-encoding */
+  }
+  out = out.replace(/^\/+/, "");
+  if (out.startsWith(`${RESUME_BUCKET}/`)) {
+    out = out.slice(RESUME_BUCKET.length + 1).replace(/^\/+/, "");
+  }
+  return out;
+}
+
+/**
  * Decide which stored CV the edge function may read for this caller.
  * An explicit body resumePath is honoured only when it belongs to the
  * caller: either it is exactly the path recorded on their profile
  * (profiles.resume_url), or it sits under their own auth-user folder.
+ * Both sides are normalised first, so format variants of the caller's
+ * own path pass while another user's path is still rejected.
  * Otherwise the profile's stored path is used. Mirrored in the edge
  * function — keep the two in sync.
  */
@@ -102,8 +126,9 @@ export function resolveResumePathForUser(
   profileResumePath: string,
   bodyResumePath: unknown
 ): ResumePathResolution {
-  const profilePath = profileResumePath.trim();
-  const bodyPath = typeof bodyResumePath === "string" ? bodyResumePath.trim() : "";
+  const profilePath = normalizeResumePath(profileResumePath);
+  const bodyPath =
+    typeof bodyResumePath === "string" ? normalizeResumePath(bodyResumePath) : "";
 
   if (bodyPath) {
     const owned =
@@ -1132,27 +1157,77 @@ export function buildAiProfileSaveFields(
   return fields;
 }
 
-export type AnalyzeUserResolution =
-  | { ok: true; userId: string }
-  | { ok: false; status: 401 | 403; code: "unauthorized" | "user_mismatch" };
+export type AnalyzeIdentityResolution =
+  | {
+      ok: true;
+      userId: string;
+      /** "verified": Auth API confirmed the token. "jwt": token subject
+       * decoded locally; the caller must still prove the token through
+       * an RLS-scoped query before any CV data is read or saved. */
+      source: "verified" | "jwt";
+      /** The body carried a different userId; it was ignored. */
+      bodyMismatch: boolean;
+    }
+  | { ok: false; status: 401; code: "unauthorized" };
 
 /**
- * The JWT user is the primary identity. A body userId is only a fallback
- * for calls without a resolvable JWT user; when both are present they must
- * match, otherwise the call is rejected so one account can never analyse
- * (or be billed) as another.
+ * Extract the `sub` (subject = auth user id) claim from a Bearer JWT
+ * without verifying the signature. Returns "" for anything that is
+ * not a well-formed, unexpired JWT with a subject (publishable keys,
+ * legacy anon keys and garbage all yield ""). The subject alone never
+ * proves identity: the edge function either confirms it through the
+ * Auth API (getUser) or proves the token through an RLS-scoped query,
+ * which PostgREST rejects for a forged or expired token.
  */
-export function resolveAnalyzeUserId(
-  jwtUserId: string | null | undefined,
-  bodyUserId: unknown
-): AnalyzeUserResolution {
-  const jwtId = typeof jwtUserId === "string" ? jwtUserId.trim() : "";
-  const bodyId = typeof bodyUserId === "string" ? bodyUserId.trim() : "";
-
-  if (jwtId && bodyId && jwtId !== bodyId) {
-    return { ok: false, status: 403, code: "user_mismatch" };
+export function decodeJwtSubject(token: string | null | undefined): string {
+  if (typeof token !== "string") return "";
+  const raw = token.trim().replace(/^Bearer\s+/i, "");
+  const parts = raw.split(".");
+  if (parts.length !== 3) return "";
+  try {
+    const payload = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = payload + "=".repeat((4 - (payload.length % 4)) % 4);
+    const json = atob(padded);
+    const claims = JSON.parse(json) as { sub?: unknown; exp?: unknown };
+    if (typeof claims.exp === "number" && claims.exp * 1000 <= Date.now()) {
+      return "";
+    }
+    return typeof claims.sub === "string" ? claims.sub.trim() : "";
+  } catch {
+    return "";
   }
-  if (jwtId) return { ok: true, userId: jwtId };
-  if (bodyId) return { ok: true, userId: bodyId };
-  return { ok: false, status: 401, code: "unauthorized" };
+}
+
+/**
+ * Identity for CV analysis (2026-12-21 403 fix). The caller's JWT is
+ * the only identity: the Auth-API-verified user id wins, then the
+ * decoded JWT subject (proven downstream through RLS). A body userId
+ * is never trusted as identity and never blocks the call: when it
+ * disagrees with the JWT identity it is ignored and flagged, because
+ * every database and storage operation runs through the caller's own
+ * token under RLS, so analysing "as" a body-supplied id is
+ * impossible. The previous contract rejected a signed-in user's own
+ * upload with 403 whenever the network getUser() result and the body
+ * id disagreed, and accepted a body-only identity with no token at
+ * all; both failure modes are removed. No JWT identity means 401.
+ */
+export function resolveAnalyzeIdentity(input: {
+  verifiedUserId: string | null | undefined;
+  jwtSubject: string | null | undefined;
+  bodyUserId: unknown;
+}): AnalyzeIdentityResolution {
+  const verified =
+    typeof input.verifiedUserId === "string" ? input.verifiedUserId.trim() : "";
+  const subject =
+    typeof input.jwtSubject === "string" ? input.jwtSubject.trim() : "";
+  const bodyId = typeof input.bodyUserId === "string" ? input.bodyUserId.trim() : "";
+
+  const userId = verified || subject;
+  if (!userId) return { ok: false, status: 401, code: "unauthorized" };
+  return {
+    ok: true,
+    userId,
+    source: verified ? "verified" : "jwt",
+    bodyMismatch: Boolean(bodyId && bodyId !== userId),
+  };
 }

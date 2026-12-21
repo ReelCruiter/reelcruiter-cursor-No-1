@@ -422,7 +422,10 @@ describe("Step 1.1 reliable AI bio generation", () => {
     // reference the profiles table (the post-AI bio save).
     const serveStart = fn.indexOf("Deno.serve");
     const textGate = fn.indexOf("hasSufficientCvText(providedText)", serveStart);
-    const profileLookup = fn.indexOf('.from("profiles")', serveStart);
+    // The CV-resolution profile lookup (resume_url) is what must stay
+    // behind the text gate; the identity token proof earlier in the
+    // handler also touches profiles but reads no CV data.
+    const profileLookup = fn.indexOf('.select("resume_url")', serveStart);
     expect(textGate).toBeGreaterThan(-1);
     expect(profileLookup).toBeGreaterThan(textGate);
     expect(fn).toContain("MIN_SUFFICIENT_CV_TEXT = 200");
@@ -447,12 +450,18 @@ describe("Step 1.1 reliable AI bio generation", () => {
     expect(fn).toContain("provider rejected request");
   });
 
-  it("edge function derives identity from the JWT and rejects a mismatched body userId", () => {
+  it("edge function derives identity from the JWT and never 403s an own-CV request on a body id (2026-12-21 regression)", () => {
     const fn = readFileSync("supabase/functions/analyze-resume/index.ts", "utf8");
-    expect(fn).toContain("resolveAnalyzeUserId(jwtUserId, body?.userId)");
-    expect(fn).toContain("user_mismatch");
-    expect(fn).toContain("status: 403");
-    expect(fn).toContain("auth.getUser()");
+    expect(fn).toContain("resolveAnalyzeIdentity({");
+    expect(fn).toContain("decodeJwtSubject(bearerToken)");
+    expect(fn).toContain("auth.getUser(bearerToken)");
+    expect(fn).toContain('console.log("[analyze-resume] identity"');
+    expect(fn).toContain("bodyMismatch");
+    expect(fn).not.toContain("user_mismatch");
+    expect(fn).not.toContain("resolveAnalyzeUserId");
+    // The only remaining 403 is another user's resumePath.
+    expect(fn).toContain('code: "resume_path_mismatch"');
+    expect(fn).toContain("normalizeResumePath");
   });
 
   it("edge function saves the bio through a whitelisted, PGRST204-resilient update (no current_role write)", () => {
