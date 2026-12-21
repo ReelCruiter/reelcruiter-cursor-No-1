@@ -203,10 +203,10 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
             )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 [&>*]:min-w-0">
             {viewMode === "public" && !hasPreviewCopy ? (
-              <Button type="button" className="h-11 w-full" disabled>
-                Preview unavailable
+              <Button type="button" className="min-h-11 h-auto py-2 px-3 w-full min-w-0 whitespace-normal leading-tight" disabled>
+                <span className="min-w-0">Preview unavailable</span>
               </Button>
             ) : (
               <ResumePdfActions
@@ -221,23 +221,23 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
             <Button
               type="button"
               variant="secondary"
-              className="h-11 w-full"
+              className="min-h-11 h-auto py-2 px-3 w-full min-w-0 whitespace-normal leading-tight"
               disabled={busy}
               onClick={() => fileInputRef.current?.click()}
             >
-              <UploadIcon className="w-4 h-4 mr-2" />
-              {uploading ? "Uploading…" : "Replace PDF"}
+              <UploadIcon className="w-4 h-4 shrink-0" />
+              <span className="min-w-0">{uploading ? "Uploading…" : "Replace PDF"}</span>
             </Button>
             <AlertDialog>
               <AlertDialogTrigger asChild>
                 <Button
                   type="button"
                   variant="outline"
-                  className="h-11 w-full text-destructive hover:text-destructive"
+                  className="min-h-11 h-auto py-2 px-3 w-full min-w-0 whitespace-normal leading-tight text-destructive hover:text-destructive"
                   disabled={busy}
                 >
-                  <Trash2 className="w-4 h-4 mr-2" />
-                  Remove PDF
+                  <Trash2 className="w-4 h-4 shrink-0" />
+                  <span className="min-w-0">Remove PDF</span>
                 </Button>
               </AlertDialogTrigger>
               <AlertDialogContent>

@@ -100,6 +100,14 @@ describe("JobSeekerResumeSection profile variant", () => {
       screen.getByText("This is your full CV. Only you see it like this."),
     ).toBeInTheDocument();
 
+    // Narrow-width safety: sibling buttons shrink and wrap too.
+    for (const name of ["Replace PDF", "Remove PDF"]) {
+      const sibling = screen.getByRole("button", { name });
+      expect(sibling.className).toContain("min-w-0");
+      expect(sibling.className).toContain("whitespace-normal");
+      expect(sibling.className).toContain("min-h-11");
+    }
+
     fireEvent.click(publicToggle);
     expect(publicToggle).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByTestId("pdf-actions")).toHaveAttribute(

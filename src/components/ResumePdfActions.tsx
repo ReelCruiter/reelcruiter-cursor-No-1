@@ -60,7 +60,7 @@ const ResumePdfActions = ({
       <div
         className={
           prominent
-            ? "flex flex-col sm:flex-row gap-2.5 sm:gap-3"
+            ? "flex flex-col sm:flex-row gap-2.5 sm:gap-3 min-w-0 w-full"
             : "flex flex-wrap items-center gap-2"
         }
       >
@@ -69,10 +69,10 @@ const ResumePdfActions = ({
           variant={prominent ? "default" : "secondary"}
           size={btnSize}
           onClick={() => setPreviewOpen(true)}
-          className={prominent ? "w-full sm:flex-1 h-11 font-semibold shadow-md shadow-primary/20" : undefined}
+          className={prominent ? "w-full sm:flex-1 min-w-0 min-h-11 h-auto py-2 px-3 whitespace-normal leading-tight font-semibold shadow-md shadow-primary/20" : undefined}
         >
-          <Eye className="w-4 h-4 mr-2" />
-          {previewLabel ?? (prominent ? (previewOnly ? "Preview your CV" : "Preview CV now") : "Preview")}
+          <Eye className="w-4 h-4 shrink-0" />
+          <span className="min-w-0">{previewLabel ?? (prominent ? (previewOnly ? "Preview your CV" : "Preview CV now") : "Preview")}</span>
         </Button>
         {!previewOnly && (
           <Button
@@ -80,10 +80,10 @@ const ResumePdfActions = ({
             variant={prominent ? "secondary" : "default"}
             size={btnSize}
             onClick={download}
-            className={prominent ? "w-full sm:w-auto h-11" : undefined}
+            className={prominent ? "w-full sm:w-auto min-w-0 min-h-11 h-auto py-2 px-3 whitespace-normal leading-tight" : undefined}
           >
-            <Download className="w-4 h-4 mr-1.5" />
-            Download
+            <Download className="w-4 h-4 shrink-0" />
+            <span className="min-w-0">Download</span>
           </Button>
         )}
       </div>
