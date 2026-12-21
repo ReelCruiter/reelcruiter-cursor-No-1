@@ -23,7 +23,11 @@ import {
 import { isJobAcceptingApplications } from "@/lib/applications";
 import { postKindOf, type FeedCounts, type FeedSegment } from "@/lib/feedCards";
 import type { AuthorMeta, FeedFilters, SeekerPostMeta } from "@/lib/searchFilters";
-import { prepareVideoForUpload, reportUploadStage } from "@/lib/videoUpload";
+import { reportUploadStage } from "@/lib/videoUpload";
+import {
+  resolvePreparedVideo,
+  type VideoPreparationHandle,
+} from "@/lib/videoPreparation";
 import type { UploadProgressReporter } from "@/lib/videoUploadProgress";
 
 export interface CreatePostInput {
@@ -42,6 +46,11 @@ export interface CreatePostInput {
   videoFile: File;
   /** Staged upload progress (preparing/uploading/finishing). */
   onUploadProgress?: UploadProgressReporter;
+  /**
+   * Background preparation started when the video was picked. When
+   * it matches videoFile, Save awaits it instead of compressing then.
+   */
+  videoPreparation?: VideoPreparationHandle | null;
   // New optional fields for hiring posts
   workArrangement?: "remote" | "hybrid" | "onsite";
   experienceLevel?: string;
@@ -318,10 +327,13 @@ async function uploadPostVideoWithThumbnail(
   file: File,
   userId: string,
   reporter?: UploadProgressReporter,
+  preparation?: VideoPreparationHandle | null,
 ): Promise<{ videoUrl: string | null; thumbnailUrl: string | null; error: string | null }> {
   // Probe, enforce the 60s cap, and compress/convert so the upload
-  // succeeds and the result plays in every browser.
-  const prepared = await prepareVideoForUpload(file, reporter);
+  // succeeds and the result plays in every browser. When the form
+  // started this in the background at pick time, the same work is
+  // awaited here instead of running again.
+  const prepared = await resolvePreparedVideo(file, reporter, preparation);
   if (prepared.ok === false) {
     return { videoUrl: null, thumbnailUrl: null, error: prepared.error };
   }
@@ -357,7 +369,7 @@ export async function createPost(input: CreatePostInput): Promise<{ id: string |
   const userId = await awaitCurrentUserId();
   if (!userId) return { id: null, error: "You must be signed in to post." };
 
-  const upload = await uploadPostVideoWithThumbnail(input.videoFile, userId, input.onUploadProgress);
+  const upload = await uploadPostVideoWithThumbnail(input.videoFile, userId, input.onUploadProgress, input.videoPreparation);
   if (upload.error || !upload.videoUrl) return { id: null, error: upload.error || "Video upload failed" };
 
   const payText = input.pay ? formatStructuredPay(input.pay) : "";
@@ -446,6 +458,8 @@ export interface CreateFeedPostInput {
   salaryExpectation?: string;
   /** Staged upload progress (preparing/uploading/finishing). */
   onUploadProgress?: UploadProgressReporter;
+  /** Background preparation started when the video was picked. */
+  videoPreparation?: VideoPreparationHandle | null;
 }
 
 export async function createFeedPost(
@@ -454,7 +468,7 @@ export async function createFeedPost(
   const userId = await awaitCurrentUserId();
   if (!userId) return { id: null, error: "You must be signed in to post." };
 
-  const upload = await uploadPostVideoWithThumbnail(input.videoFile, userId, input.onUploadProgress);
+  const upload = await uploadPostVideoWithThumbnail(input.videoFile, userId, input.onUploadProgress, input.videoPreparation);
   if (upload.error || !upload.videoUrl)
     return { id: null, error: upload.error || "Video upload failed" };
 
@@ -507,6 +521,8 @@ export interface CreateWorkplaceVideoInput {
   videoFile: File;
   /** Staged upload progress (preparing/uploading/finishing). */
   onUploadProgress?: UploadProgressReporter;
+  /** Background preparation started when the video was picked. */
+  videoPreparation?: VideoPreparationHandle | null;
 }
 
 export async function createWorkplaceVideo(
@@ -515,7 +531,7 @@ export async function createWorkplaceVideo(
   const userId = await awaitCurrentUserId();
   if (!userId) return { id: null, error: "You must be signed in to post." };
 
-  const upload = await uploadPostVideoWithThumbnail(input.videoFile, userId, input.onUploadProgress);
+  const upload = await uploadPostVideoWithThumbnail(input.videoFile, userId, input.onUploadProgress, input.videoPreparation);
   if (upload.error || !upload.videoUrl)
     return { id: null, error: upload.error || "Video upload failed" };
 
@@ -943,6 +959,8 @@ export interface UpdatePostInput {
   videoFile?: File | null;
   /** Staged upload progress (preparing/uploading/finishing). */
   onUploadProgress?: UploadProgressReporter;
+  /** Background preparation started when the video was picked. */
+  videoPreparation?: VideoPreparationHandle | null;
 }
 
 export async function updatePost(
@@ -982,7 +1000,7 @@ export async function updatePost(
   }
 
   if (input.videoFile) {
-    const upload = await uploadPostVideoWithThumbnail(input.videoFile, userId, input.onUploadProgress);
+    const upload = await uploadPostVideoWithThumbnail(input.videoFile, userId, input.onUploadProgress, input.videoPreparation);
     if (upload.error || !upload.videoUrl) return { error: upload.error || "Video upload failed" };
     updates.video_url = upload.videoUrl;
     updates.thumbnail_url = upload.thumbnailUrl;

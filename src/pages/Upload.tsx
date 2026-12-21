@@ -57,6 +57,8 @@ import { usePostDraft } from "@/lib/postDrafts";
 import { checkVideoDuration, VIDEO_DURATION_HINT } from "@/lib/videoUpload";
 import { POST_VIDEO_SUCCESS, type UploadProgressReporter } from "@/lib/videoUploadProgress";
 import { useVideoUpload } from "@/lib/useVideoUpload";
+import { useVideoPreparation } from "@/lib/useVideoPreparation";
+import VideoPreparationStatus from "@/components/VideoPreparationStatus";
 import VideoUploadProgress from "@/components/VideoUploadProgress";
 import { getUploadVideoGuidance, type UploadVideoKind } from "@/lib/uploadVideoGuidance";
 import {
@@ -315,6 +317,8 @@ const OpenToWorkForm = () => {
     usePostDraft<OpenToWorkFields>("open_to_work", OPEN_TO_WORK_INITIAL);
   const upload = useVideoUpload<string>();
   const submitting = upload.isRunning;
+  // Compression starts at pick time, while the form is filled in.
+  const prep = useVideoPreparation(video);
 
   const cities = useCitiesForCountry(fields.country);
 
@@ -335,6 +339,7 @@ const OpenToWorkForm = () => {
       immediateStart: fields.immediate,
       salaryExpectation: formatSalaryRange(fields) || undefined,
       onUploadProgress: reporter,
+      videoPreparation: prep.preparation,
     });
     if (error || !id) return { ok: false as const, error: error || "Could not publish post." };
     return { ok: true as const, value: id };
@@ -346,6 +351,11 @@ const OpenToWorkForm = () => {
     e.preventDefault();
     if (!video) return toast.error("Please add a video.");
     if (!fields.caption.trim()) return toast.error("Add a short caption.");
+    if (prep.status === "error") {
+      return toast.error(
+        prep.error ?? "This video could not be prepared. Choose another video.",
+      );
+    }
 
     await upload.run((reporter) => performRef.current(reporter), {
       onSuccess: () => {
@@ -516,6 +526,14 @@ const OpenToWorkForm = () => {
         </label>
       </FormSection>
 
+      {upload.progress.status === "idle" && (
+        <VideoPreparationStatus
+          status={prep.status}
+          error={prep.error}
+          fraction={prep.fraction}
+        />
+      )}
+
       <VideoUploadProgress
         progress={upload.progress}
         successMessage={POST_VIDEO_SUCCESS}
@@ -553,6 +571,8 @@ const CommunityForm = ({ tag }: { tag: "job-seeker" | "hiring" }) => {
     usePostDraft<CommunityFields>(`community::${tag}`, COMMUNITY_INITIAL);
   const upload = useVideoUpload<string>();
   const submitting = upload.isRunning;
+  // Compression starts at pick time, while the form is filled in.
+  const prep = useVideoPreparation(video);
 
   const performPost = async (reporter: UploadProgressReporter) => {
     if (!video) return { ok: false as const, error: "Please add a video." };
@@ -563,6 +583,7 @@ const CommunityForm = ({ tag }: { tag: "job-seeker" | "hiring" }) => {
       tag,
       postKind: "community",
       onUploadProgress: reporter,
+      videoPreparation: prep.preparation,
     });
     if (error || !id) return { ok: false as const, error: error || "Could not publish post." };
     return { ok: true as const, value: id };
@@ -574,6 +595,11 @@ const CommunityForm = ({ tag }: { tag: "job-seeker" | "hiring" }) => {
     e.preventDefault();
     if (!video) return toast.error("Please add a video.");
     if (!fields.caption.trim()) return toast.error("Add a short caption.");
+    if (prep.status === "error") {
+      return toast.error(
+        prep.error ?? "This video could not be prepared. Choose another video.",
+      );
+    }
 
     await upload.run((reporter) => performRef.current(reporter), {
       onSuccess: () => {
@@ -613,6 +639,14 @@ const CommunityForm = ({ tag }: { tag: "job-seeker" | "hiring" }) => {
           placeholder="career advice motivation"
         />
       </FormSection>
+
+      {upload.progress.status === "idle" && (
+        <VideoPreparationStatus
+          status={prep.status}
+          error={prep.error}
+          fraction={prep.fraction}
+        />
+      )}
 
       <VideoUploadProgress
         progress={upload.progress}
@@ -673,6 +707,8 @@ const HiringForm = ({ editId }: { editId?: string }) => {
     usePostDraft<HiringFields>(draftId, HIRING_INITIAL);
   const upload = useVideoUpload<string>();
   const submitting = upload.isRunning;
+  // Compression starts at pick time, while the form is filled in.
+  const prep = useVideoPreparation(video);
   const [existingVideoUrl, setExistingVideoUrl] = useState<string | null>(null);
   const [loadingEdit, setLoadingEdit] = useState(false);
 
@@ -772,6 +808,7 @@ const HiringForm = ({ editId }: { editId?: string }) => {
         ...baseInput,
         videoFile: video,
         onUploadProgress: reporter,
+        videoPreparation: prep.preparation,
       });
       if (error) return { ok: false as const, error };
       return { ok: true as const, value: editId };
@@ -781,6 +818,7 @@ const HiringForm = ({ editId }: { editId?: string }) => {
       ...baseInput,
       videoFile: video!,
       onUploadProgress: reporter,
+      videoPreparation: prep.preparation,
     });
     if (error || !id) return { ok: false as const, error: error || "Could not publish post." };
     return { ok: true as const, value: id };
@@ -792,6 +830,11 @@ const HiringForm = ({ editId }: { editId?: string }) => {
     e.preventDefault();
     const validation = validateForm();
     if (validation.ok === false) return toast.error(validation.error);
+    if (video && prep.status === "error") {
+      return toast.error(
+        prep.error ?? "This video could not be prepared. Choose another video.",
+      );
+    }
 
     await upload.run((reporter) => performRef.current(reporter), {
       onSuccess: () => {
@@ -1020,6 +1063,14 @@ const HiringForm = ({ editId }: { editId?: string }) => {
         />
       </FormSection>
 
+      {upload.progress.status === "idle" && (
+        <VideoPreparationStatus
+          status={prep.status}
+          error={prep.error}
+          fraction={prep.fraction}
+        />
+      )}
+
       <VideoUploadProgress
         progress={upload.progress}
         successMessage={video ? POST_VIDEO_SUCCESS : "Changes saved."}
@@ -1052,6 +1103,8 @@ const WorkplaceVideoForm = () => {
     usePostDraft<WorkplaceFields>("workplace", WORKPLACE_INITIAL);
   const upload = useVideoUpload<string>();
   const submitting = upload.isRunning;
+  // Compression starts at pick time, while the form is filled in.
+  const prep = useVideoPreparation(video);
 
   const performPost = async (reporter: UploadProgressReporter) => {
     if (!video) return { ok: false as const, error: "Please add a video." };
@@ -1060,6 +1113,7 @@ const WorkplaceVideoForm = () => {
       hashtags: fields.hashtags.trim(),
       videoFile: video,
       onUploadProgress: reporter,
+      videoPreparation: prep.preparation,
     });
     if (error || !id) return { ok: false as const, error: error || "Could not publish video." };
     return { ok: true as const, value: id };
@@ -1071,6 +1125,11 @@ const WorkplaceVideoForm = () => {
     e.preventDefault();
     if (!video) return toast.error("Please add a video.");
     if (!fields.caption.trim()) return toast.error("Add a short caption.");
+    if (prep.status === "error") {
+      return toast.error(
+        prep.error ?? "This video could not be prepared. Choose another video.",
+      );
+    }
 
     await upload.run((reporter) => performRef.current(reporter), {
       onSuccess: () => {
@@ -1110,6 +1169,14 @@ const WorkplaceVideoForm = () => {
           placeholder="culture team office"
         />
       </FormSection>
+
+      {upload.progress.status === "idle" && (
+        <VideoPreparationStatus
+          status={prep.status}
+          error={prep.error}
+          fraction={prep.fraction}
+        />
+      )}
 
       <VideoUploadProgress
         progress={upload.progress}
