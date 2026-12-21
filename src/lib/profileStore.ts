@@ -36,7 +36,12 @@ import {
 } from "./feedData";
 import { fetchPostStats } from "./interactions";
 import { signPosterUrls } from "./videoUrl";
-import { prepareVideoForUpload, reportUploadStage } from "@/lib/videoUpload";
+import {
+  prepareVideoForUpload,
+  reportUploadStage,
+  VIDEO_TOO_LARGE_MESSAGE,
+} from "@/lib/videoUpload";
+import { MAX_VIDEO_BYTES } from "@/lib/videoCompress";
 import type { UploadProgressReporter } from "@/lib/videoUploadProgress";
 import { isRealThumbnail } from "./videoPoster";
 import { ensureAvatarUploaded, migrateLegacyAvatars } from "./avatarImage";
@@ -218,6 +223,12 @@ interface ProfileStore {
    * phone-blurred copy is image-only and has no text layer. */
   resumeText: string;
   setResumeText: (text: string) => void;
+  /** Intro video file already prepared and verified at pick time.
+   * Save uploads this exact file; it is never re-probed or
+   * re-converted. Held outside ProfileData so it is never
+   * serialised into drafts. */
+  pendingIntroVideoFile: File | null;
+  setPendingIntroVideoFile: (file: File | null) => void;
   // Step 1.1 bio review (Accept / Edit / Discard after a CV upload)
   // posts
   removePost: (id: string) => Promise<void>;
@@ -248,38 +259,94 @@ export function profileLocationForMode(
 const INTRO_VIDEO_BUCKET = "post-videos";
 const RESUME_BUCKET = "resumes";
 
+/** Base MIME type without codec parameters, e.g. "video/webm". */
+export function baseVideoMimeType(type: string | undefined | null): string {
+  const base = (type ?? "").split(";")[0].trim().toLowerCase();
+  return base.startsWith("video/") ? base : "video/mp4";
+}
+
+/** File extension matching a prepared video file's real container. */
+export function preparedVideoExtension(file: Pick<File, "name" | "type">): string {
+  const fromName = file.name.split(".").pop()?.toLowerCase() ?? "";
+  if (/^(mp4|webm|mov|m4v)$/.test(fromName)) return fromName;
+  const subtype = baseVideoMimeType(file.type).split("/")[1];
+  if (subtype === "quicktime") return "mov";
+  return subtype || "mp4";
+}
+
+/**
+ * Upload an intro video that pick-time preparation already produced
+ * and verified. The file goes to storage exactly as prepared: no
+ * second probe, no second conversion. Re-running the pipeline on a
+ * MediaRecorder WebM/MP4 output can misjudge it as unplayable (the
+ * container reports no usable duration and seek-based decode checks
+ * fail), which broke Save after a successful pick-time compression.
+ */
+export async function uploadPreparedIntroVideo(
+  file: File,
+  userId: string,
+  reporter?: UploadProgressReporter,
+  deps: {
+    upload?: (
+      path: string,
+      file: File,
+      contentType: string,
+    ) => Promise<{ error: { message: string } | null }>;
+  } = {},
+): Promise<{ url: string; error: string | null }> {
+  if (file.size > MAX_VIDEO_BYTES) {
+    return { url: "", error: VIDEO_TOO_LARGE_MESSAGE };
+  }
+  reportUploadStage(reporter, file.size);
+  const path = `${userId}/intro/${Date.now()}.${preparedVideoExtension(file)}`;
+  const contentType = baseVideoMimeType(file.type);
+  const upload =
+    deps.upload ??
+    (async (p: string, f: File, ct: string) => {
+      const { error } = await supabase.storage
+        .from(INTRO_VIDEO_BUCKET)
+        .upload(p, f, { contentType: ct, upsert: true });
+      return { error };
+    });
+  const { error } = await upload(path, file, contentType);
+  if (error) return { url: "", error: error.message };
+  // Step 1.2: store the storage path, not a public URL. Playback signs
+  // it on demand (useSecureVideoUrl); old public URLs keep working
+  // because the signer parses them back to paths.
+  return { url: path, error: null };
+}
+
 /**
  * If the intro video URL is a data: URL (freshly picked from device),
  * upload it to storage and return the public URL.
  * Otherwise return the URL as-is (already-stored URL or empty).
+ *
+ * When `preparedFile` is present it is the exact file pick-time
+ * preparation produced and verified, so it uploads directly. The
+ * full pipeline below only runs for legacy data URLs that never went
+ * through pick-time preparation (for example a restored draft).
  */
-async function ensureIntroVideoUploaded(
+export async function ensureIntroVideoUploaded(
   url: string,
   userId: string,
-  reporter?: UploadProgressReporter
+  reporter?: UploadProgressReporter,
+  preparedFile?: File | null,
 ): Promise<{ url: string; error: string | null }> {
   if (!url || !url.startsWith("data:")) return { url, error: null };
+  if (preparedFile) {
+    return uploadPreparedIntroVideo(preparedFile, userId, reporter);
+  }
   try {
     const res = await fetch(url);
     const blob = await res.blob();
-    // Run the same pipeline as every other upload path: probe,
-    // 60s cap, compress/convert. The editor already prepared the
-    // file at pick time, so this is normally a fast re-check.
+    // Legacy path: this data URL never went through pick-time
+    // preparation, so run the full pipeline: probe, 60s cap,
+    // compress/convert, with all guards.
     const ext0 = (blob.type.split("/")[1] || "mp4").split(";")[0];
     const file = new File([blob], `intro.${ext0}`, { type: blob.type });
     const prepared = await prepareVideoForUpload(file, reporter);
     if (prepared.ok === false) return { url: "", error: prepared.error };
-    reportUploadStage(reporter, prepared.file.size);
-    const ext = prepared.file.name.split(".").pop() || "mp4";
-    const path = `${userId}/intro/${Date.now()}.${ext}`;
-    const { error } = await supabase.storage
-      .from(INTRO_VIDEO_BUCKET)
-      .upload(path, prepared.file, { contentType: prepared.file.type, upsert: true });
-    if (error) return { url: "", error: error.message };
-    // Step 1.2: store the storage path, not a public URL. Playback signs
-    // it on demand (useSecureVideoUrl); old public URLs keep working
-    // because the signer parses them back to paths.
-    return { url: path, error: null };
+    return uploadPreparedIntroVideo(prepared.file, userId, reporter);
   } catch (e: any) {
     return { url: "", error: e?.message || "Failed to upload intro video" };
   }
@@ -419,6 +486,8 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
   profileLoaded: false,
   resumeText: "",
   setResumeText: (text) => set({ resumeText: text }),
+  pendingIntroVideoFile: null,
+  setPendingIntroVideoFile: (file) => set({ pendingIntroVideoFile: file }),
 
   loadProfileFromDb: async () => {
     set({ loading: true });
@@ -577,14 +646,27 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
     });
     if (validation.ok === false) return { error: validation.error };
 
-    // 1. Upload intro video if it's a fresh data: URL.
+    // 1. Upload intro video if it's a fresh data: URL. A pending
+    // prepared file (pick-time preparation already verified it)
+    // uploads directly; only legacy data URLs run the full pipeline.
     let introUrl = profile.introVideoUrl;
     if (introUrl && introUrl.startsWith("data:")) {
-      const res = await ensureIntroVideoUploaded(introUrl, userId, onVideoProgress);
+      const res = await ensureIntroVideoUploaded(
+        introUrl,
+        userId,
+        onVideoProgress,
+        get().pendingIntroVideoFile,
+      );
       if (res.error) return { error: `Intro video upload failed: ${res.error}` };
       introUrl = res.url;
       // Reflect uploaded URL in state so UI no longer holds the data URL
-      set((s) => ({ profile: { ...s.profile, introVideoUrl: introUrl } }));
+      set((s) => ({
+        profile: { ...s.profile, introVideoUrl: introUrl },
+        pendingIntroVideoFile: null,
+      }));
+    } else if (get().pendingIntroVideoFile) {
+      // Video was removed or already stored: drop the stale file.
+      set({ pendingIntroVideoFile: null });
     }
 
     // 1b. Upload resume PDF if it's a fresh data: URL.
@@ -759,6 +841,9 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
           ...patch,
           ...(bioEditedByHand ? { bioUserEdited: true } : {}),
         },
+        // Removing the intro video drops its prepared file too, so a
+        // later Save can never upload a stale pick.
+        ...(patch.introVideoUrl === "" ? { pendingIntroVideoFile: null } : {}),
       };
     }),
 
