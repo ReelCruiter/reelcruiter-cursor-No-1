@@ -31,7 +31,7 @@ import SecureVideo from "@/components/SecureVideo";
 import JobSeekerResumeSection from "@/components/JobSeekerResumeSection";
 import FormSection from "@/components/FormSection";
 import { checkVideoDuration, prepareVideoForUpload } from "@/lib/videoUpload";
-import { SAVED_VIDEO_SUCCESS, type UploadProgressReporter } from "@/lib/videoUploadProgress";
+import { formatVideoSize, SAVED_VIDEO_SUCCESS, type UploadProgressReporter } from "@/lib/videoUploadProgress";
 import { useVideoUpload } from "@/lib/useVideoUpload";
 import VideoUploadProgress from "@/components/VideoUploadProgress";
 import { PROFILE_INTRO_VIDEO_GUIDANCE } from "@/lib/uploadVideoGuidance";
@@ -79,6 +79,7 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
   const profile = useProfileStore((s) => s.profile);
   const updateProfile = useProfileStore((s) => s.updateProfile);
   const saveProfileToDb = useProfileStore((s) => s.saveProfileToDb);
+  const setPendingIntroVideoFile = useProfileStore((s) => s.setPendingIntroVideoFile);
   const { mode } = useUserMode();
   const isHiring = mode === "hiring";
   const locationFields = profileLocationForMode(profile, isHiring ? "hiring" : "job_seeker");
@@ -138,9 +139,12 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
     if (check.ok === false) return toast.error(check.error);
     introFileRef.current = f;
     setProgressPhase("pick");
-    // Compress/convert at pick time: the sheet stores the prepared
-    // file as a data URL until Save uploads it, so a raw 65MB phone
-    // clip never sits in memory as a giant base64 string.
+    // Compress/convert at pick time. The prepared File itself is
+    // kept in the store for Save to upload directly; the data URL
+    // below is only the preview. Save must never re-run preparation
+    // on the prepared output (a second probe can misjudge a
+    // MediaRecorder container as unplayable and fail the save).
+    let preparedSizeLabel = "";
     await upload.run(
       async (reporter: UploadProgressReporter) => {
         const file = introFileRef.current;
@@ -150,6 +154,8 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
         reporter.setStage("finishing");
         try {
           const url = await fileToDataUrl(prepared.file);
+          setPendingIntroVideoFile(prepared.file);
+          preparedSizeLabel = formatVideoSize(prepared.file.size);
           updateProfile({ introVideoUrl: url });
           setIntroVideoDirty(true);
         } catch {
@@ -162,7 +168,12 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
         return { ok: true as const, value: undefined };
       },
       {
-        onSuccess: () => toast.success("Intro video added. Press Save to upload"),
+        onSuccess: () =>
+          toast.success(
+            preparedSizeLabel
+              ? `Intro video ready (${preparedSizeLabel}). Press Save to upload.`
+              : "Intro video added. Press Save to upload",
+          ),
       },
     );
   };
