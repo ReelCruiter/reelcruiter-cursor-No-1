@@ -33,6 +33,7 @@ import { communityPostPublicProfileCopy } from "@/lib/communityPostCopy";
 import CommunityPostInfoBanner from "@/components/CommunityPostInfoBanner";
 import ProfileSkillsSection from "@/components/ProfileSkillsSection";
 import ProfileLanguagesSection from "@/components/ProfileLanguagesSection";
+import ProfileAvailabilityLine from "@/components/ProfileAvailabilityLine";
 import ProfileVideosEmptyState from "@/components/ProfileVideosEmptyState";
 import { PROFILE_INTRO_VIDEO_GUIDANCE } from "@/lib/uploadVideoGuidance";
 import FollowListDialog from "@/components/FollowListDialog";
@@ -441,6 +442,14 @@ const UserProfile = () => {
                     </span>
                   </div>
                 )}
+                {/* Availability belongs to the job-seeker side;
+                    employer profiles never show it. */}
+                {!isHiring && (
+                  <ProfileAvailabilityLine
+                    availability={profile?.availability}
+                    availabilityDate={profile?.availability_date}
+                  />
+                )}
                 {!isSelf && <LastActiveLabel at={profile?.last_active_at} className="mt-2" />}
               </div>
             </div>
@@ -749,15 +758,11 @@ const UserProfile = () => {
           <ProfileSkillsSection skills={userSkills} />
         )}
 
-        {/* Step 4.2: languages and availability belong to the
-            job-seeker side; employer views never show them. */}
+        {/* Step 4.2: languages belong to the job-seeker side;
+            employer views never show them. Availability sits in
+            the header above. */}
         {!isHiring && (
-          <ProfileLanguagesSection
-            languages={profile?.languages}
-            availability={profile?.availability}
-            availabilityDate={profile?.availability_date}
-            showAvailability={!isHiring}
-          />
+          <ProfileLanguagesSection languages={profile?.languages} />
         )}
 
         {/* Work history (Step 3.4): title/company/dates for signed-in

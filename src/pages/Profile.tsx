@@ -8,6 +8,7 @@ import EditProfileSheet from "@/components/EditProfileSheet";
 import JobSeekerResumeSection from "@/components/JobSeekerResumeSection";
 import ProfileSkillsSection from "@/components/ProfileSkillsSection";
 import ProfileLanguagesSection from "@/components/ProfileLanguagesSection";
+import ProfileAvailabilityLine from "@/components/ProfileAvailabilityLine";
 import ExperienceDialog, { AddExperienceButton } from "@/components/ExperienceDialog";
 import UserAvatar from "@/components/UserAvatar";
 import SecureVideo from "@/components/SecureVideo";
@@ -267,6 +268,14 @@ const Profile = () => {
                     {locationLabel || (isHiring ? "Add company location" : "Add your location")}
                   </span>
                 </div>
+                {/* Availability is a job-seeker field; the hiring
+                    view hides it (PR #54 behaviour). */}
+                {!isHiring && (
+                  <ProfileAvailabilityLine
+                    availability={profile.availability}
+                    availabilityDate={profile.availabilityDate}
+                  />
+                )}
               </div>
             </div>
             <div className="flex items-center -mr-1 -mt-1">
@@ -417,8 +426,6 @@ const Profile = () => {
         {!isHiring && (
           <ProfileLanguagesSection
             languages={profile.languages}
-            availability={profile.availability}
-            availabilityDate={profile.availabilityDate}
             onEdit={() => setEditing(true)}
           />
         )}

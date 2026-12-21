@@ -26,3 +26,32 @@ describe("Profile Edit profile button", () => {
     expect(shortcuts.length).toBeGreaterThanOrEqual(3);
   });
 });
+
+/**
+ * Availability placement (2026-12-21): when the candidate can
+ * start shows in the profile header under the location, not in
+ * the Languages card lower down. It is a job-seeker field, so
+ * the hiring view of the own profile hides it.
+ */
+describe("Profile header availability", () => {
+  const page = readFileSync("src/pages/Profile.tsx", "utf8");
+
+  it("renders the availability line inside the header, seeker view only", () => {
+    const headerStart = page.indexOf("{/* ===== JobToday-style header ===== */}");
+    const headerEnd = page.indexOf("{/* ===== Primary CTA");
+    const header = page.slice(headerStart, headerEnd);
+    expect(header).toContain("<ProfileAvailabilityLine");
+    expect(header).toContain("{!isHiring && (");
+    // Under the location line, not above the name.
+    expect(header.indexOf("<ProfileAvailabilityLine")).toBeGreaterThan(
+      header.indexOf("<MapPin"),
+    );
+  });
+
+  it("no longer passes availability into the Languages section", () => {
+    const sectionStart = page.indexOf("<ProfileLanguagesSection");
+    expect(sectionStart).toBeGreaterThan(-1);
+    const section = page.slice(sectionStart, page.indexOf("/>", sectionStart));
+    expect(section).not.toContain("availability");
+  });
+});

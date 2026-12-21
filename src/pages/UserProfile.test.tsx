@@ -210,6 +210,19 @@ describe("UserProfile public candidate profile", () => {
     ).toBeGreaterThan(0);
   });
 
+  it("shows availability in the header and languages in their own card", async () => {
+    render(<UserProfile />);
+    expect(await screen.findByText("Ali Hassan")).toBeInTheDocument();
+    // Availability sits near the top, under the location line.
+    expect(screen.getByText("Can start immediately")).toBeInTheDocument();
+    expect(screen.queryByText(/Availability:/)).not.toBeInTheDocument();
+    // The lower card is Languages only.
+    expect(screen.getByText("Languages")).toBeInTheDocument();
+    expect(screen.queryByText("Languages and availability")).not.toBeInTheDocument();
+    expect(screen.getByText("English")).toBeInTheDocument();
+    expect(screen.getByText("Dutch")).toBeInTheDocument();
+  });
+
   it("locked CV state shows a placeholder and the new-model invite card", async () => {
     render(<UserProfile />);
     expect(
@@ -253,5 +266,8 @@ describe("UserProfile public candidate profile", () => {
     ];
     render(<UserProfile />);
     expect(await screen.findByText("Ali Hassan")).toBeInTheDocument();
+    // Unset availability and empty languages render neither line nor card.
+    expect(screen.queryByText("Can start immediately")).not.toBeInTheDocument();
+    expect(screen.queryByText("Languages")).not.toBeInTheDocument();
   });
 });
