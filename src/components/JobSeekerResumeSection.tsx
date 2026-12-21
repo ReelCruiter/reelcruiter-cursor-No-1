@@ -17,6 +17,7 @@ import {
 import { useProfileStore } from "@/lib/profileStore";
 import { ensureBlurredCvCopy, uploadResumeFile } from "@/lib/uploadResumeFile";
 import { Label } from "@/components/ui/label";
+import FormSection from "@/components/FormSection";
 import {
   cvHelperCopy,
   cvIntroCopy,
@@ -307,12 +308,7 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
     );
   }
 
-  return (
-    <section className="space-y-3">
-      <Label>Your CV</Label>
-      {body}
-    </section>
-  );
+  return <FormSection title="Your CV">{body}</FormSection>;
 };
 
 export default JobSeekerResumeSection;

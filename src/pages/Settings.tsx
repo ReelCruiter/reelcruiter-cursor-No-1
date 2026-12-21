@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import FormSection from "@/components/FormSection";
 import Layout from "@/components/Layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -628,14 +629,14 @@ const Section = ({
   title: string;
   children: React.ReactNode;
 }) => (
-  <div className="mb-5">
-    <h2 className="text-xs uppercase tracking-wider font-semibold mb-2 px-1 text-muted-foreground">
-      {title}
-    </h2>
-    <div className="bg-card rounded-xl card-shadow overflow-hidden divide-y divide-border">
-      {children}
-    </div>
-  </div>
+  <FormSection
+    title={title}
+    titleClassName="text-xs uppercase tracking-wider text-muted-foreground"
+    className="mb-4 overflow-hidden"
+    contentClassName="-mx-4 -mb-4 mt-2 space-y-0 divide-y divide-border"
+  >
+    {children}
+  </FormSection>
 );
 
 const Row = ({

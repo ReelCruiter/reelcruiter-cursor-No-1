@@ -29,6 +29,7 @@ import VideoRecorderDialog from "@/components/VideoRecorderDialog";
 import { useModalHistory } from "@/lib/useModalHistory";
 import SecureVideo from "@/components/SecureVideo";
 import JobSeekerResumeSection from "@/components/JobSeekerResumeSection";
+import FormSection from "@/components/FormSection";
 import { checkVideoDuration, prepareVideoForUpload } from "@/lib/videoUpload";
 import { SAVED_VIDEO_SUCCESS, type UploadProgressReporter } from "@/lib/videoUploadProgress";
 import { useVideoUpload } from "@/lib/useVideoUpload";
@@ -227,12 +228,11 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
           <SheetDescription>Update your profile details. Changes are saved instantly.</SheetDescription>
         </SheetHeader>
 
-        <div className="space-y-8 py-6 sm:flex-1 sm:min-h-0 sm:overflow-y-auto sm:pr-1">
+        <div className="space-y-4 py-6 sm:flex-1 sm:min-h-0 sm:overflow-y-auto sm:pr-1">
           {/* Avatar — personal photo is shown in Job Seeker mode only.
               In Hiring mode, the company logo (below) is the main avatar. */}
           {!isHiring && (
-            <section className="space-y-3">
-              <Label>Profile photo</Label>
+            <FormSection title="Profile photo">
               <div className="flex items-center gap-4">
                 {profile.avatarUrl ? (
                   <img src={resolveAvatarUrl(profile.avatarUrl)} alt="" loading="lazy" className="w-20 h-20 rounded-xl object-cover border-2 border-border" />
@@ -248,17 +248,16 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
                   </span>
                 </label>
               </div>
-            </section>
+            </FormSection>
           )}
 
           {/* Company logo — Hiring mode only. Used as the main avatar across
               feed posts, job cards, messages, and the profile header. */}
           {isHiring && (
-            <section className="space-y-3">
-              <Label>Company logo</Label>
-              <p className="text-xs text-muted-foreground -mt-1">
-                Shown as your profile image throughout the app while you're in Hiring mode.
-              </p>
+            <FormSection
+              title="Company logo"
+              description="Shown as your profile image throughout the app while you're in Hiring mode."
+            >
               <div className="flex items-center gap-4">
                 {profile.companyLogoUrl ? (
                   <img src={resolveAvatarUrl(profile.companyLogoUrl)} alt="" loading="lazy" className="w-20 h-20 rounded-xl object-cover border-2 border-border bg-muted" />
@@ -285,21 +284,18 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
                   )}
                 </div>
               </div>
-            </section>
+            </FormSection>
           )}
 
           {/* Personal details — in Hiring mode these are clearly framed as
               the recruiter's own info to avoid confusion with the company
               details card below. */}
           {isHiring ? (
-            <section className="space-y-3 rounded-xl border border-border p-4 bg-muted/20">
-              <div className="flex items-center gap-2">
-                <Camera className="w-4 h-4 text-hiring" />
-                <Label className="text-sm font-semibold">About you (the recruiter)</Label>
-              </div>
-              <p className="text-xs text-muted-foreground -mt-1">
-                Candidates will see your name when you reach out. Tell them about your company in the section below.
-              </p>
+            <FormSection
+              title="About you (the recruiter)"
+              icon={<Camera className="w-4 h-4 text-hiring" />}
+              description="Candidates will see your name when you reach out. Tell them about your company in the section below."
+            >
               <div className="space-y-2">
                 <Label htmlFor="name" className="text-xs text-muted-foreground">Your full name</Label>
                 <Input
@@ -309,33 +305,32 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
                   onChange={(e) => updateProfile({ name: e.target.value })}
                 />
               </div>
-            </section>
+            </FormSection>
           ) : (
             <>
-              <section className="space-y-2">
-                <Label htmlFor="name">Name</Label>
+              <FormSection title={<Label htmlFor="name">Name</Label>}>
                 <Input id="name" value={profile.name} onChange={(e) => updateProfile({ name: e.target.value })} />
-              </section>
+              </FormSection>
               <JobSeekerResumeSection variant="edit" />
-              <section className="space-y-2">
-                <Label htmlFor="bio">Bio</Label>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  {profile.resumeUrl
+              <FormSection
+                title={<Label htmlFor="bio">Bio</Label>}
+                description={
+                  profile.resumeUrl
                     ? "Written by AI from your CV when you upload it. You can edit it anytime."
-                    : "Upload a CV in Resume above and AI will write your bio. You can edit anytime."}
-                </p>
+                    : "Upload a CV in Resume above and AI will write your bio. You can edit anytime."
+                }
+              >
                 <Textarea id="bio" rows={4} value={profile.bio} onChange={(e) => updateProfile({ bio: e.target.value })} />
-              </section>
+              </FormSection>
             </>
           )}
 
           {/* Company (Hiring mode only) */}
           {isHiring && (
-            <section className="space-y-3 rounded-xl border border-border p-4 bg-muted/20">
-              <div className="flex items-center gap-2">
-                <Building2 className="w-4 h-4 text-hiring" />
-                <Label className="text-sm font-semibold">Company details</Label>
-              </div>
+            <FormSection
+              title="Company details"
+              icon={<Building2 className="w-4 h-4 text-hiring" />}
+            >
               <div className="space-y-2">
                 <Label htmlFor="company_name" className="text-xs text-muted-foreground">Company name</Label>
                 <Input
@@ -400,17 +395,18 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
                 </div>
               </div>
 
-            </section>
+            </FormSection>
           )}
 
           {/* Location — separate for job seeker vs company (hiring) */}
-          <section className="space-y-2">
-            <Label>{isHiring ? "Company location" : "Your location"}</Label>
-            {isHiring && (
-              <p className="text-xs text-muted-foreground -mt-1">
-                Where your company is based. This is separate from your personal job seeker location.
-              </p>
-            )}
+          <FormSection
+            title={isHiring ? "Company location" : "Your location"}
+            description={
+              isHiring
+                ? "Where your company is based. This is separate from your personal job seeker location."
+                : undefined
+            }
+          >
             <div className="grid grid-cols-2 gap-3">
               <SearchableCombobox
                 value={locationFields.country}
@@ -446,7 +442,7 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
                 onChange={(e) => updateLocation({ city: e.target.value })}
               />
             )}
-          </section>
+          </FormSection>
 
           {/* Add your social media channels (Hiring mode only) */}
           {isHiring && (() => {
@@ -460,8 +456,7 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
               { key: "whatsapp", url: profile.companyWhatsapp, Icon: IconWhatsapp },
             ].filter((l) => l.url && l.url.trim().length > 0);
             return (
-              <section className="space-y-2">
-                <Label>Add your Social Media channels <span className="text-xs font-normal text-muted-foreground">(Optional)</span></Label>
+              <FormSection title="Add your Social Media channels" optional>
                 <button
                   type="button"
                   onClick={() => setSocialsOpen(true)}
@@ -487,27 +482,28 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
                     )}
                   </span>
                 </button>
-              </section>
+              </FormSection>
             );
           })()}
 
           {/* Step 4.2: languages and availability feed the search filters */}
-          <section className="space-y-2">
-            <Label>Languages <span className="text-xs font-normal text-muted-foreground">(Optional)</span></Label>
-            <p className="text-xs text-muted-foreground">
-              {isHiring
+          <FormSection
+            title="Languages"
+            optional
+            description={
+              isHiring
                 ? "Languages your team works in. Candidates can filter jobs by language."
-                : "Languages you speak. Employers can filter candidates by language."}
-            </p>
+                : "Languages you speak. Employers can filter candidates by language."
+            }
+          >
             <LanguagePicker
               value={profile.languages}
               onChange={(languages) => updateProfile({ languages })}
             />
-          </section>
+          </FormSection>
 
           {!isHiring && (
-            <section className="space-y-2">
-              <Label>When can you start? <span className="text-xs font-normal text-muted-foreground">(Optional)</span></Label>
+            <FormSection title="When can you start?" optional>
               <Select
                 value={profile.availability || "not_set"}
                 onValueChange={(v) =>
@@ -545,16 +541,15 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
                   </p>
                 </div>
               )}
-            </section>
+            </FormSection>
           )}
 
           {/* Intro video (Job Seeker only) */}
           {!isHiring && (
-          <section className="space-y-3">
-            <Label>{PROFILE_INTRO_VIDEO_GUIDANCE.sectionTitle}</Label>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              {PROFILE_INTRO_VIDEO_GUIDANCE.description}
-            </p>
+          <FormSection
+            title={PROFILE_INTRO_VIDEO_GUIDANCE.sectionTitle}
+            description={PROFILE_INTRO_VIDEO_GUIDANCE.description}
+          >
             {profile.introVideoUrl && (
               <SecureVideo src={profile.introVideoUrl} streamDirectly controls playsInline preload="metadata" className="w-full rounded-lg bg-muted aspect-video" />
             )}
@@ -621,7 +616,7 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
               className="hidden"
               onChange={(e) => { onIntroVideo(e.target.files?.[0] || null); e.target.value = ""; }}
             />
-          </section>
+          </FormSection>
           )}
 
         </div>
