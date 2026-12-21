@@ -36,6 +36,11 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { createPost, createFeedPost, createWorkplaceVideo, fetchPostById, updatePost, parseJobTypesFromDb } from "@/lib/posts";
 import { communityPostVisibilityCopy } from "@/lib/communityPostCopy";
+import {
+  OPEN_TO_WORK_INITIAL,
+  SALARY_CURRENCIES,
+  type OpenToWorkFields,
+} from "@/lib/openToWorkFields";
 import { isUploadTabForMode } from "@/lib/uploadTabLinks";
 import CommunityPostInfoBanner from "@/components/CommunityPostInfoBanner";
 import { toast } from "sonner";
@@ -287,26 +292,7 @@ const DraftRestoredBanner = ({ onClear }: { onClear: () => void }) => (
 
 // ----------------------------- Open To Work form -----------------------------
 
-interface OpenToWorkFields {
-  caption: string;
-  hashtags: string;
-  desiredRole: string;
-  country: string;
-  city: string;
-  jobTypes: VideoPost["jobType"][];
-  immediate: boolean;
-  salaryCurrency: string;
-  salaryMin: string;
-  salaryMax: string;
-  salaryPeriod: "year" | "month" | "hour";
-}
-const OPEN_TO_WORK_INITIAL: OpenToWorkFields = {
-  caption: "", hashtags: "", desiredRole: "", country: "", city: "",
-  jobTypes: [], immediate: false,
-  salaryCurrency: "$", salaryMin: "", salaryMax: "", salaryPeriod: "year",
-};
 
-const SALARY_CURRENCIES = ["$", "€", "£", "₹", "¥", "A$", "C$"];
 
 const formatSalaryRange = (f: OpenToWorkFields): string => {
   const min = f.salaryMin.trim();
