@@ -36,10 +36,16 @@ describe("landing content (Step 3.5)", () => {
     // Video is optional; sign-up is CV-first.
     expect(byQ["Do I have to record a video?"]).toMatch(/optional/i);
     expect(byQ["Do I have to record a video?"]).toMatch(/CV/);
-    // Step 1.2: CV only for employers applied to; ends on withdraw/reject.
-    expect(byQ["Who sees my CV?"]).toMatch(/only employers you apply to/i);
-    expect(byQ["Who sees my CV?"]).toMatch(/withdraw/i);
-    expect(byQ["Who sees my CV?"]).toMatch(/reject/i);
+    // CV preview model (2026-12-20): signed-in employers see the CV
+    // with contact details hidden; applying shows the full CV;
+    // withdrawal or rejection hides them again; signed-out visitors
+    // see no CV.
+    expect(byQ["Who sees my CV?"]).toMatch(/people can read your CV/i);
+    expect(byQ["Who sees my CV?"]).toMatch(/contact details hidden/i);
+    expect(byQ["Who sees my CV?"]).toMatch(/applying shows your full CV/i);
+    expect(byQ["Who sees my CV?"]).toMatch(/withdrawal or rejection/i);
+    expect(byQ["Who sees my CV?"]).toMatch(/signed-out visitors see no CV/i);
+    expect(byQ["Who sees my CV?"]).not.toMatch(/only employers you apply to/i);
     // Step 1.4: deletion lives in Settings.
     expect(byQ["How do I delete my account?"]).toMatch(/Settings/);
   });
@@ -98,8 +104,9 @@ describe("landing content (Step 3.5)", () => {
     // The pre-3.5 page carried several hundred words of body copy
     // (problem cards, benefit lists, testimonials, 6 FAQs).
     // 175 after the approved 2026-12-20 hero and employer wording;
-    // still far below the pre-3.5 page.
-    expect(landingWordCount()).toBeLessThanOrEqual(180);
+    // 184 after the 2026-12-21 CV-model FAQ correction; still far
+    // below the pre-3.5 page.
+    expect(landingWordCount()).toBeLessThanOrEqual(185);
   });
 
   it("contains no invented stats or testimonial-style claims", () => {

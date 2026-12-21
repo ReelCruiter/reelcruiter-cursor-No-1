@@ -52,7 +52,7 @@ export default function Privacy() {
       <H>How long we keep it</H>
       <ul className="list-disc pl-5 space-y-1">
         <li><strong>Account and profile data:</strong> while your account is active. Delete your account and we delete this data within <strong>30 days</strong>, except where law requires longer retention.</li>
-        <li><strong>Applications:</strong> if an application is rejected or withdrawn, the application data is deleted within <strong>28 days after the decision</strong>. Until then the employer can see that the application was withdrawn, but no longer has access to the CV.</li>
+        <li><strong>Applications:</strong> if an application is rejected or withdrawn, the application data is deleted within <strong>28 days after the decision</strong>. Until then the employer can see that the application was withdrawn, but no longer has access to the full CV.</li>
         <li><strong>Job posts:</strong> while published, and <strong>90 days</strong> after removal for dispute handling.</li>
         <li><strong>Security logs:</strong> <strong>90 days</strong>.</li>
         <li><strong>Support messages:</strong> <strong>12 months</strong> after resolution.</li>
