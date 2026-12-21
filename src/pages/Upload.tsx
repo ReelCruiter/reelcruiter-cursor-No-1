@@ -48,7 +48,6 @@ import { useUserMode } from "@/lib/userMode";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import UploadStepIndicator from "@/components/UploadStepIndicator";
 import VideoRecorderDialog from "@/components/VideoRecorderDialog";
-import JobSeekerResumeSection from "@/components/JobSeekerResumeSection";
 import { usePostDraft } from "@/lib/postDrafts";
 import { checkVideoDuration, VIDEO_DURATION_HINT } from "@/lib/videoUpload";
 import { POST_VIDEO_SUCCESS, type UploadProgressReporter } from "@/lib/videoUploadProgress";
@@ -1198,14 +1197,6 @@ const UploadPage = () => {
             ? "Post a job, share workplace videos, or connect with the community."
             : "Tell employers you're open to work, or share with the community."}
         </p>
-
-        {/* Job seekers look for CV upload under Upload: surface
-            the same CV flow here, above the video options. */}
-        {!isHiring && !editId && (
-          <div className="mb-6">
-            <JobSeekerResumeSection variant="upload" />
-          </div>
-        )}
 
         <UploadStepIndicator currentStep={wizardStep} />
 

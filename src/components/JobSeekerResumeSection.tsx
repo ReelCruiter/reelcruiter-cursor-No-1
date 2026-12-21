@@ -27,7 +27,7 @@ import {
 import { PAYWALL_ENABLED } from "@/lib/entitlements";
 
 interface JobSeekerResumeSectionProps {
-  variant: "profile" | "edit" | "upload";
+  variant: "profile" | "edit";
 }
 
 const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
@@ -225,7 +225,7 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
               onClick={() => fileInputRef.current?.click()}
             >
               <UploadIcon className="w-4 h-4 mr-2" />
-              {uploading ? "Uploading…" : variant === "upload" ? "Update your CV" : "Replace PDF"}
+              {uploading ? "Uploading…" : "Replace PDF"}
             </Button>
             <AlertDialog>
               <AlertDialogTrigger asChild>
@@ -277,7 +277,7 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
             className="min-w-[140px]"
           >
             <UploadIcon className="w-4 h-4 mr-2" />
-            {uploading ? "Uploading…" : variant === "upload" ? "Upload your CV" : "Upload PDF"}
+            {uploading ? "Uploading…" : "Upload PDF"}
           </Button>
         </div>
       )}
@@ -295,7 +295,7 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
     </>
   );
 
-  if (variant === "profile" || variant === "upload") {
+  if (variant === "profile") {
     return (
       <section className="mt-4 bg-background rounded-2xl px-5 py-5 card-shadow">
         <h2 className="font-heading font-extrabold text-foreground text-[15px] flex items-center gap-2 mb-3">
