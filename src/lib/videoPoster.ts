@@ -180,17 +180,59 @@ export function captureVideoThumbnailFrame(
         captureBest();
         return;
       }
+      const seekIndex = index;
       try {
         video.currentTime = times[index++];
       } catch {
         // Sampling failed: fall back to the current frame.
         void captureFrame(video).then(finish);
+        return;
       }
+      // Watchdog: some recorder files never fire seeked. If decoded
+      // data is present, sample the frame we have and move on
+      // instead of hanging until the overall timeout.
+      window.setTimeout(() => {
+        if (settled || capturingBest) return;
+        if (index !== seekIndex + 1) return;
+        if (video.readyState >= 2 && video.videoWidth) {
+          luminances.push(frameLuminance(video));
+          seekNext();
+        }
+      }, 1200);
+    };
+
+    // Recorder containers report an infinite duration until a seek
+    // towards the end forces a scan. Resolve it first so the seek
+    // points below are real; without this, posters for recorded
+    // videos silently timed out and cards fell back to no poster.
+    let durationResolved = false;
+    const beginSampling = () => {
+      if (durationResolved) return;
+      durationResolved = true;
+      times = pickThumbnailSeekTimes(video.duration || seekSeconds);
+      seekNext();
     };
 
     video.onloadedmetadata = () => {
-      times = pickThumbnailSeekTimes(video.duration || seekSeconds);
-      seekNext();
+      if (Number.isFinite(video.duration) && video.duration > 0) {
+        beginSampling();
+        return;
+      }
+      video.ondurationchange = () => beginSampling();
+      try {
+        video.currentTime = 1e7;
+      } catch {
+        beginSampling();
+      }
+      // If the scan never resolves, sample from the start anyway.
+      window.setTimeout(() => {
+        if (!durationResolved) {
+          try {
+            video.currentTime = 0;
+          } catch {}
+          beginSampling();
+        }
+      }, 1500);
     };
 
     video.onseeked = () => {
@@ -202,6 +244,8 @@ export function captureVideoThumbnailFrame(
         void captureFrame(video).then(finish);
         return;
       }
+      // The watchdog may already have sampled this seek point.
+      if (luminances.length >= index) return;
       luminances.push(frameLuminance(video));
       seekNext();
     };

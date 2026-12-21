@@ -4,11 +4,20 @@ import {
   VIDEO_TOO_LARGE_MESSAGE,
   VIDEO_TOO_LONG_MESSAGE,
   VIDEO_UNPLAYABLE_MESSAGE,
+  asVideoFile,
+  baseVideoMimeType,
   checkVideoDuration,
   decideCompression,
+  inferVideoMimeType,
   isDurationOverLimit,
   isLikelyHevc,
+  isVideoFile,
+  prepareVideoAttachment,
   prepareVideoForUpload,
+  probeVideoElement,
+  usableDuration,
+  videoStorageMeta,
+  type ProbeVideoLike,
   type VideoProbeResult,
 } from "@/lib/videoUpload";
 import { COMPRESS_OVER_BYTES, MAX_VIDEO_BYTES } from "@/lib/videoCompress";
@@ -273,5 +282,231 @@ describe("upload copy", () => {
       expect(s).not.toContain("—");
       expect(s).not.toContain("–");
     }
+  });
+});
+
+describe("video type inference and storage meta", () => {
+  it("infers the type from the extension when the picker reports none", () => {
+    expect(inferVideoMimeType("clip.mp4", "")).toBe("video/mp4");
+    expect(inferVideoMimeType("clip.MOV", "")).toBe("video/quicktime");
+    expect(inferVideoMimeType("clip.webm", undefined)).toBe("video/webm");
+    expect(inferVideoMimeType("clip.mp4", "video/mp4")).toBe("video/mp4");
+    expect(inferVideoMimeType("notes.txt", "text/plain")).toBe("");
+  });
+
+  it("recognises video files by extension alone", () => {
+    expect(isVideoFile(makeFile(1, "clip.mp4", ""))).toBe(true);
+    expect(isVideoFile(makeFile(1, "clip.mov", ""))).toBe(true);
+    expect(isVideoFile(makeFile(1, "photo.jpg", "image/jpeg"))).toBe(false);
+  });
+
+  it("asVideoFile re-wraps empty-type files with the inferred type", () => {
+    const raw = makeFile(10, "phone-clip.mp4", "");
+    const fixed = asVideoFile(raw);
+    expect(fixed.type).toBe("video/mp4");
+    expect(fixed.name).toBe("phone-clip.mp4");
+    const typed = makeFile(10, "clip.webm", "video/webm");
+    expect(asVideoFile(typed)).toBe(typed);
+  });
+
+  it("storage meta strips codec parameters and matches the container", () => {
+    const webm = makeFile(10, "recording-1.webm", "video/webm;codecs=vp9,opus");
+    expect(videoStorageMeta(webm)).toEqual({ ext: "webm", contentType: "video/webm" });
+    const mp4 = makeFile(10, "clip-compressed.mp4", "video/mp4;codecs=avc1.42E01E,mp4a.40.2");
+    expect(videoStorageMeta(mp4)).toEqual({ ext: "mp4", contentType: "video/mp4" });
+    expect(baseVideoMimeType("video/quicktime")).toBe("video/quicktime");
+    expect(baseVideoMimeType("")).toBe("video/mp4");
+  });
+
+  it("storage meta never trusts a mismatched extension over the type", () => {
+    // A WebM recording named .mp4 (draft restore, odd pickers) must
+    // still store as WebM when the name extension is unusable.
+    const odd = makeFile(10, "recording", "video/webm");
+    expect(videoStorageMeta(odd)).toEqual({ ext: "webm", contentType: "video/webm" });
+  });
+});
+
+describe("prepareVideoAttachment", () => {
+  it("compresses a large chat video instead of rejecting it", async () => {
+    const file = makeFile(70 * MB);
+    const smaller = makeFile(9 * MB, "clip-compressed.mp4");
+    const result = await prepareVideoAttachment(file, {
+      maxBytes: 20 * MB,
+      tooLargeMessage: "Max file size is 20MB",
+      deps: { probe: probeOf({}), compress: async () => smaller },
+    });
+    expect(result).toEqual({ ok: true, file: smaller, compressed: true });
+  });
+
+  it("applies the attachment cap to the prepared file", async () => {
+    const file = makeFile(70 * MB);
+    const stillBig = makeFile(25 * MB, "clip-compressed.mp4");
+    const result = await prepareVideoAttachment(file, {
+      maxBytes: 20 * MB,
+      tooLargeMessage: "Max file size is 20MB",
+      deps: { probe: probeOf({}), compress: async () => stillBig },
+    });
+    expect(result).toEqual({ ok: false, error: "Max file size is 20MB" });
+  });
+
+  it("does not enforce the 60 second cap on attachments", async () => {
+    const file = makeFile(3 * MB);
+    const result = await prepareVideoAttachment(file, {
+      maxBytes: 20 * MB,
+      tooLargeMessage: "Max file size is 20MB",
+      deps: {
+        probe: probeOf({ durationSeconds: 180 }),
+        compress: async (f) => f,
+      },
+    });
+    expect(result).toEqual({ ok: true, file, compressed: false });
+  });
+
+  it("still rejects an unplayable attachment format honestly", async () => {
+    const file = makeFile(3 * MB, "clip.mov", "video/quicktime");
+    const result = await prepareVideoAttachment(file, {
+      maxBytes: 20 * MB,
+      tooLargeMessage: "Max file size is 20MB",
+      deps: { probe: probeOf({ playable: false }), compress: async (f) => f },
+    });
+    expect(result).toEqual({ ok: false, error: VIDEO_UNPLAYABLE_MESSAGE });
+  });
+});
+
+/** Minimal fake video element driving probeVideoElement in tests. */
+class FakeProbeVideo implements ProbeVideoLike {
+  muted = true;
+  playsInline = true;
+  preload = "auto";
+  src = "";
+  duration = 30;
+  videoWidth = 1280;
+  videoHeight = 720;
+  readyState = 0;
+  currentTime = 0;
+  onloadedmetadata: (() => void) | null = null;
+  onloadeddata: (() => void) | null = null;
+  onseeked: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  ondurationchange: (() => void) | null = null;
+  /** Behaviour knobs for each scenario. */
+  seekDecodes = true;
+  playDecodes = true;
+  resolvesDurationOnEndSeek: number | null = null;
+  metadataOk = true;
+  playCalls = 0;
+
+  constructor() {
+    queueMicrotask(() => {
+      if (this.metadataOk) this.onloadedmetadata?.();
+      else this.onerror?.();
+    });
+  }
+
+  set currentTimeValue(v: number) {
+    this.currentTime = v;
+  }
+
+  play = async (): Promise<void> => {
+    this.playCalls += 1;
+    if (this.playDecodes) {
+      this.readyState = 3;
+      this.currentTime = 0.2;
+      this.onloadeddata?.();
+    }
+  };
+
+  pause = (): void => {};
+  removeAttribute = (): void => {};
+  load = (): void => {};
+}
+
+// currentTime needs seek side effects, so drive it through a setter.
+const makeFakeVideo = (init: Partial<FakeProbeVideo> = {}): FakeProbeVideo => {
+  const video = new FakeProbeVideo();
+  Object.assign(video, init);
+  let time = 0;
+  Object.defineProperty(video, "currentTime", {
+    get: () => time,
+    set: (v: number) => {
+      time = v;
+      queueMicrotask(() => {
+        if (v > 1e6 && video.resolvesDurationOnEndSeek !== null) {
+          video.duration = video.resolvesDurationOnEndSeek;
+          video.ondurationchange?.();
+          return;
+        }
+        if (video.seekDecodes) {
+          video.readyState = 3;
+          video.onseeked?.();
+        }
+      });
+    },
+  });
+  return video;
+};
+
+const FAST = { metadataMs: 200, durationResolveMs: 50, seekMs: 50, playMs: 50 };
+
+describe("probeVideoElement recorder tolerance", () => {
+  it("usableDuration rejects Infinity, NaN and zero", () => {
+    expect(usableDuration(Infinity)).toBeNull();
+    expect(usableDuration(NaN)).toBeNull();
+    expect(usableDuration(0)).toBeNull();
+    expect(usableDuration(42.5)).toBe(42.5);
+  });
+
+  it("probes a normal file playable via the seek test", async () => {
+    const video = makeFakeVideo();
+    const result = await probeVideoElement(video, FAST);
+    expect(result).toEqual({
+      durationSeconds: 30,
+      playable: true,
+      width: 1280,
+      height: 720,
+    });
+    expect(video.playCalls).toBe(0);
+  });
+
+  it("resolves an infinite recorder duration with an end seek", async () => {
+    const video = makeFakeVideo({
+      duration: Infinity,
+      resolvesDurationOnEndSeek: 47,
+    });
+    const result = await probeVideoElement(video, FAST);
+    expect(result.durationSeconds).toBe(47);
+    expect(result.playable).toBe(true);
+  });
+
+  it("falls back to muted play when the seek test is inconclusive", async () => {
+    const video = makeFakeVideo({ seekDecodes: false, playDecodes: true });
+    const result = await probeVideoElement(video, FAST);
+    expect(result.playable).toBe(true);
+    expect(video.playCalls).toBe(1);
+  });
+
+  it("still reports unplayable when no decode path works", async () => {
+    const video = makeFakeVideo({ seekDecodes: false, playDecodes: false });
+    const result = await probeVideoElement(video, FAST);
+    expect(result.playable).toBe(false);
+    expect(result.durationSeconds).toBe(30);
+  });
+
+  it("reports unplayable when metadata fails", async () => {
+    const video = makeFakeVideo({ metadataOk: false });
+    const result = await probeVideoElement(video, FAST);
+    expect(result.playable).toBe(false);
+    expect(result.durationSeconds).toBeNull();
+  });
+
+  it("keeps the resolved duration even when dimensions are missing", async () => {
+    const video = makeFakeVideo({ videoWidth: 0, videoHeight: 0 });
+    const result = await probeVideoElement(video, FAST);
+    expect(result).toEqual({
+      durationSeconds: 30,
+      playable: false,
+      width: 0,
+      height: 0,
+    });
   });
 });

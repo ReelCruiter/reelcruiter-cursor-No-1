@@ -10,6 +10,11 @@ import {
 import { canUseEmployerFeature, employerChatReplyAllowed } from "@/lib/entitlements";
 import { recordEmployerUsage } from "@/lib/employerUsage";
 import { hasActiveApplication } from "@/lib/profileFields";
+import {
+  isVideoFile,
+  prepareVideoAttachment,
+  videoStorageMeta,
+} from "@/lib/videoUpload";
 
 const CHAT_BUCKET = "chat-attachments";
 const SIGNED_TTL_SECONDS = 60 * 60; // 1 hour
@@ -687,20 +692,43 @@ export function useConversationMessages(
       if (gateError) return { error: gateError };
 
       const MAX = 20 * 1024 * 1024;
-      if (file.size > MAX) return { error: "Max file size is 20MB" };
 
-      const ext = file.name.split(".").pop() || "bin";
+      // Videos get the same preparation as every other video in
+      // the app: probe, compress large files, convert formats the
+      // other side may not play, verify the output. The 20MB cap
+      // then applies to the prepared file, so a big phone clip is
+      // shrunk instead of refused.
+      let uploadFile = file;
+      let displayName = file.name;
+      if (isVideoFile(file)) {
+        const prepared = await prepareVideoAttachment(file, {
+          maxBytes: MAX,
+          tooLargeMessage: "Max file size is 20MB",
+        });
+        if (prepared.ok === false) return { error: prepared.error };
+        uploadFile = prepared.file;
+        if (prepared.compressed) displayName = prepared.file.name;
+      } else if (file.size > MAX) {
+        return { error: "Max file size is 20MB" };
+      }
+
+      const isVideo = isVideoFile(uploadFile);
+      const { ext, contentType } = isVideo
+        ? videoStorageMeta(uploadFile)
+        : {
+            ext: uploadFile.name.split(".").pop() || "bin",
+            contentType: uploadFile.type,
+          };
       const path = `${currentUserId}/${conversationId}/${Date.now()}-${Math.random()
         .toString(36)
         .slice(2)}.${ext}`;
 
       const { error: upErr } = await supabase.storage
         .from("chat-attachments")
-        .upload(path, file, { contentType: file.type, upsert: false });
+        .upload(path, uploadFile, { contentType, upsert: false });
       if (upErr) return { error: upErr.message };
 
-      const isImage = file.type.startsWith("image/");
-      const isVideo = file.type.startsWith("video/");
+      const isImage = uploadFile.type.startsWith("image/");
       const preview = isVideo
         ? "🎥 Video message"
         : isImage
@@ -716,9 +744,9 @@ export function useConversationMessages(
           // Store the storage path; we generate signed URLs on read so the
           // bucket can stay private.
           attachment_url: path,
-          attachment_name: file.name,
-          attachment_type: file.type,
-          attachment_size: file.size,
+          attachment_name: displayName,
+          attachment_type: contentType,
+          attachment_size: uploadFile.size,
         })
         .select("*")
         .single();

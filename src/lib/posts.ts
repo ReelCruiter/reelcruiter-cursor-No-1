@@ -23,7 +23,7 @@ import {
 import { isJobAcceptingApplications } from "@/lib/applications";
 import { postKindOf, type FeedCounts, type FeedSegment } from "@/lib/feedCards";
 import type { AuthorMeta, FeedFilters, SeekerPostMeta } from "@/lib/searchFilters";
-import { reportUploadStage } from "@/lib/videoUpload";
+import { reportUploadStage, videoStorageMeta } from "@/lib/videoUpload";
 import {
   resolvePreparedVideo,
   type VideoPreparationHandle,
@@ -313,11 +313,13 @@ export const dbRowToVideoPost = (
 };
 
 export async function uploadPostVideo(file: File, userId: string): Promise<{ url: string | null; error: string | null }> {
-  const ext = file.name.split(".").pop() || "mp4";
+  // Extension and content type come from the prepared file's real
+  // container, never from a raw name split or a codec-laden type.
+  const { ext, contentType } = videoStorageMeta(file);
   const path = `${userId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
   const { error } = await supabase.storage
     .from("post-videos")
-    .upload(path, file, { contentType: file.type, upsert: false });
+    .upload(path, file, { contentType, upsert: false });
   if (error) return { url: null, error: error.message };
   // Step 1.2: store the storage path; playback signs it on demand.
   return { url: path, error: null };

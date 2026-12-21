@@ -1107,9 +1107,23 @@ export function buildAiProfileSaveFields(
   if (ai.bio.trim() && resolveBioSaveAction(profile) === "save") {
     fields.bio = ai.bio;
   }
+  // Muhammad's rule (2026-12-21): fill only what is not done.
+  // Languages merge additively: existing ones stay, missing CV
+  // languages are added, capped at 8.
   const existingLanguages = Array.isArray(profile.languages) ? profile.languages : [];
-  if (existingLanguages.length === 0 && ai.languages.length > 0) {
-    fields.languages = ai.languages;
+  if (ai.languages.length > 0) {
+    const seen = new Set(existingLanguages.map((l) => l.toLowerCase().trim()));
+    const merged = [...existingLanguages];
+    for (const lang of ai.languages) {
+      const key = lang.toLowerCase().trim();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      merged.push(lang);
+      if (merged.length >= 8) break;
+    }
+    if (merged.length > existingLanguages.length) {
+      fields.languages = merged;
+    }
   }
   const existingLocation = typeof profile.location === "string" ? profile.location.trim() : "";
   if (!existingLocation && (ai.city || ai.country)) {

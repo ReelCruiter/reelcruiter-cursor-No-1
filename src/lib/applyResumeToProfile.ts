@@ -59,10 +59,13 @@ export function trimCvSummary(summary: string): string {
 }
 
 /**
- * Update 10 (Muhammad's decision): re-uploading a CV when one is
- * already stored ONLY replaces the file — no AI analysis, no bio /
- * skills / experiences changes. The full extraction flow runs only
- * on the first upload (no stored CV yet).
+ * Muhammad's rule (2026-12-21): it does not matter how many times
+ * the CV is uploaded; every upload fills only the areas that are
+ * not already done. This helper only tells whether a CV is already
+ * stored (for honest "CV replaced" wording); it no longer gates
+ * analysis. A stored CV with an empty bio, location, languages,
+ * skills or experiences still gets those areas filled on the next
+ * upload, which also recovers an interrupted first upload.
  */
 export function isCvReupload(resumeUrl: string | null | undefined): boolean {
   return Boolean(resumeUrl?.trim());
@@ -96,12 +99,10 @@ export function buildProfilePatchFromResume(
   if (parsed.name && !profile.name.trim()) {
     patch.name = parsed.name;
   }
-  // Update 10 (Muhammad's decision): the bio is written automatically
-  // only when it is empty (first upload). On re-upload, an existing
-  // bio — AI-written or hand-edited — is left completely untouched;
-  // the upload updates the CV file, skills and experiences only.
+  // Muhammad's rule (2026-12-21): the bio is written automatically
+  // only when it is empty or garbled, on any upload. A real
+  // existing bio, AI-written or hand-edited, is never overwritten.
   // Users who want a new bio edit it themselves in Edit Profile.
-  // A garbled placeholder does not count as an existing bio.
   const bioPresent = profile.bio.trim().length > 0 && !isGarbledBio(profile.bio);
   if (!bioPresent) {
     if (options?.aiBio?.trim()) {
@@ -126,18 +127,23 @@ export function buildProfilePatchFromResume(
     patch.country = country;
   }
 
-  // Languages fill only when the profile has none yet. AI languages
-  // win; the parsed CV languages are the fallback. Names map to the
-  // app's canonical spellings, capped at 8 like the picker.
-  if ((profile.languages ?? []).length === 0) {
-    const source =
-      options?.aiLanguages && options.aiLanguages.length > 0
-        ? options.aiLanguages
-        : (parsed.languages ?? []);
-    const languages = mapResumeLanguages(source);
-    if (languages.length > 0) {
-      patch.languages = languages;
-    }
+  // Languages (Muhammad's rule, 2026-12-21): a CV upload fills only
+  // the areas not already done, on every upload. Languages found in
+  // the CV that are not already on the profile are added; existing
+  // ones are never removed. AI languages win; the parsed CV
+  // languages are the fallback. Names map to the app's canonical
+  // spellings, capped at 8 like the picker.
+  const existingLanguages = profile.languages ?? [];
+  const languageSource =
+    options?.aiLanguages && options.aiLanguages.length > 0
+      ? options.aiLanguages
+      : (parsed.languages ?? []);
+  const mergedLanguages = mapResumeLanguages([
+    ...existingLanguages,
+    ...languageSource,
+  ]);
+  if (mergedLanguages.length > existingLanguages.length) {
+    patch.languages = mergedLanguages;
   }
 
   return patch;

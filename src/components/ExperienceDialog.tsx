@@ -11,7 +11,7 @@ import type { Experience } from "@/lib/models";
 import { useProfileStore } from "@/lib/profileStore";
 import { toast } from "sonner";
 import { uploadExperienceVideo } from "@/lib/experiences";
-import { checkVideoDuration, VIDEO_DURATION_HINT } from "@/lib/videoUpload";
+import { asVideoFile, checkVideoDuration, isVideoFile, VIDEO_DURATION_HINT } from "@/lib/videoUpload";
 import { SAVED_VIDEO_SUCCESS, type UploadProgressReporter } from "@/lib/videoUploadProgress";
 import { useVideoUpload } from "@/lib/useVideoUpload";
 import { useVideoPreparation } from "@/lib/useVideoPreparation";
@@ -131,14 +131,16 @@ const ExperienceDialog = ({ trigger, initial }: Props) => {
 
   const onVideo = async (f: File | null) => {
     if (!f) return;
-    if (!f.type.startsWith("video/")) return toast.error("Please choose a video file");
+    // Accept by extension too: some pickers report an empty type.
+    if (!isVideoFile(f)) return toast.error("Please choose a video file");
+    const file = asVideoFile(f);
     // Duration is probed up front; large files are compressed at save.
     setCheckingVideo(true);
-    const check = await checkVideoDuration(f);
+    const check = await checkVideoDuration(file);
     setCheckingVideo(false);
     if (check.ok === false) return toast.error(check.error);
-    setVideoFile(f);
-    const preview = URL.createObjectURL(f);
+    setVideoFile(file);
+    const preview = URL.createObjectURL(file);
     setLocalPreview(preview);
     // Mark videoUrl non-empty so the preview UI shows; real URL is set on save
     setForm((p) => ({ ...p, videoUrl: preview }));

@@ -58,16 +58,282 @@ export interface VideoProbeResult {
   height: number;
 }
 
-export function isDurationOverLimit(durationSeconds: number | null): boolean {
+/**
+ * Base MIME type without codec parameters, e.g. "video/webm".
+ * MediaRecorder outputs carry types like "video/webm;codecs=vp9,opus";
+ * storage and players want the plain container type.
+ */
+export function baseVideoMimeType(type: string | undefined | null): string {
+  const base = (type ?? "").split(";")[0].trim().toLowerCase();
+  return base.startsWith("video/") ? base : "video/mp4";
+}
+
+const VIDEO_EXTENSION_MIME: Record<string, string> = {
+  mp4: "video/mp4",
+  m4v: "video/x-m4v",
+  webm: "video/webm",
+  mov: "video/quicktime",
+  mkv: "video/x-matroska",
+  avi: "video/x-msvideo",
+  "3gp": "video/3gpp",
+  hevc: "video/hevc",
+  h265: "video/hevc",
+};
+
+/** Lowercase file extension without the dot, or "" when there is none. */
+export function videoFileExtension(name: string): string {
+  const match = /\.([a-z0-9]+)$/i.exec(name.trim());
+  return match ? match[1].toLowerCase() : "";
+}
+
+/**
+ * The video MIME type to trust for a picked file. Some Android
+ * pickers hand over files with an empty type; the extension is the
+ * fallback so a real MP4 is never rejected or mislabelled.
+ */
+export function inferVideoMimeType(
+  name: string,
+  type: string | undefined | null,
+): string {
+  const base = (type ?? "").split(";")[0].trim().toLowerCase();
+  if (base.startsWith("video/")) return base;
+  return VIDEO_EXTENSION_MIME[videoFileExtension(name)] ?? "";
+}
+
+/** True when the file looks like a video by type or by extension. */
+export function isVideoFile(file: Pick<File, "name" | "type">): boolean {
+  return inferVideoMimeType(file.name, file.type) !== "";
+}
+
+/**
+ * Return the file with a trustworthy video MIME type. Files whose
+ * type is missing or wrong get re-wrapped with the inferred type so
+ * every later stage (probe, compression, storage content type) sees
+ * the real container instead of "" or a guess.
+ */
+export function asVideoFile(file: File): File {
+  const inferred = inferVideoMimeType(file.name, file.type);
+  if (!inferred || file.type === inferred) return file;
+  return new File([file], file.name, {
+    type: inferred,
+    lastModified: file.lastModified,
+  });
+}
+
+/** File extension matching a prepared video file's real container. */
+export function preparedVideoExtension(file: Pick<File, "name" | "type">): string {
+  const fromName = videoFileExtension(file.name);
+  if (VIDEO_EXTENSION_MIME[fromName]) return fromName;
+  const subtype = baseVideoMimeType(file.type).split("/")[1];
+  if (subtype === "quicktime") return "mov";
+  if (subtype === "x-m4v") return "m4v";
+  return subtype || "mp4";
+}
+
+/**
+ * The storage extension and content type for a prepared video.
+ * Every upload path uses this so the stored object always matches
+ * the bytes: a WebM recording is never stored as .mp4, and codec
+ * parameters never leak into the content type.
+ */
+export function videoStorageMeta(file: Pick<File, "name" | "type">): {
+  ext: string;
+  contentType: string;
+} {
+  return {
+    ext: preparedVideoExtension(file),
+    contentType: baseVideoMimeType(file.type),
+  };
+}
+
+export function isDurationOverLimit(
+  durationSeconds: number | null,
+  maxSeconds: number = MAX_VIDEO_DURATION_SECONDS,
+): boolean {
   if (durationSeconds === null || !Number.isFinite(durationSeconds)) return false;
-  return durationSeconds > MAX_VIDEO_DURATION_SECONDS + DURATION_TOLERANCE_SECONDS;
+  return durationSeconds > maxSeconds + DURATION_TOLERANCE_SECONDS;
+}
+
+/** A duration worth trusting: finite and positive, else null. */
+export function usableDuration(raw: number): number | null {
+  return Number.isFinite(raw) && raw > 0 ? raw : null;
+}
+
+/** The slice of HTMLVideoElement the probe drives (fakeable in tests). */
+export interface ProbeVideoLike {
+  muted: boolean;
+  playsInline: boolean;
+  preload: string;
+  src: string;
+  duration: number;
+  videoWidth: number;
+  videoHeight: number;
+  readyState: number;
+  currentTime: number;
+  onloadedmetadata: (() => void) | null;
+  onloadeddata: (() => void) | null;
+  onseeked: (() => void) | null;
+  onerror: (() => void) | null;
+  ondurationchange: (() => void) | null;
+  play: () => Promise<void>;
+  pause: () => void;
+  removeAttribute: (name: string) => void;
+  load: () => void;
+  requestVideoFrameCallback?: (
+    callback: (now: number, metadata: unknown) => void,
+  ) => number;
+}
+
+export interface ProbeTimeouts {
+  metadataMs?: number;
+  durationResolveMs?: number;
+  seekMs?: number;
+  playMs?: number;
+}
+
+const waitFor = (
+  register: (done: (ok: boolean) => void) => void,
+  timeoutMs: number,
+  onTimeout: () => boolean,
+): Promise<boolean> =>
+  new Promise((resolve) => {
+    let settled = false;
+    const done = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      resolve(ok);
+    };
+    register(done);
+    setTimeout(() => done(onTimeout()), timeoutMs);
+  });
+
+/**
+ * Probe one video element: duration and dimensions from metadata,
+ * plus a real decode test. Metadata alone is not proof of
+ * playability (an HEVC file can report dimensions in a browser with
+ * no HEVC decoder), so the probe requires decoded data.
+ *
+ * Recorder files (MediaRecorder WebM/MP4, including this app's own
+ * compression output) need tolerant handling: they often report an
+ * infinite duration until something seeks near the end, and a seek
+ * to an early frame may never produce decoded data even though the
+ * file plays perfectly from the start. The probe therefore resolves
+ * the duration with an end-seek when needed, and falls back to a
+ * short muted play() when the seek test is inconclusive, instead of
+ * misjudging a playable recording as unplayable.
+ */
+export async function probeVideoElement(
+  video: ProbeVideoLike,
+  timeouts: ProbeTimeouts = {},
+): Promise<VideoProbeResult> {
+  const fallback: VideoProbeResult = {
+    durationSeconds: null,
+    playable: false,
+    width: 0,
+    height: 0,
+  };
+  const metadataMs = timeouts.metadataMs ?? 10_000;
+  const durationResolveMs = timeouts.durationResolveMs ?? 1_500;
+  const seekMs = timeouts.seekMs ?? 2_500;
+  const playMs = timeouts.playMs ?? 1_500;
+
+  const metadata = await waitFor(
+    (done) => {
+      video.onloadedmetadata = () => done(true);
+      video.onerror = () => done(false);
+    },
+    metadataMs,
+    () => false,
+  );
+  if (!metadata) return fallback;
+
+  const width = video.videoWidth;
+  const height = video.videoHeight;
+
+  // Resolve the duration. Recorder containers report Infinity until
+  // a seek towards the end forces the browser to scan the file.
+  let durationSeconds = usableDuration(video.duration);
+  if (durationSeconds === null) {
+    const resolved = await waitFor(
+      (done) => {
+        video.ondurationchange = () =>
+          done(usableDuration(video.duration) !== null);
+        video.onerror = () => done(false);
+        try {
+          video.currentTime = 1e7;
+        } catch {
+          done(false);
+        }
+      },
+      durationResolveMs,
+      () => usableDuration(video.duration) !== null,
+    );
+    if (resolved) durationSeconds = usableDuration(video.duration);
+  }
+
+  if (!width || !height) {
+    return { durationSeconds, playable: false, width, height };
+  }
+
+  // Decode test 1: seek to an early frame and wait for decoded data.
+  let playable = video.readyState >= 2;
+  if (!playable) {
+    playable = await waitFor(
+      (done) => {
+        video.onseeked = () => done(video.readyState >= 2);
+        video.onloadeddata = () => done(video.readyState >= 2);
+        video.onerror = () => done(false);
+        try {
+          video.currentTime = Math.min(0.1, (durationSeconds ?? 1) / 2);
+        } catch {
+          done(video.readyState >= 2);
+        }
+      },
+      seekMs,
+      () => video.readyState >= 2,
+    );
+  }
+
+  // Decode test 2: recorder files can fail the seek test while
+  // playing fine. A short muted play that produces a frame (or
+  // advances the clock) is real decode proof.
+  if (!playable) {
+    playable = await waitFor(
+      (done) => {
+        video.onloadeddata = () => done(video.readyState >= 2);
+        video.onerror = () => done(false);
+        try {
+          video.currentTime = 0;
+        } catch {
+          /* keep going: play from wherever the clock is */
+        }
+        video.requestVideoFrameCallback?.(() => done(true));
+        video
+          .play()
+          .then(() => {
+            if (video.readyState >= 2 || video.currentTime > 0.05) {
+              done(true);
+            }
+          })
+          .catch(() => {
+            /* blocked play() proves nothing either way */
+          });
+      },
+      playMs,
+      () => video.readyState >= 2 || video.currentTime > 0.05,
+    );
+    try {
+      video.pause();
+    } catch {}
+  }
+
+  return { durationSeconds, playable, width, height };
 }
 
 /**
  * Probe a video file: duration and dimensions from metadata, plus a
- * real decode test. Metadata alone is not proof of playability (an
- * HEVC file can report dimensions in a browser with no HEVC decoder),
- * so the probe seeks to an early frame and requires decoded data.
+ * real decode test (see probeVideoElement for the recorder-file
+ * handling).
  */
 export async function probeVideoFile(file: File): Promise<VideoProbeResult> {
   const fallback: VideoProbeResult = {
@@ -78,66 +344,23 @@ export async function probeVideoFile(file: File): Promise<VideoProbeResult> {
   };
   if (typeof document === "undefined") return fallback;
 
-  const url = URL.createObjectURL(file);
+  let url = "";
   const video = document.createElement("video");
-  video.muted = true;
-  video.playsInline = true;
-  video.preload = "auto";
-  video.src = url;
-
-  const cleanup = () => {
-    try { URL.revokeObjectURL(url); } catch {}
-    try { video.pause(); video.removeAttribute("src"); video.load(); } catch {}
-  };
-
   try {
-    const metadata = await new Promise<boolean>((resolve) => {
-      let settled = false;
-      const done = (ok: boolean) => {
-        if (settled) return;
-        settled = true;
-        resolve(ok);
-      };
-      video.onloadedmetadata = () => done(true);
-      video.onerror = () => done(false);
-      setTimeout(() => done(false), 10_000);
-    });
-    if (!metadata) return fallback;
+    url = URL.createObjectURL(file);
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = "auto";
+    video.src = url;
 
-    const rawDuration = video.duration;
-    const durationSeconds =
-      Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : null;
-    const width = video.videoWidth;
-    const height = video.videoHeight;
-    if (!width || !height) {
-      return { durationSeconds, playable: false, width, height };
-    }
-
-    // Decode test: seek to an early frame and wait for decoded data.
-    const playable = await new Promise<boolean>((resolve) => {
-      let settled = false;
-      const done = (ok: boolean) => {
-        if (settled) return;
-        settled = true;
-        resolve(ok);
-      };
-      if (video.readyState >= 2) return done(true);
-      video.onseeked = () => done(video.readyState >= 2);
-      video.onloadeddata = () => done(video.readyState >= 2);
-      video.onerror = () => done(false);
-      setTimeout(() => done(video.readyState >= 2), 4_000);
-      try {
-        video.currentTime = Math.min(0.1, (durationSeconds ?? 1) / 2);
-      } catch {
-        done(video.readyState >= 2);
-      }
-    });
-
-    return { durationSeconds, playable, width, height };
+    return await probeVideoElement(video as unknown as ProbeVideoLike);
   } catch {
     return fallback;
   } finally {
-    cleanup();
+    if (url) {
+      try { URL.revokeObjectURL(url); } catch {}
+    }
+    try { video.pause(); video.removeAttribute("src"); video.load(); } catch {}
   }
 }
 
@@ -183,6 +406,13 @@ export type PrepareVideoResult =
 export interface PrepareVideoDeps {
   probe?: (file: File) => Promise<VideoProbeResult>;
   compress?: typeof compressVideoFile;
+  /**
+   * Duration cap in seconds. Defaults to the 60 second Reelcruiter
+   * cap; pass null for paths with no duration policy of their own
+   * (chat and support attachments), where compression and format
+   * conversion still apply.
+   */
+  maxDurationSeconds?: number | null;
 }
 
 /**
@@ -202,7 +432,14 @@ export async function prepareVideoForUpload(
   reporter?.reportVideoSize({ originalBytes: file.size });
   const probed = await probe(file);
 
-  if (isDurationOverLimit(probed.durationSeconds)) {
+  const maxDurationSeconds =
+    deps.maxDurationSeconds === undefined
+      ? MAX_VIDEO_DURATION_SECONDS
+      : deps.maxDurationSeconds;
+  if (
+    maxDurationSeconds !== null &&
+    isDurationOverLimit(probed.durationSeconds, maxDurationSeconds)
+  ) {
     return { ok: false, error: VIDEO_TOO_LONG_MESSAGE };
   }
 
@@ -269,4 +506,37 @@ export function reportUploadStage(
   sizeBytes: number,
 ): void {
   reporter?.setStage("uploading", { expectedMs: expectedUploadMs(sizeBytes) });
+}
+
+export interface PrepareVideoAttachmentOptions {
+  /** Cap applied to the prepared file, in bytes. */
+  maxBytes: number;
+  /** Exact error returned when the prepared file is still over the cap. */
+  tooLargeMessage: string;
+  deps?: PrepareVideoDeps;
+}
+
+/**
+ * Prepare a video that travels as an attachment (chat messages,
+ * support tickets). Attachments have no 60 second policy, but they
+ * get the same treatment as every other video in the app: probe,
+ * compress large files, convert formats this browser cannot decode,
+ * verify the output, and only then apply the attachment size cap to
+ * the prepared file. A 70MB phone clip becomes a small playable
+ * video instead of a flat rejection, and an HEVC clip arrives
+ * playable for the person on the other side.
+ */
+export async function prepareVideoAttachment(
+  file: File,
+  options: PrepareVideoAttachmentOptions,
+): Promise<PrepareVideoResult> {
+  const prepared = await prepareVideoForUpload(asVideoFile(file), undefined, {
+    ...options.deps,
+    maxDurationSeconds: null,
+  });
+  if (prepared.ok === false) return prepared;
+  if (prepared.file.size > options.maxBytes) {
+    return { ok: false, error: options.tooLargeMessage };
+  }
+  return prepared;
 }

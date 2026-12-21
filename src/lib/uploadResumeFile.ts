@@ -20,8 +20,8 @@ export interface UploadResumeOutcome {
   /** A blurred preview copy (contact line hidden) was stored. */
   phoneBlurred: boolean;
   error?: string;
-  /** True when an existing CV was replaced file-only (Update 10):
-   * no analysis ran and no profile details changed. */
+  /** True when the upload filled nothing new (every area was
+   * already done), so only the CV file and preview copy changed. */
   replacedOnly?: boolean;
 }
 
@@ -93,35 +93,16 @@ export async function uploadResumeFile(
   };
 
   try {
-    // Update 10 (Muhammad's decision): re-uploading a CV only
-    // replaces the file. No AI analysis, no bio/skills/experiences
-    // changes, no dialog — profile details stay exactly as they are.
-    if (reupload) {
-      const { uploadFile, blurredFile, phoneBlurred } = await processFile();
-      const url = await fileToDataUrl(uploadFile);
-      const blurredUrl = blurredFile ? await fileToDataUrl(blurredFile) : "";
-      updateProfile({
-        resumeUrl: url,
-        resumeBlurredUrl: blurredUrl,
-        resumeName: uploadFile.name,
-      });
-      const save = await saveProfileToDb();
-      if (save.error) {
-        await useProfileStore.getState().loadProfileFromDb();
-        if (showToasts && toastId) toast.error(save.error, { id: toastId });
-        return { filled: emptyResult, phoneBlurred, error: save.error, replacedOnly: true };
-      }
-      if (showToasts && toastId) {
-        toast.success(
-          phoneBlurred
-            ? "CV replaced. Preview copy hides your contact details."
-            : "CV replaced.",
-          { id: toastId }
-        );
-      }
-      return { filled: emptyResult, phoneBlurred, replacedOnly: true };
-    }
-
+    // Muhammad's rule (2026-12-21): every CV upload runs the fill
+    // pipeline, first upload or re-upload alike, but it only fills
+    // the areas that are not already done. A real bio is never
+    // overwritten, location fills only its empty parts, and
+    // languages, skills and experiences only gain missing entries.
+    // When everything is already done the upload simply replaces
+    // the file and preview copy. This also recovers an interrupted
+    // first upload: a saved CV with empty areas gets them filled
+    // on the next upload.
+    //
     // Sequencing (2026-12-21): parse first, then SAVE the file and
     // profile, then analyse. Analysis always runs with the stored
     // CV path available, so when the browser extracted too little
@@ -199,11 +180,30 @@ export async function uploadResumeFile(
       }
       if (phoneBlurred) parts.push("contact details hidden in preview");
 
-      {
-        // Update 10: a filled bio is a success, never an
-        // "unavailable" error. resumeBioMessage picks the honest
-        // wording from bioSource; error tone is kept only for real
-        // failures (auth / missing CV).
+      const filledAny =
+        filled.bio ||
+        filled.name ||
+        filled.location ||
+        filled.skills > 0 ||
+        filled.experiences > 0 ||
+        (filled.languages ?? 0) > 0;
+
+      if (!filledAny && !filled.aiError) {
+        // Everything was already done: the upload only replaced
+        // the CV file and its preview copy. Say exactly that.
+        toast.success(
+          reupload
+            ? phoneBlurred
+              ? "CV replaced. Preview copy hides your contact details."
+              : "CV replaced."
+            : "CV saved to your profile.",
+          { id: toastId }
+        );
+      } else {
+        // A filled bio is a success, never an "unavailable" error.
+        // resumeBioMessage picks the honest wording from
+        // bioSource; error tone is kept only for real failures
+        // (auth / missing CV).
         const bioSource =
           filled.bioSource ??
           (filled.bio ? (filled.aiSource === "ai" ? "ai" : "cv_summary") : "none");
@@ -226,7 +226,14 @@ export async function uploadResumeFile(
       }
     }
 
-    return { filled, phoneBlurred };
+    const filledAnything =
+      filled.bio ||
+      filled.name ||
+      filled.location ||
+      filled.skills > 0 ||
+      filled.experiences > 0 ||
+      (filled.languages ?? 0) > 0;
+    return { filled, phoneBlurred, replacedOnly: !filledAnything };
   } catch {
     const message = "Resume added, but we could not read it. Try a text-based PDF.";
     if (showToasts && toastId) toast.error(message, { id: toastId });

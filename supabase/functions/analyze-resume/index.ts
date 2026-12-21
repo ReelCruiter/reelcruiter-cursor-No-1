@@ -862,9 +862,23 @@ function buildAiProfileSaveFields(
   if (ai.bio.trim() && resolveBioSaveAction(profile) === "save") {
     fields.bio = ai.bio;
   }
+  // Muhammad's rule (2026-12-21): fill only what is not done.
+  // Languages merge additively: existing ones stay, missing CV
+  // languages are added, capped at 8.
   const existingLanguages = Array.isArray(profile.languages) ? profile.languages : [];
-  if (existingLanguages.length === 0 && ai.languages.length > 0) {
-    fields.languages = ai.languages;
+  if (ai.languages.length > 0) {
+    const seen = new Set(existingLanguages.map((l) => l.toLowerCase().trim()));
+    const merged = [...existingLanguages];
+    for (const lang of ai.languages) {
+      const key = lang.toLowerCase().trim();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      merged.push(lang);
+      if (merged.length >= 8) break;
+    }
+    if (merged.length > existingLanguages.length) {
+      fields.languages = merged;
+    }
   }
   const existingLocation = typeof profile.location === "string" ? profile.location.trim() : "";
   if (!existingLocation && (ai.city || ai.country)) {
@@ -1469,23 +1483,25 @@ async function saveCvExperiences(
   }
 }
 
-/** Extract plain text from PDF bytes (fallback path only). */
+/**
+ * Extract plain text from PDF bytes (fallback path only).
+ *
+ * Uses unpdf, a pdfjs build packaged for edge runtimes. The
+ * previous direct pdfjs import set a worker URL that the Deno
+ * runtime could not load ("Setting up fake worker failed: Module
+ * not found"), so stored-CV extraction always failed and the AI
+ * never ran for uploads whose browser extraction came up short.
+ * unpdf bundles its worker and runs in Deno with no extra setup.
+ * Verified locally with Deno against real CV PDFs.
+ */
 async function extractTextFromPdfBytes(bytes: Uint8Array): Promise<string> {
-  const pdfjs = await import("https://esm.sh/pdfjs-dist@4.2.67/build/pdf.mjs");
-  pdfjs.GlobalWorkerOptions.workerSrc =
-    "https://esm.sh/pdfjs-dist@4.2.67/build/pdf.worker.mjs";
-  const doc = await pdfjs.getDocument({ data: bytes }).promise;
-  const pages: string[] = [];
-  for (let i = 1; i <= doc.numPages; i++) {
-    const page = await doc.getPage(i);
-    const content = await page.getTextContent();
-    pages.push(
-      content.items
-        .map((item: { str?: string }) => (typeof item.str === "string" ? item.str : ""))
-        .join(" ")
-    );
-  }
-  return pages.join("\n").replace(/\s+/g, " ").trim();
+  const { extractText, getDocumentProxy } = await import(
+    "https://esm.sh/unpdf@0.12.1"
+  );
+  const pdf = await getDocumentProxy(new Uint8Array(bytes));
+  const { text } = await extractText(pdf, { mergePages: true });
+  const merged = Array.isArray(text) ? text.join("\n") : text;
+  return merged.replace(/\s+/g, " ").trim();
 }
 
 Deno.serve(async (req) => {
