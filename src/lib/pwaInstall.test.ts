@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   INSTALL_MIN_INTERVAL_MS,
   INSTALL_PROMPT_DELAY_MS,
+  detectInstallPlatform,
   isIosSafari,
   isShownWithinLastDay,
   isStandaloneMode,
+  manualInstallSteps,
   parseLastShownAt,
   shouldShowInstallPrompt,
+  shouldShowSettingsInstallEntry,
   type InstallPromptInput,
 } from "@/lib/pwaInstall";
 
@@ -137,6 +140,88 @@ describe("isIosSafari", () => {
     expect(
       isIosSafari("Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 Chrome/120"),
     ).toBe(false);
+  });
+});
+
+describe("Settings install entry", () => {
+  it("shows without a captured install prompt, so in-app browsers keep an install path", () => {
+    // The entry decision takes no prompt input at all: a
+    // browser that never fires beforeinstallprompt must not
+    // hide the entry.
+    expect(
+      shouldShowSettingsInstallEntry({ standalone: false, installed: false }),
+    ).toBe(true);
+  });
+
+  it("hides once installed (standalone or appinstalled)", () => {
+    expect(
+      shouldShowSettingsInstallEntry({ standalone: true, installed: false }),
+    ).toBe(false);
+    expect(
+      shouldShowSettingsInstallEntry({ standalone: false, installed: true }),
+    ).toBe(false);
+    expect(
+      shouldShowSettingsInstallEntry({ standalone: true, installed: true }),
+    ).toBe(false);
+  });
+});
+
+describe("detectInstallPlatform", () => {
+  it("detects iOS, Android, desktop and unknown agents", () => {
+    expect(
+      detectInstallPlatform(
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
+      ),
+    ).toBe("ios");
+    expect(
+      detectInstallPlatform(
+        "Mozilla/5.0 (Linux; Android 14; SM-F956B) AppleWebKit/537.36 Chrome/120 Mobile",
+      ),
+    ).toBe("android");
+    expect(
+      detectInstallPlatform(
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120",
+      ),
+    ).toBe("desktop");
+    expect(
+      detectInstallPlatform(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15",
+        0,
+      ),
+    ).toBe("desktop");
+    expect(detectInstallPlatform("SomeUnknownAgent/1.0")).toBe("other");
+  });
+});
+
+describe("manualInstallSteps", () => {
+  it("gives the iOS Share route", () => {
+    const steps = manualInstallSteps("ios");
+    expect(steps[0]).toContain("Share");
+    expect(steps.join(" ")).toContain("Add to Home Screen");
+  });
+
+  it("gives the Android Chrome menu route", () => {
+    const steps = manualInstallSteps("android");
+    expect(steps[0]).toContain("three dots menu");
+    expect(steps.join(" ")).toContain("Add to Home screen");
+  });
+
+  it("gives the desktop install icon route", () => {
+    const steps = manualInstallSteps("desktop");
+    expect(steps[0]).toContain("install icon in the address bar");
+    expect(steps.join(" ")).toContain("Install ReelCruiter");
+  });
+
+  it("falls back to generic menu steps and never uses em-dashes", () => {
+    for (const platform of ["ios", "android", "desktop", "other"] as const) {
+      const steps = manualInstallSteps(platform);
+      expect(steps.length).toBeGreaterThanOrEqual(3);
+      for (const step of steps) {
+        expect(step).not.toContain("—");
+        expect(step).not.toContain("–");
+      }
+    }
+    expect(manualInstallSteps("other")[0]).toContain("browser menu");
   });
 });
 

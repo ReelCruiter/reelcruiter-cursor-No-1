@@ -49,7 +49,12 @@ import { toast } from "sonner";
 import InviteDialog from "@/components/InviteDialog";
 import ModeSwitcher from "@/components/ModeSwitcher";
 import { promptInstall, usePwaInstallStore } from "@/lib/pwaInstallStore";
-import { isIosSafari, isStandaloneMode } from "@/lib/pwaInstall";
+import {
+  detectInstallPlatform,
+  isStandaloneMode,
+  manualInstallSteps,
+  shouldShowSettingsInstallEntry,
+} from "@/lib/pwaInstall";
 
 const Settings = () => {
   const navigate = useNavigate();
@@ -101,10 +106,14 @@ const Settings = () => {
     };
   }, []);
 
-  // PWA install entry: only where installing is possible.
+  // PWA install entry: always available until the app is
+  // installed. With a captured native prompt it installs in
+  // one tap; without one (many in-app browsers never fire
+  // beforeinstallprompt) it shows manual steps instead, so
+  // every user has a working install path.
   const deferredPrompt = usePwaInstallStore((s) => s.deferredPrompt);
   const appInstalled = usePwaInstallStore((s) => s.installed);
-  const iosSafari = isIosSafari(
+  const installPlatform = detectInstallPlatform(
     navigator.userAgent,
     navigator.maxTouchPoints ?? 0,
   );
@@ -114,13 +123,22 @@ const Settings = () => {
     navigatorStandalone: (navigator as Navigator & { standalone?: boolean })
       .standalone,
   });
-  const showInstallSection =
-    !runningStandalone && !appInstalled && (Boolean(deferredPrompt) || iosSafari);
+  const showInstallSection = shouldShowSettingsInstallEntry({
+    standalone: runningStandalone,
+    installed: appInstalled,
+  });
+  const [showInstallSteps, setShowInstallSteps] = useState(false);
 
   const handleInstallApp = async () => {
+    if (!deferredPrompt) {
+      setShowInstallSteps((open) => !open);
+      return;
+    }
     const outcome = await promptInstall();
     if (outcome === "accepted") {
       toast.success("ReelCruiter added to your home screen");
+    } else if (outcome === "unavailable") {
+      setShowInstallSteps(true);
     }
   };
 
@@ -359,18 +377,30 @@ const Settings = () => {
                 <div className="min-w-0">
                   <p className="font-medium text-card-foreground">Install app</p>
                   <p className="text-xs text-muted-foreground leading-relaxed">
-                    {deferredPrompt
-                      ? "Add ReelCruiter to your home screen for one tap access."
-                      : "Tap Share, then Add to Home Screen."}
+                    Add ReelCruiter to your home screen for one tap access.
                   </p>
                 </div>
               </div>
-              {deferredPrompt && (
-                <Button size="sm" onClick={handleInstallApp} className="flex-shrink-0">
-                  Install
-                </Button>
-              )}
+              <Button size="sm" onClick={handleInstallApp} className="flex-shrink-0">
+                {deferredPrompt ? "Install" : "How to install"}
+              </Button>
             </div>
+            {!deferredPrompt && showInstallSteps && (
+              <div className="px-4 pb-4">
+                <p className="text-sm font-medium text-card-foreground">
+                  Add ReelCruiter to your home screen
+                </p>
+                <ol className="mt-2 list-decimal space-y-1 pl-5 text-xs leading-relaxed text-muted-foreground">
+                  {manualInstallSteps(installPlatform).map((step) => (
+                    <li key={step}>{step}</li>
+                  ))}
+                </ol>
+                <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                  Once it is added, ReelCruiter opens with one tap, just like
+                  an app.
+                </p>
+              </div>
+            )}
           </Section>
         )}
 

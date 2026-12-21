@@ -167,6 +167,25 @@ describe("InstallPromptBanner", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("appears when the install prompt event arrives late, after the minute of use", () => {
+    // No prompt captured yet: the banner has nothing to offer.
+    render(<InstallPromptBanner />);
+    passAMinute();
+    expect(
+      screen.queryByText("Add ReelCruiter to your home screen"),
+    ).not.toBeInTheDocument();
+
+    // Chrome fires beforeinstallprompt late; the banner must
+    // pick it up without a reload or another minute of waiting.
+    act(() => {
+      usePwaInstallStore.setState({ deferredPrompt: fakePromptEvent() });
+    });
+    expect(
+      screen.getByText("Add ReelCruiter to your home screen"),
+    ).toBeInTheDocument();
+    expect(localStorage.getItem(INSTALL_LAST_SHOWN_KEY)).not.toBeNull();
+  });
+
   it("stops once installed", () => {
     usePwaInstallStore.setState({
       deferredPrompt: fakePromptEvent(),
