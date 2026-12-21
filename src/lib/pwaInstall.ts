@@ -79,3 +79,63 @@ export function isStandaloneMode(input: {
 }): boolean {
   return input.displayModeStandalone || input.navigatorStandalone === true;
 }
+
+/**
+ * The Settings "Install app" entry is the guaranteed install
+ * path: it shows for every signed-in user who has not
+ * installed yet, even when the browser never fired
+ * beforeinstallprompt (in-app browsers often never do). It
+ * hides only once the app is installed.
+ */
+export function shouldShowSettingsInstallEntry(input: {
+  standalone: boolean;
+  installed: boolean;
+}): boolean {
+  return !input.standalone && !input.installed;
+}
+
+export type InstallPlatform = "ios" | "android" | "desktop" | "other";
+
+export function detectInstallPlatform(
+  userAgent: string,
+  maxTouchPoints = 0,
+): InstallPlatform {
+  if (isIosSafari(userAgent, maxTouchPoints)) return "ios";
+  if (/Android/.test(userAgent)) return "android";
+  if (/Windows|Macintosh|Linux|X11|CrOS/.test(userAgent)) return "desktop";
+  return "other";
+}
+
+/**
+ * Plain steps for installing by hand when the browser gives
+ * no native install prompt. Shown from the Settings entry so
+ * every user has a working route to the home screen.
+ */
+export function manualInstallSteps(platform: InstallPlatform): string[] {
+  switch (platform) {
+    case "ios":
+      return [
+        "Tap the Share button in Safari.",
+        "Scroll down and tap Add to Home Screen.",
+        "Tap Add to confirm.",
+      ];
+    case "android":
+      return [
+        "Tap the three dots menu in Chrome.",
+        "Tap Add to Home screen (or Install app).",
+        "Tap Add to confirm.",
+      ];
+    case "desktop":
+      return [
+        "Click the install icon in the address bar, or open the browser menu.",
+        "Choose Install ReelCruiter (or Add to Home screen).",
+        "Click Install to confirm.",
+      ];
+    default:
+      return [
+        "Open your browser menu.",
+        "Choose Add to Home screen or Install app.",
+        "Confirm to add ReelCruiter.",
+      ];
+  }
+}
