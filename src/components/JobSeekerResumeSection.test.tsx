@@ -4,10 +4,11 @@ import JobSeekerResumeSection from "@/components/JobSeekerResumeSection";
 import { useProfileStore } from "@/lib/profileStore";
 
 /**
- * Candidate CV section (2026-12-21): seekers look for CV upload
- * under Upload, so the same CV flow lives there with clear wording.
- * Other signed-in people read the public view with phone and email
- * hidden; only an employer the candidate applies to sees them.
+ * Candidate CV section (2026-12-21): the CV flow lives on the
+ * profile and in Edit Profile only; the Upload page shows no CV
+ * card. Other signed-in people read the public view with phone
+ * and email hidden; only an employer the candidate applies to
+ * sees them.
  */
 
 vi.mock("@/integrations/supabase/client", () => ({
@@ -54,24 +55,24 @@ beforeEach(() => {
   setResume("");
 });
 
-describe("JobSeekerResumeSection upload variant", () => {
-  it("shows the Your CV card with Upload your CV when no CV exists", () => {
-    render(<JobSeekerResumeSection variant="upload" />);
+describe("JobSeekerResumeSection profile variant", () => {
+  it("shows the Your CV card with Upload PDF when no CV exists", () => {
+    render(<JobSeekerResumeSection variant="profile" />);
     expect(screen.getByText("Your CV")).toBeInTheDocument();
     expect(
       screen.getByText("People can read your CV. Your phone and email stay hidden."),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Upload your CV/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Upload PDF/ })).toBeInTheDocument();
     // The blur toggle and repeated hidden-details card are gone.
     expect(screen.queryByText("Blur phone number on CV")).not.toBeInTheDocument();
     expect(screen.queryByText("Your contact details stay hidden")).not.toBeInTheDocument();
     expect(screen.queryByText("Employer preview")).not.toBeInTheDocument();
   });
 
-  it("offers Update your CV when a CV is already stored", () => {
+  it("offers Replace PDF when a CV is already stored", () => {
     setResume("https://example.com/cv.pdf");
-    render(<JobSeekerResumeSection variant="upload" />);
-    expect(screen.getByRole("button", { name: /Update your CV/ })).toBeInTheDocument();
+    render(<JobSeekerResumeSection variant="profile" />);
+    expect(screen.getByRole("button", { name: /Replace PDF/ })).toBeInTheDocument();
     expect(screen.getByText("Live on your profile")).toBeInTheDocument();
   });
 
