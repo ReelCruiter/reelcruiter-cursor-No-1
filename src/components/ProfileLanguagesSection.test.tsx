@@ -7,13 +7,13 @@ describe("ProfileLanguagesSection", () => {
     render(
       <ProfileLanguagesSection
         languages={["Dutch", "Urdu"]}
-        availability="two_weeks"
+        availability="immediate"
       />,
     );
     expect(screen.getByText("Languages and availability")).toBeInTheDocument();
     expect(screen.getByText("Dutch")).toBeInTheDocument();
     expect(screen.getByText("Urdu")).toBeInTheDocument();
-    expect(screen.getByText("Availability: Within 2 weeks")).toBeInTheDocument();
+    expect(screen.getByText("Availability: Can start immediately")).toBeInTheDocument();
   });
 
   it("renders nothing when languages and availability are empty", () => {

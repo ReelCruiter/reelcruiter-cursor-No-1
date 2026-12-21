@@ -40,13 +40,35 @@ export const EMPTY_FILTERS: FeedFilters = {
 
 export const DISTANCE_OPTIONS = [10, 25, 50] as const;
 
-export const AVAILABILITY_OPTIONS = [
+/**
+ * Options in the Edit Profile "When can you start?" picker. The
+ * relative windows ("Within 2 weeks", "Within a month") were removed
+ * on 2026-12-21: they go stale and never update, while an exact date
+ * always tells employers when someone can really start. No real
+ * users had picked them, so the stored values were removed entirely
+ * (migration 20261221090000); any leftover value reads as unset.
+ */
+export const AVAILABILITY_PICKER_OPTIONS = [
+  { value: "immediate", label: "Can start immediately" },
+  { value: "from_date", label: "Choose a date" },
+  { value: "flexible", label: "Flexible" },
+] as const;
+
+/**
+ * Employer-side availability filter options. The window labels stay
+ * because they describe how soon the employer needs someone: a
+ * candidate whose chosen date falls inside the window matches.
+ * They are filter windows only, never stored profile values.
+ */
+export const AVAILABILITY_FILTER_OPTIONS = [
   { value: "immediate", label: "Can start immediately" },
   { value: "two_weeks", label: "Within 2 weeks" },
   { value: "one_month", label: "Within a month" },
-  { value: "from_date", label: "From a date" },
   { value: "flexible", label: "Flexible" },
 ] as const;
+
+/** Every stored availability value with its display label. */
+export const AVAILABILITY_OPTIONS = AVAILABILITY_PICKER_OPTIONS;
 
 export function availabilityLabel(value: string | null | undefined): string {
   return AVAILABILITY_OPTIONS.find((o) => o.value === value)?.label ?? "";
@@ -82,7 +104,7 @@ export function formatAvailabilityDate(value: string | null | undefined): string
  * Display label for a candidate's availability. A from_date in the
  * future names the exact day ("Available from 5 January 2027") so
  * employers never have to guess; a date that has arrived reads
- * "Available now". Legacy values keep their original labels.
+ * "Available now". Removed values read as unset.
  */
 export function availabilityDisplayLabel(
   value: string | null | undefined,
@@ -91,7 +113,7 @@ export function availabilityDisplayLabel(
 ): string {
   if (value === "from_date") {
     const parsed = parseAvailabilityDate(date);
-    if (!parsed) return "From a date";
+    if (!parsed) return "Choose a date";
     if (startOfDay(parsed) <= startOfDay(now)) return "Available now";
     return `Available from ${formatAvailabilityDate(date)}`;
   }
@@ -112,6 +134,9 @@ export function availabilityMatches(
   now: Date = new Date()
 ): boolean {
   if (!filterValue) return true;
+  // Removed stored values (two_weeks, one_month) count as unset:
+  // they never match a filter, not even their old window.
+  if (candidateValue === "two_weeks" || candidateValue === "one_month") return false;
   if ((candidateValue ?? "") === filterValue) return true;
   if (candidateValue !== "from_date") return false;
   const parsed = parseAvailabilityDate(candidateDate);

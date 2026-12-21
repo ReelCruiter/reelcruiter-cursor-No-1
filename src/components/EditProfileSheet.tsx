@@ -35,7 +35,7 @@ import { useVideoUpload } from "@/lib/useVideoUpload";
 import VideoUploadProgress from "@/components/VideoUploadProgress";
 import { PROFILE_INTRO_VIDEO_GUIDANCE } from "@/lib/uploadVideoGuidance";
 import {
-  AVAILABILITY_OPTIONS,
+  AVAILABILITY_PICKER_OPTIONS,
   availabilityDisplayLabel,
   availabilitySelectionPatch,
 } from "@/lib/searchFilters";
@@ -524,7 +524,7 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="not_set">Not set</SelectItem>
-                  {AVAILABILITY_OPTIONS.map((o) => (
+                  {AVAILABILITY_PICKER_OPTIONS.map((o) => (
                     <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
                   ))}
                 </SelectContent>

@@ -15,6 +15,8 @@ import {
   availabilityDisplayLabel,
   availabilityMatches,
   availabilitySelectionPatch,
+  AVAILABILITY_FILTER_OPTIONS,
+  AVAILABILITY_PICKER_OPTIONS,
   type FilterablePost,
 } from "./searchFilters";
 
@@ -82,12 +84,12 @@ describe("post filters", () => {
   });
 
   it("applies availability and language from the author profile", () => {
-    const author = { languages: ["English"], availability: "two_weeks", hasIntroVideo: false };
-    expect(
-      postMatchesFilters(waiterPost, { ...EMPTY_FILTERS, availability: "two_weeks" }, author, "")
-    ).toBe(true);
+    const author = { languages: ["English"], availability: "immediate", hasIntroVideo: false };
     expect(
       postMatchesFilters(waiterPost, { ...EMPTY_FILTERS, availability: "immediate" }, author, "")
+    ).toBe(true);
+    expect(
+      postMatchesFilters(waiterPost, { ...EMPTY_FILTERS, availability: "flexible" }, author, "")
     ).toBe(false);
     expect(
       postMatchesFilters(waiterPost, { ...EMPTY_FILTERS, language: "english" }, author, "")
@@ -179,18 +181,42 @@ describe("availability start date", () => {
     expect(availabilityDisplayLabel("from_date", "2026-12-01", now)).toBe("Available now");
   });
 
-  it("falls back to From a date when no date is stored", () => {
-    expect(availabilityDisplayLabel("from_date", null, now)).toBe("From a date");
-    expect(availabilityDisplayLabel("from_date", "", now)).toBe("From a date");
+  it("falls back to Choose a date when no date is stored", () => {
+    expect(availabilityDisplayLabel("from_date", null, now)).toBe("Choose a date");
+    expect(availabilityDisplayLabel("from_date", "", now)).toBe("Choose a date");
   });
 
-  it("keeps the legacy labels for the old values", () => {
+  it("offers exactly the simplified picker options", () => {
+    expect(AVAILABILITY_PICKER_OPTIONS.map((o) => o.label)).toEqual([
+      "Can start immediately",
+      "Choose a date",
+      "Flexible",
+    ]);
+    expect(AVAILABILITY_FILTER_OPTIONS.map((o) => o.value)).toEqual([
+      "immediate",
+      "two_weeks",
+      "one_month",
+      "flexible",
+    ]);
+  });
+
+  it("keeps the removed values out of the picker entirely", () => {
+    expect(AVAILABILITY_PICKER_OPTIONS.map((o) => o.value)).toEqual([
+      "immediate",
+      "from_date",
+      "flexible",
+    ]);
+  });
+
+  it("treats the removed values as unset", () => {
     expect(availabilityDisplayLabel("immediate", null, now)).toBe("Can start immediately");
-    expect(availabilityDisplayLabel("two_weeks", null, now)).toBe("Within 2 weeks");
-    expect(availabilityDisplayLabel("one_month", null, now)).toBe("Within a month");
+    expect(availabilityDisplayLabel("two_weeks", null, now)).toBe("");
+    expect(availabilityDisplayLabel("one_month", null, now)).toBe("");
     expect(availabilityDisplayLabel("flexible", null, now)).toBe("Flexible");
     expect(availabilityDisplayLabel("", null, now)).toBe("");
     expect(availabilityDisplayLabel(null, null, now)).toBe("");
+    expect(availabilityMatches("two_weeks", "two_weeks", null, now)).toBe(false);
+    expect(availabilityMatches("one_month", "one_month", null, now)).toBe(false);
   });
 
   it("matches window filters by the chosen date", () => {
