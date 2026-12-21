@@ -33,7 +33,7 @@ import {
 import UserAvatar from "@/components/UserAvatar";
 import LastActiveLabel from "@/components/LastActiveLabel";
 import {
-  AVAILABILITY_OPTIONS,
+  AVAILABILITY_FILTER_OPTIONS,
   DISTANCE_OPTIONS,
   activeFilterChips,
   availabilityDisplayLabel,
@@ -728,7 +728,7 @@ const Feed = () => {
                     className="w-full bg-background border border-input rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring h-10"
                   >
                     <option value="">Any availability</option>
-                    {AVAILABILITY_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                    {AVAILABILITY_FILTER_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                   </select>
                 </div>
               )}
