@@ -12,7 +12,7 @@ import { recordEmployerUsage } from "@/lib/employerUsage";
  * (phone/email/date-of-birth/resume) to this list.
  */
 export const PUBLIC_PROFILE_SELECT =
-  "full_name, avatar_url, bio, location, role, active_mode, company_name, company_description, company_logo_url, company_website, company_industry, company_size, company_location, company_linkedin, company_twitter, company_instagram, company_facebook, company_tiktok, company_youtube, company_whatsapp, intro_video_url, last_active_at, languages, availability";
+  "full_name, avatar_url, bio, location, role, active_mode, company_name, company_description, company_logo_url, company_website, company_industry, company_size, company_location, company_linkedin, company_twitter, company_instagram, company_facebook, company_tiktok, company_youtube, company_whatsapp, intro_video_url, last_active_at, languages, availability, availability_date";
 
 /** Fields when loading/saving your own profile. */
 export const OWN_PROFILE_SELECT =
@@ -240,6 +240,13 @@ export function isMissingStep42Columns(error: { message?: string; code?: string 
   return isMissingColumn(error, "languages") || isMissingColumn(error, "availability");
 }
 
+/** Availability date: true while the availability_date migration has not been applied yet. */
+export function isMissingAvailabilityDateColumn(
+  error: { message?: string; code?: string } | null
+): boolean {
+  return isMissingColumn(error, "availability_date");
+}
+
 /**
  * Load a profile row, with fallback when `company_location` is not migrated yet.
  */
@@ -258,7 +265,8 @@ export async function fetchProfileRow(userId: string, fields: string) {
       isMissingBioUserEditedColumn(result.error) ||
       isMissingBlurPhoneColumn(result.error) ||
       isMissingBlurredResumeColumn(result.error) ||
-      isMissingStep42Columns(result.error))
+      isMissingStep42Columns(result.error) ||
+      isMissingAvailabilityDateColumn(result.error))
   ) {
     // Retry without the not-yet-migrated columns so profile loading keeps
     // working before the migrations are applied.
@@ -271,7 +279,8 @@ export async function fetchProfileRow(userId: string, fields: string) {
           f !== "blur_phone_on_cv" &&
           f !== "resume_blurred_url" &&
           f !== "languages" &&
-          f !== "availability"
+          f !== "availability" &&
+          f !== "availability_date"
       )
       .join(", ");
     result = await supabase.from("profiles").select(legacyFields).eq("user_id", userId).maybeSingle();

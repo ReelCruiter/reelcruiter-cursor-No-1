@@ -36,7 +36,7 @@ import {
   AVAILABILITY_OPTIONS,
   DISTANCE_OPTIONS,
   activeFilterChips,
-  availabilityLabel,
+  availabilityDisplayLabel,
   clearFilter,
   countActiveFilters,
   matchesTokens,
@@ -849,7 +849,9 @@ const Feed = () => {
                         <p className="text-[11px] text-muted-foreground mt-1">
                           {[
                             ...(s.languages ?? []),
-                            ...(s.availability ? [availabilityLabel(s.availability)] : []),
+                            ...(s.availability
+                              ? [availabilityDisplayLabel(s.availability, s.availability_date)]
+                              : []),
                           ].join(" · ")}
                         </p>
                       )}

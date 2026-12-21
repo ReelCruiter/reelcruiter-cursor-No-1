@@ -141,11 +141,24 @@ async function fetchExport(): Promise<FetchedExport> {
   const userId = userData.user.id;
   const exportedAt = new Date().toISOString();
 
-  const { data: profile } = await supabase
+  let { data: profile, error: profileError } = await supabase
     .from("profiles")
     .select(`${OWN_PROFILE_SELECT}, created_at`)
     .eq("user_id", userId)
     .maybeSingle();
+  if (profileError) {
+    // availability_date may not be migrated yet; retry without it.
+    const legacySelect = `${OWN_PROFILE_SELECT}, created_at`
+      .split(",")
+      .map((f) => f.trim())
+      .filter((f) => f !== "availability_date")
+      .join(", ");
+    ({ data: profile } = await supabase
+      .from("profiles")
+      .select(legacySelect)
+      .eq("user_id", userId)
+      .maybeSingle());
+  }
   const profileRecord = (profile ?? null) as Record_ | null;
 
   const experiences = await rows(
@@ -307,6 +320,7 @@ async function fetchExport(): Promise<FetchedExport> {
         ? (profileRecord.languages as unknown[]).map(str).filter(Boolean)
         : [],
       availability: strOrNull(profileRecord?.availability),
+      availabilityDate: strOrNull(profileRecord?.availability_date),
       companyName: str(profileRecord?.company_name),
       memberSince: strOrNull(profileRecord?.created_at),
       cvFileName: cv.name,

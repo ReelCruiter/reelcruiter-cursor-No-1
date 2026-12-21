@@ -34,7 +34,11 @@ import { SAVED_VIDEO_SUCCESS, type UploadProgressReporter } from "@/lib/videoUpl
 import { useVideoUpload } from "@/lib/useVideoUpload";
 import VideoUploadProgress from "@/components/VideoUploadProgress";
 import { PROFILE_INTRO_VIDEO_GUIDANCE } from "@/lib/uploadVideoGuidance";
-import { AVAILABILITY_OPTIONS } from "@/lib/searchFilters";
+import {
+  AVAILABILITY_OPTIONS,
+  availabilityDisplayLabel,
+  availabilitySelectionPatch,
+} from "@/lib/searchFilters";
 import LanguagePicker from "@/components/LanguagePicker";
 import {
   CAMERA_DID_NOT_OPEN_MESSAGE,
@@ -506,7 +510,14 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
               <Label>When can you start? <span className="text-xs font-normal text-muted-foreground">(Optional)</span></Label>
               <Select
                 value={profile.availability || "not_set"}
-                onValueChange={(v) => updateProfile({ availability: v === "not_set" ? "" : v })}
+                onValueChange={(v) =>
+                  updateProfile(
+                    availabilitySelectionPatch(
+                      v === "not_set" ? "" : v,
+                      profile.availabilityDate
+                    )
+                  )
+                }
               >
                 <SelectTrigger>
                   <SelectValue placeholder="Not set" />
@@ -518,6 +529,22 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
                   ))}
                 </SelectContent>
               </Select>
+              {profile.availability === "from_date" && (
+                <div className="space-y-1.5">
+                  <Input
+                    type="date"
+                    aria-label="Start date"
+                    min={new Date().toISOString().slice(0, 10)}
+                    value={profile.availabilityDate}
+                    onChange={(e) => updateProfile({ availabilityDate: e.target.value })}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    {profile.availabilityDate
+                      ? `Employers will see: ${availabilityDisplayLabel("from_date", profile.availabilityDate)}`
+                      : "Pick the first day you can start."}
+                  </p>
+                </div>
+              )}
             </section>
           )}
 

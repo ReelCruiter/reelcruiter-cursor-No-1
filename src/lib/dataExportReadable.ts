@@ -1,5 +1,5 @@
 import { displayPay } from "@/lib/jobPay";
-import { availabilityLabel } from "@/lib/searchFilters";
+import { availabilityDisplayLabel } from "@/lib/searchFilters";
 import type { ExportFileLink } from "@/lib/dataExportShape";
 
 /**
@@ -18,6 +18,7 @@ export interface ReadableProfile {
   about: string;
   languages: string[];
   availability: string | null;
+  availabilityDate?: string | null;
   companyName: string;
   memberSince: string | null;
   cvFileName: string | null;
@@ -216,7 +217,7 @@ function empty(text: string): string {
 
 function profileSection(input: ReadableExportInput): string {
   const p = input.profile;
-  const availability = availabilityLabel(p.availability);
+  const availability = availabilityDisplayLabel(p.availability, p.availabilityDate);
   const rows = [
     row("Name", p.fullName),
     row("Email", p.email ?? ""),
