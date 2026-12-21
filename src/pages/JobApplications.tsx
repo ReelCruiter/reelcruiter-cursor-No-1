@@ -13,7 +13,6 @@ import {
   MapPin,
   Calendar,
   Clock,
-  Euro,
   Pencil,
   ExternalLink,
   PauseCircle,
@@ -50,6 +49,8 @@ import {
   type ReceivedApplication,
 } from "@/lib/applications";
 import { displayPay } from "@/lib/jobPay";
+import CurrencyIcon from "@/components/CurrencyIcon";
+import { resolvePayCurrencyCode } from "@/lib/currencies";
 import { jobTypeLabels } from "@/lib/models";
 import { useAuth } from "@/lib/authCache";
 import {
@@ -474,7 +475,7 @@ const JobApplications = () => {
                 )}
                 {payLabel && (
                   <li className="flex items-center gap-2">
-                    <Euro className="w-3.5 h-3.5 flex-shrink-0" />
+                    <CurrencyIcon currency={resolvePayCurrencyCode(post)} className="w-3.5 h-3.5 flex-shrink-0" />
                     {payLabel}
                   </li>
                 )}

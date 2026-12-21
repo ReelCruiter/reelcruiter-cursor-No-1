@@ -7,6 +7,13 @@
  * free-text `salary` column — display falls back to that text.
  */
 
+import {
+  CURRENCY_CODES,
+  DEFAULT_CURRENCY,
+  currencySymbolFor,
+  normalizeCurrencyCode,
+} from "./currencies";
+
 export type PayPeriod = "hour" | "month" | "year";
 
 export const PAY_PERIODS: PayPeriod[] = ["hour", "month", "year"];
@@ -17,14 +24,9 @@ export const PAY_PERIOD_LABEL: Record<PayPeriod, string> = {
   year: "per year",
 };
 
-export const PAY_CURRENCIES = ["EUR", "USD", "GBP"] as const;
-export type PayCurrency = (typeof PAY_CURRENCIES)[number];
-
-const CURRENCY_SYMBOL: Record<string, string> = {
-  EUR: "€",
-  USD: "$",
-  GBP: "£",
-};
+/** Every currency the pay form offers: the shared list, EUR first. */
+export const PAY_CURRENCIES: string[] = CURRENCY_CODES;
+export type PayCurrency = string;
 
 export interface StructuredPay {
   amount?: number | null;
@@ -38,8 +40,7 @@ export function isPayPeriod(value: unknown): value is PayPeriod {
 }
 
 export function currencySymbol(currency?: string | null): string {
-  const code = (currency || "EUR").toUpperCase();
-  return CURRENCY_SYMBOL[code] ?? `${code} `;
+  return currencySymbolFor(currency);
 }
 
 /** Format one amount: whole numbers get thousands separators, cents stay. */
@@ -92,7 +93,11 @@ export function displayPay(post: {
  * or "invalid" when the text cannot be an amount.
  */
 export function parsePayAmount(raw: string): number | null | "invalid" {
-  const text = raw.trim().replace(/[€$£\s]/g, "");
+  const text = raw
+    .trim()
+    .replace(/\b(EUR|USD|GBP|CHF|PLN|SEK|NOK|DKK|CZK|HUF|RON|BGN|TRY|AED|SAR|QAR|INR|PKR|BDT|PHP|IDR|AUD|CAD|NZD|JPY|CNY|ZAR|NGN|KES|EGP|MAD|BRL|MXN)\b/gi, "")
+    .replace(/[€$£₹¥₺₱₦৳\s]/g, "")
+    .replace(/^(A\$|C\$|NZ\$|R\$|MX\$|zł|Kč|Ft|лв|Rs|Rp|E£|KSh|lei|kr|CHF|AED|SAR|QAR|MAD)/i, "");
   if (!text) return null;
   // Thousands separators: 3,000 / 3.000 / 1,234,567 — but a single comma
   // with 1-2 trailing digits is a decimal comma (14,50). A single dot
@@ -142,9 +147,9 @@ export function validatePayFields(input: PayFieldInput): PayValidation {
   if (amount !== null && amountMax !== null && amountMax < amount) {
     return { ok: false, error: "Pay maximum must be higher than the pay amount." };
   }
-  const currency = PAY_CURRENCIES.includes(input.currency as PayCurrency)
-    ? input.currency
-    : "EUR";
+  const currency = PAY_CURRENCIES.includes(normalizeCurrencyCode(input.currency))
+    ? normalizeCurrencyCode(input.currency)
+    : DEFAULT_CURRENCY;
   const period: PayPeriod = isPayPeriod(input.period) ? input.period : "month";
   return {
     ok: true,

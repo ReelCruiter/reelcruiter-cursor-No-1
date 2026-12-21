@@ -12,7 +12,6 @@ import {
   Briefcase,
   Users,
   Sparkles,
-  Euro,
   Building2,
   RotateCcw,
 } from "lucide-react";
@@ -22,7 +21,13 @@ import { countries } from "@/lib/locations";
 import { useCitiesForCountry } from "@/lib/useCitiesForCountry";
 import { jobCategories } from "@/lib/categories";
 import {
-  PAY_CURRENCIES,
+  CURRENCIES,
+  currencyOptionLabel,
+  currencySymbolFor,
+  normalizeCurrencyCode,
+} from "@/lib/currencies";
+import CurrencyIcon from "@/components/CurrencyIcon";
+import {
   PAY_PERIODS,
   PAY_PERIOD_LABEL,
   formatStructuredPay,
@@ -38,7 +43,6 @@ import { createPost, createFeedPost, createWorkplaceVideo, fetchPostById, update
 import { communityPostVisibilityCopy } from "@/lib/communityPostCopy";
 import {
   OPEN_TO_WORK_INITIAL,
-  SALARY_CURRENCIES,
   type OpenToWorkFields,
 } from "@/lib/openToWorkFields";
 import { isUploadTabForMode } from "@/lib/uploadTabLinks";
@@ -297,7 +301,7 @@ const formatSalaryRange = (f: OpenToWorkFields): string => {
   const min = f.salaryMin.trim();
   const max = f.salaryMax.trim();
   if (!min && !max) return "";
-  const cur = f.salaryCurrency;
+  const cur = currencySymbolFor(f.salaryCurrency);
   const periodSuffix =
     f.salaryPeriod === "year" ? "/yr" : f.salaryPeriod === "month" ? "/mo" : "/hr";
   const part = (v: string) => (v ? `${cur}${v}` : "");
@@ -467,16 +471,16 @@ const OpenToWorkForm = () => {
 
         <div>
           <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground mb-1.5">
-            <Euro className="w-3 h-3" /> Salary expectation <span className="font-normal text-muted-foreground/70">(range)</span>
+            <CurrencyIcon currency={fields.salaryCurrency} className="w-3 h-3" /> Salary expectation <span className="font-normal text-muted-foreground/70">(range)</span>
           </label>
-          <div className="grid grid-cols-[80px_1fr_1fr_90px] gap-2">
+          <div className="grid grid-cols-[110px_1fr_1fr_90px] gap-2">
             <select
-              value={fields.salaryCurrency}
+              value={normalizeCurrencyCode(fields.salaryCurrency)}
               onChange={(e) => setField("salaryCurrency", e.target.value)}
               className="bg-background border border-input rounded-lg px-2 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring h-10"
               aria-label="Currency"
             >
-              {SALARY_CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+              {CURRENCIES.map((c) => <option key={c.code} value={c.code}>{currencyOptionLabel(c.code)}</option>)}
             </select>
             <Input
               inputMode="numeric"
@@ -704,7 +708,7 @@ const HiringForm = ({ editId }: { editId?: string }) => {
         salary: post.pay_amount != null ? "" : post.salary || "",
         payAmount: post.pay_amount != null ? String(post.pay_amount) : "",
         payAmountMax: post.pay_amount_max != null ? String(post.pay_amount_max) : "",
-        payCurrency: post.pay_currency || "EUR",
+        payCurrency: normalizeCurrencyCode(post.pay_currency),
         payPeriod: isPayPeriod(post.pay_period) ? post.pay_period : "month",
         workArrangement: (post.work_arrangement as HiringFields["workArrangement"]) || "",
         openings: post.openings ? String(post.openings) : "",
@@ -959,7 +963,7 @@ const HiringForm = ({ editId }: { editId?: string }) => {
 
         <div>
           <label className="flex items-center gap-1.5 text-sm font-medium text-foreground mb-2">
-            <Euro className="w-4 h-4" /> Pay <span className="text-xs text-muted-foreground font-normal">(optional)</span>
+            <CurrencyIcon currency={fields.payCurrency} className="w-4 h-4" /> Pay <span className="text-xs text-muted-foreground font-normal">(optional)</span>
           </label>
           <div className="grid grid-cols-[1fr_auto] gap-2">
             <Input
@@ -970,13 +974,13 @@ const HiringForm = ({ editId }: { editId?: string }) => {
               aria-label="Pay amount"
             />
             <select
-              value={fields.payCurrency}
+              value={normalizeCurrencyCode(fields.payCurrency)}
               onChange={(e) => setField("payCurrency", e.target.value)}
               aria-label="Pay currency"
               className="bg-card border border-input rounded-xl px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring h-10"
             >
-              {PAY_CURRENCIES.map((c) => (
-                <option key={c} value={c}>{c}</option>
+              {CURRENCIES.map((c) => (
+                <option key={c.code} value={c.code}>{currencyOptionLabel(c.code)}</option>
               ))}
             </select>
           </div>

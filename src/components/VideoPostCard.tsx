@@ -1,4 +1,6 @@
-import { Heart, MessageCircle, Play, Pause, Bookmark, MapPin, Briefcase, Clock, Euro, Send, Volume2, VolumeX, Share2, Settings2 } from "lucide-react";
+import { Heart, MessageCircle, Play, Pause, Bookmark, MapPin, Briefcase, Clock, Send, Volume2, VolumeX, Share2, Settings2 } from "lucide-react";
+import CurrencyIcon from "@/components/CurrencyIcon";
+import { resolvePayCurrencyCode } from "@/lib/currencies";
 import { formatLocationLabel, joinLocation } from "@/lib/avatarDisplay";
 import type { VideoPost } from "@/lib/models";
 import { formatJobTypeLabels } from "@/lib/posts";
@@ -715,7 +717,7 @@ const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPos
             )}
             {payLabel && (
               <span className="flex items-center gap-1">
-                <Euro className="w-3 h-3" />
+                <CurrencyIcon currency={resolvePayCurrencyCode(post)} className="w-3 h-3" />
                 <span className="font-medium text-card-foreground/80">Expected:</span>{" "}
                 {payLabel}
               </span>
@@ -746,7 +748,7 @@ const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPos
             )}
             {payLabel && (
               <span className="flex items-center gap-1">
-                <Euro className="w-3 h-3" />
+                <CurrencyIcon currency={resolvePayCurrencyCode(post)} className="w-3 h-3" />
                 {payLabel}
               </span>
             )}
