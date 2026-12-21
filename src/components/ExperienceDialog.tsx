@@ -14,6 +14,8 @@ import { uploadExperienceVideo } from "@/lib/experiences";
 import { checkVideoDuration, VIDEO_DURATION_HINT } from "@/lib/videoUpload";
 import { SAVED_VIDEO_SUCCESS, type UploadProgressReporter } from "@/lib/videoUploadProgress";
 import { useVideoUpload } from "@/lib/useVideoUpload";
+import { useVideoPreparation } from "@/lib/useVideoPreparation";
+import VideoPreparationStatus from "@/components/VideoPreparationStatus";
 import VideoUploadProgress from "@/components/VideoUploadProgress";
 import MonthYearPicker from "@/components/MonthYearPicker";
 import { normalizeYearMonth } from "@/lib/experienceDates";
@@ -70,6 +72,8 @@ const ExperienceDialog = ({ trigger, initial }: Props) => {
   };
   const [form, setForm] = useState<Omit<Experience, "id">>(() => formFromInitial(initial));
   const [videoFile, setVideoFile] = useState<File | null>(null);
+  // Compression starts at pick time, while the form is filled in.
+  const prep = useVideoPreparation(videoFile);
   const [localPreview, setLocalPreview] = useState<string>("");
 
   // Re-seed the form every time the dialog opens, so editing always
@@ -169,7 +173,7 @@ const ExperienceDialog = ({ trigger, initial }: Props) => {
       if (!userId) {
         return { ok: false as const, error: "Please sign in to add experiences" };
       }
-      const uploaded = await uploadExperienceVideo(videoFile, userId, reporter);
+      const uploaded = await uploadExperienceVideo(videoFile, userId, reporter, prep.preparation);
       if (uploaded.error || !uploaded.url) {
         return { ok: false as const, error: uploaded.error || "Video upload failed" };
       }
@@ -202,6 +206,11 @@ const ExperienceDialog = ({ trigger, initial }: Props) => {
   const handleSave = async () => {
     const validation = validateForm();
     if (validation.ok === false) return toast.error(validation.error);
+    if (videoFile && prep.status === "error") {
+      return toast.error(
+        prep.error ?? "This video could not be prepared. Choose another video.",
+      );
+    }
     const hadVideo = !!videoFile;
     await upload.run((reporter) => performRef.current(reporter), {
       onSuccess: () => {
@@ -373,6 +382,14 @@ const ExperienceDialog = ({ trigger, initial }: Props) => {
             )}
           </div>
         </div>
+
+        {upload.progress.status === "idle" && (
+          <VideoPreparationStatus
+            status={prep.status}
+            error={prep.error}
+            fraction={prep.fraction}
+          />
+        )}
 
         <VideoUploadProgress
           progress={upload.progress}

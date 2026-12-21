@@ -1,6 +1,10 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { Experience } from "@/lib/models";
-import { prepareVideoForUpload, reportUploadStage } from "@/lib/videoUpload";
+import { reportUploadStage } from "@/lib/videoUpload";
+import {
+  resolvePreparedVideo,
+  type VideoPreparationHandle,
+} from "@/lib/videoPreparation";
 import type { UploadProgressReporter } from "@/lib/videoUploadProgress";
 
 export interface DbExperienceRow {
@@ -31,11 +35,13 @@ export const dbRowToExperience = (row: DbExperienceRow): Experience => ({
 export async function uploadExperienceVideo(
   file: File,
   userId: string,
-  reporter?: UploadProgressReporter
+  reporter?: UploadProgressReporter,
+  preparation?: VideoPreparationHandle | null
 ): Promise<{ url: string | null; error: string | null }> {
   // Probe, enforce the 60s cap, and compress/convert so the upload
-  // succeeds and the result plays in every browser.
-  const prepared = await prepareVideoForUpload(file, reporter);
+  // succeeds and the result plays in every browser. A background
+  // preparation started at pick time is awaited, not repeated.
+  const prepared = await resolvePreparedVideo(file, reporter, preparation);
   if (prepared.ok === false) return { url: null, error: prepared.error };
 
   reportUploadStage(reporter, prepared.file.size);
