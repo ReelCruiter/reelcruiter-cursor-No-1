@@ -53,9 +53,25 @@ export function mapServerErrorCode(
 
 export type BioSource = "ai" | "cv_summary" | "none";
 
+export interface ResumeAiExperience {
+  title: string;
+  company: string;
+  startDate: string;
+  endDate: string | null;
+  isCurrent: boolean;
+  category: string;
+}
+
 export interface ResumeAiProfile {
   bio: string;
   skills: string[];
+  /** Spoken languages from the AI result (empty on fallback unless parsed). */
+  languages: string[];
+  /** City/country from the AI result ("" when not stated). */
+  city: string;
+  country: string;
+  /** Work history from the AI result, newest first. */
+  experiences: ResumeAiExperience[];
   source: "ai" | "fallback";
   /** Where the bio came from (Update 10). "cv_summary" is decided by
    * the caller when the CV-summary fallback is actually applied. */
@@ -94,8 +110,78 @@ function classifyAiError(message: string): ResumeAiErrorCode {
 }
 
 type InvokeOutcome =
-  | { ok: true; bio: string; skills: string[]; bioSource: BioSource }
+  | {
+      ok: true;
+      bio: string;
+      skills: string[];
+      languages: string[];
+      city: string;
+      country: string;
+      experiences: ResumeAiExperience[];
+      bioSource: BioSource;
+    }
   | { ok: false; errorCode: ResumeAiErrorCode };
+
+function normalizeAiExperiences(raw: unknown): ResumeAiExperience[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ResumeAiExperience[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const title = typeof rec.title === "string" ? rec.title.trim() : "";
+    const startDate =
+      typeof rec.startDate === "string"
+        ? rec.startDate.trim()
+        : typeof rec.start_date === "string"
+          ? rec.start_date.trim()
+          : "";
+    if (title.length < 2 || !startDate) continue;
+    const company =
+      typeof rec.company === "string" && rec.company.trim()
+        ? rec.company.trim()
+        : "Unknown employer";
+    const isCurrent = rec.isCurrent === true || rec.is_current === true;
+    const endRaw =
+      typeof rec.endDate === "string"
+        ? rec.endDate
+        : typeof rec.end_date === "string"
+          ? rec.end_date
+          : null;
+    out.push({
+      title: title.slice(0, 120),
+      company: company.slice(0, 120),
+      startDate,
+      endDate: isCurrent ? null : endRaw,
+      isCurrent,
+      category: typeof rec.category === "string" && rec.category.trim() ? rec.category.trim() : "Other",
+    });
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
+function normalizeAiLanguages(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const cleaned = item.replace(/\s+/g, " ").trim().slice(0, 40);
+    if (cleaned.length < 2) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(cleaned);
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
+function normalizeAiPlace(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const text = raw.trim().replace(/\s+/g, " ").slice(0, 60);
+  return text.length >= 2 && !/\d|@/.test(text) ? text : "";
+}
 
 const RETRYABLE: ReadonlySet<ResumeAiErrorCode> = new Set([
   "network",
@@ -180,6 +266,10 @@ async function invokeAnalyzeResume(
       bio?: string;
       bioSource?: unknown;
       skills?: unknown;
+      languages?: unknown;
+      city?: unknown;
+      country?: unknown;
+      experiences?: unknown;
       error?: string;
       code?: string;
       providerStatus?: number;
@@ -213,14 +303,25 @@ async function invokeAnalyzeResume(
       payload.bioSource === "ai" &&
       bio.length >= 40 &&
       !/@|mailto:|tel:|\+\d{6,}/i.test(bio);
-    if (!serverValidated && !isAcceptableAiBio(bio, cvText)) {
+    const bioAccepted = serverValidated || isAcceptableAiBio(bio, cvText);
+    const skills = normalizeAiSkills(payload.skills, cvText);
+    const experiences = normalizeAiExperiences(payload.experiences);
+    // Partial acceptance (2026-12-21): a usable result is never
+    // thrown away. When the bio is unusable but the server still
+    // returned real skills or work history, keep those and let the
+    // caller fall back for the bio only.
+    if (!bioAccepted && experiences.length === 0 && skills.length < 3) {
       return { ok: false, errorCode: "rejected" };
     }
     return {
       ok: true,
-      bio: bio.slice(0, 1200),
-      skills: normalizeAiSkills(payload.skills, cvText),
-      bioSource,
+      bio: bioAccepted ? bio.slice(0, 1200) : "",
+      skills,
+      languages: normalizeAiLanguages(payload.languages),
+      city: normalizeAiPlace(payload.city),
+      country: normalizeAiPlace(payload.country),
+      experiences,
+      bioSource: bioAccepted ? bioSource : "none",
     };
   } catch (err) {
     console.warn("[analyze-resume] network failure", err);
@@ -246,6 +347,10 @@ export async function analyzeResumeWithAi(
     return {
       bio: "",
       skills,
+      languages: parsed.languages ?? [],
+      city: "",
+      country: "",
+      experiences: [],
       source: "fallback",
       bioSource: "none",
       errorCode,
@@ -271,7 +376,16 @@ export async function analyzeResumeWithAi(
     skills = sanitizeProfileSkills([...skills, ...inferred], 8, cvText);
   }
 
-  return { bio: outcome.bio, skills, source: "ai", bioSource: outcome.bioSource };
+  return {
+    bio: outcome.bio,
+    skills,
+    languages: outcome.languages.length > 0 ? outcome.languages : (parsed.languages ?? []),
+    city: outcome.city,
+    country: outcome.country,
+    experiences: outcome.experiences,
+    source: "ai",
+    bioSource: outcome.bioSource,
+  };
 }
 
 /**

@@ -214,20 +214,23 @@ export function mergeProfileLookupResults(
 }
 
 /**
- * Step 1.1 Groq model fix: Groq rejected the hardcoded
- * "llama-3.3-70b-versatile" with HTTP 404 model_not_found ("The model
- * `llama-3.3-70b-versatile` does not exist or you do not have access to
- * it"), and the old fallback only triggered on HTTP 400, so every AI
- * call failed. The edge function now tries a chain of models: the
- * widely-available "llama-3.1-8b-instant" first, then
- * "llama-3.3-70b-versatile". A model-unavailable response (404
- * model_not_found, or a 400 invalid-model error) moves to the next
- * model; transient failures (5xx, network, timeout) retry the same
- * model once; quota/auth failures stop immediately. An env override
- * (GROQ_MODEL / OPENAI_MODEL / AI_MODEL) is placed first in the chain.
- * Mirrored in the edge function — keep in sync.
+ * Groq model chain (updated 2026-12-21): the previous chain listed
+ * two models Groq no longer serves, so every fallback attempt failed
+ * with HTTP 404 model_not_found and a usable first result was thrown
+ * away. The chain now starts with the current reasoning model, then
+ * its smaller sibling, then a current vision-capable Llama. A
+ * model-unavailable response (404 model_not_found, or a 400
+ * invalid-model error) moves to the next model; transient failures
+ * (5xx, network, timeout) retry the same model once; quota/auth
+ * failures stop immediately. An env override (GROQ_MODEL /
+ * OPENAI_MODEL / AI_MODEL) is placed first in the chain. Mirrored in
+ * the edge function: keep in sync.
  */
-export const GROQ_MODEL_CHAIN = ["llama-3.1-8b-instant", "llama-3.3-70b-versatile"];
+export const GROQ_MODEL_CHAIN = [
+  "openai/gpt-oss-120b",
+  "openai/gpt-oss-20b",
+  "meta-llama/llama-4-scout-17b-16e-instruct",
+];
 export const OPENAI_MODEL_CHAIN = ["gpt-4o-mini"];
 
 export function buildModelChain(
@@ -292,7 +295,7 @@ export async function runModelChain<T>(
   chain: string[],
   attemptModel: (
     model: string,
-    ctx: { attempt: number; feedback: string | null }
+    ctx: { attempt: number; modelAttempt: number; feedback: string | null }
   ) => Promise<ModelAttemptOutcome<T>>
 ): Promise<ModelChainResult<T>> {
   let attempts = 0;
@@ -308,7 +311,7 @@ export async function runModelChain<T>(
       attempts++;
       modelAttempts++;
       lastModel = model;
-      const outcome = await attemptModel(model, { attempt: attempts, feedback });
+      const outcome = await attemptModel(model, { attempt: attempts, modelAttempt: modelAttempts, feedback });
 
       if (outcome.kind === "success") {
         return { ok: true, value: outcome.value, model, attempts };
@@ -373,7 +376,7 @@ export async function runModelChain<T>(
  * column and retries, so one optional/missing field can never fail the
  * whole bio save. Mirrored in the edge function — keep in sync.
  */
-export const PROFILE_AI_UPDATE_COLUMNS = ["bio"] as const;
+export const PROFILE_AI_UPDATE_COLUMNS = ["bio", "languages", "location"] as const;
 
 /** Experience levels the AI may report; anything else sanitises to "". */
 export const EXPERIENCE_LEVELS = ["Entry level", "Mid level", "Senior", "Executive"] as const;
@@ -426,6 +429,7 @@ export function buildProfileUpdatePayload(
   for (const column of PROFILE_AI_UPDATE_COLUMNS) {
     const value = fields[column];
     if (typeof value === "string" && !value.trim()) continue;
+    if (Array.isArray(value) && value.length === 0) continue;
     if (value === undefined || value === null) continue;
     payload[column] = value;
   }
@@ -828,6 +832,13 @@ export type AnalyzeSuccessBody = {
   skills: string[];
   currentRole: string;
   experienceLevel: string;
+  /** Spoken languages read from the CV (sanitised, at most 8). */
+  languages: string[];
+  /** City and country read from the CV contact line ("" when absent). */
+  city: string;
+  country: string;
+  /** Work history read from the CV, newest first. */
+  experiences: CvExperience[];
   profileSaved: boolean;
   bioProtected: boolean;
   droppedColumns: string[];
@@ -855,7 +866,16 @@ export type PostAiSaveDeps = {
  * status 200. There is no path from here to a 500.
  */
 export async function runPostAiSaves(
-  ai: { bio: string; skills: string[]; currentRole: string; experienceLevel: string },
+  ai: {
+    bio: string;
+    skills: string[];
+    currentRole: string;
+    experienceLevel: string;
+    languages?: string[];
+    city?: string;
+    country?: string;
+    experiences?: CvExperience[];
+  },
   deps: PostAiSaveDeps
 ): Promise<{ status: 200; body: AnalyzeSuccessBody }> {
   const body: AnalyzeSuccessBody = {
@@ -864,6 +884,10 @@ export async function runPostAiSaves(
     skills: ai.skills,
     currentRole: ai.currentRole,
     experienceLevel: ai.experienceLevel,
+    languages: ai.languages ?? [],
+    city: ai.city ?? "",
+    country: ai.country ?? "",
+    experiences: ai.experiences ?? [],
     profileSaved: false,
     bioProtected: false,
     droppedColumns: [],
@@ -888,6 +912,211 @@ export async function runPostAiSaves(
   return { status: 200, body };
 }
 
+
+/**
+ * Clean the AI's languages array into storable language names.
+ * Proficiency notes in brackets ("Dutch (native)") are stripped,
+ * contact details and digit-heavy values are rejected, duplicates
+ * collapse case-insensitively, and the list caps at 8 to match the
+ * profile language limit. Mirrored in the edge function.
+ */
+export function sanitizeCvLanguages(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const cleaned = item
+      .replace(/\([^)]*\)/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 40);
+    if (cleaned.length < 2) continue;
+    if (!/[A-Za-zÀ-ÿ]/.test(cleaned)) continue;
+    if (/@|https?:|mailto:|tel:/i.test(cleaned)) continue;
+    if (/\d/.test(cleaned)) continue;
+    const titled = cleaned
+      .split(" ")
+      .map((w) => (w ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w))
+      .join(" ");
+    const key = titled.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(titled);
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
+/**
+ * Clean an AI-provided city or country name. Returns "" for anything
+ * that is not a plausible place name (contact details, numbers,
+ * section labels). Mirrored in the edge function.
+ */
+export function sanitizeCvPlace(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const text = raw.trim().replace(/\s+/g, " ").slice(0, 60);
+  if (text.length < 2) return "";
+  if (!/[A-Za-zÀ-ÿ]/.test(text)) return "";
+  if (/@|https?:|mailto:|tel:/i.test(text)) return "";
+  if (/\d/.test(text)) return "";
+  if (/^(skills?|experience|work history|education|summary|profile|contact|cv|resume)$/i.test(text)) {
+    return "";
+  }
+  return text;
+}
+
+/** One AI analysis result, after sanitising. */
+export type CvAiResult = {
+  bio: string;
+  skills: string[];
+  currentRole: string;
+  experienceLevel: string;
+  languages: string[];
+  city: string;
+  country: string;
+  experiences: CvExperience[];
+};
+
+export const EMPTY_CV_AI_RESULT: CvAiResult = {
+  bio: "",
+  skills: [],
+  currentRole: "",
+  experienceLevel: "",
+  languages: [],
+  city: "",
+  country: "",
+  experiences: [],
+};
+
+/**
+ * Merge two partial AI results, keeping the best of each field: the
+ * first valid bio, the union of skills and languages, the first
+ * non-empty place names, and the richer experiences list. Used so a
+ * retry that improves one field never loses another field an earlier
+ * attempt already produced. Mirrored in the edge function.
+ */
+export function mergeCvAiResults(a: CvAiResult, b: CvAiResult): CvAiResult {
+  const union = (xs: string[], ys: string[], cap: number) => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const v of [...xs, ...ys]) {
+      const key = v.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(v);
+      if (out.length >= cap) break;
+    }
+    return out;
+  };
+  const expKeys = new Set<string>();
+  const experiences: CvExperience[] = [];
+  for (const exp of [...a.experiences, ...b.experiences]) {
+    const key = `${exp.title.toLowerCase()}|${exp.company.toLowerCase()}|${exp.startDate}`;
+    if (expKeys.has(key)) continue;
+    expKeys.add(key);
+    experiences.push(exp);
+    if (experiences.length >= 12) break;
+  }
+  return {
+    bio: a.bio || b.bio,
+    skills: union(a.skills, b.skills, 8),
+    currentRole: a.currentRole || b.currentRole,
+    experienceLevel: a.experienceLevel || b.experienceLevel,
+    languages: union(a.languages, b.languages, 8),
+    city: a.city || b.city,
+    country: a.country || b.country,
+    experiences,
+  };
+}
+
+/** True when an AI result carries something worth saving. */
+export function cvAiResultUsable(result: CvAiResult): boolean {
+  return (
+    result.bio.trim().length > 0 ||
+    result.experiences.length > 0 ||
+    result.skills.length >= 3
+  );
+}
+
+export type CvAttemptDecision =
+  | { action: "accept" }
+  | { action: "retry"; feedback: string }
+  | { action: "reject"; feedback: string };
+
+/**
+ * Decide what to do with one model attempt's sanitised result.
+ * Partial results are never thrown away: a good bio with an empty
+ * experiences array earns one retry on the same model with explicit
+ * feedback, then is accepted as-is. The same applies to a missing
+ * bio when skills or experiences are usable. Only a result with no
+ * usable bio, skills or experiences is rejected outright.
+ * Mirrored in the edge function.
+ */
+export function classifyCvAiAttempt(
+  result: CvAiResult,
+  bioReason: string,
+  modelAttempt: number
+): CvAttemptDecision {
+  const hasBio = result.bio.trim().length > 0;
+  if (hasBio && result.experiences.length > 0) return { action: "accept" };
+  if (hasBio && result.experiences.length === 0) {
+    if (modelAttempt < 2) {
+      return {
+        action: "retry",
+        feedback:
+          "the experiences array was empty. List every job from the CV work history in experiences, each with its job title, company name, start_date, end_date (null when still in the role) and is_current. Keep the same fresh bio",
+      };
+    }
+    return { action: "accept" };
+  }
+  if (!hasBio && cvAiResultUsable(result)) {
+    if (modelAttempt < 2) {
+      return {
+        action: "retry",
+        feedback: bioReason || "the bio was missing or unusable",
+      };
+    }
+    return { action: "accept" };
+  }
+  return {
+    action: "reject",
+    feedback: bioReason || "the response held no usable bio, skills or experiences",
+  };
+}
+
+/**
+ * Build the profiles fields an AI result may write, honouring the
+ * fill-only-when-empty rules: the bio only when the bio save action
+ * allows it, languages only when the profile has none, and location
+ * only when the profile location is empty. Location is stored in
+ * profiles.location as "City, Country" (the format the client
+ * reads back). Mirrored in the edge function.
+ */
+export function buildAiProfileSaveFields(
+  profile: {
+    id?: string;
+    bio?: string | null;
+    bio_user_edited?: boolean | null;
+    languages?: string[] | null;
+    location?: string | null;
+  },
+  ai: CvAiResult
+): Record<string, unknown> {
+  const fields: Record<string, unknown> = {};
+  if (ai.bio.trim() && resolveBioSaveAction(profile) === "save") {
+    fields.bio = ai.bio;
+  }
+  const existingLanguages = Array.isArray(profile.languages) ? profile.languages : [];
+  if (existingLanguages.length === 0 && ai.languages.length > 0) {
+    fields.languages = ai.languages;
+  }
+  const existingLocation = typeof profile.location === "string" ? profile.location.trim() : "";
+  if (!existingLocation && (ai.city || ai.country)) {
+    fields.location = [ai.city, ai.country].filter(Boolean).join(", ");
+  }
+  return fields;
+}
 
 export type AnalyzeUserResolution =
   | { ok: true; userId: string }

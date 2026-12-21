@@ -30,7 +30,7 @@ export async function uploadResumeFile(
   options: UploadResumeOptions = {}
 ): Promise<UploadResumeOutcome> {
   const { showToasts = true } = options;
-  const { applyResumeFromFile, updateProfile, saveProfileToDb } = useProfileStore.getState();
+  const { updateProfile, saveProfileToDb } = useProfileStore.getState();
 
   const emptyResult: ApplyResumeResult = {
     bio: false,
@@ -122,7 +122,16 @@ export async function uploadResumeFile(
       return { filled: emptyResult, phoneBlurred, replacedOnly: true };
     }
 
-    const filled = await applyResumeFromFile(file);
+    // Sequencing (2026-12-21): parse first, then SAVE the file and
+    // profile, then analyse. Analysis always runs with the stored
+    // CV path available, so when the browser extracted too little
+    // text the edge function reads the stored file instead of
+    // failing with "No CV found" (cvSource "none"). The old order
+    // analysed before the save and could strand a first upload
+    // with no analysis at all.
+    const store = useProfileStore.getState();
+    const { text, parsed, needsStoredCvAnalysis } = await store.parseResumeFile(file);
+
     const { uploadFile, blurredFile, phoneBlurred } = await processFile();
 
     const url = await fileToDataUrl(uploadFile);
@@ -137,62 +146,37 @@ export async function uploadResumeFile(
     if (save.error) {
       await useProfileStore.getState().loadProfileFromDb();
       if (showToasts && toastId) toast.error(save.error, { id: toastId });
-      return { filled, phoneBlurred, error: save.error };
+      return { filled: emptyResult, phoneBlurred, error: save.error };
     }
 
-    // Step 1.1: persist the extracted CV text next to the stored PDF for
-    // any later stored-CV analysis. The stored
-    // PDF itself may be the phone-blurred, image-only copy, which has no
-    // text layer. Best-effort: never fail the upload over this.
+    // Persist the extracted CV text next to the stored PDF for any
+    // later stored-CV analysis. Best-effort: never fail the upload.
     const { uploadResumeTextSidecar } = await import("@/lib/resumeTextCache");
     await uploadResumeTextSidecar(
       useProfileStore.getState().userId,
       useProfileStore.getState().resumeText
     );
 
-    // Step 1.1 404 fix: when the browser could not extract usable text
-    // (image-only PDF), the file + profile are now saved, so analyse the
-    // stored CV: the edge function downloads it from the "resumes" bucket
-    // and extracts text server-side. This ordering (upload → save →
-    // analyse with resumePath) replaces the old analyse-before-save flow
-    // that 404'd with "No CV found".
-    if (filled.needsStoredCvAnalysis) {
-      const { analyzeStoredResumeWithAi } = await import("@/lib/resumeAnalyze");
-      const { resumePathFromUrl } = await import("@/lib/analyzeResumeContract");
-      const { buildProfilePatchFromResume } = await import(
-        "@/lib/applyResumeToProfile"
-      );
-      const storedPath = resumePathFromUrl(
-        useProfileStore.getState().profile.resumeUrl
-      );
-      const ai = await analyzeStoredResumeWithAi(storedPath);
-      filled.aiSource = ai.source;
-      filled.aiError = ai.errorCode;
-      filled.bioSource = ai.bioSource;
+    const { resumePathFromUrl } = await import("@/lib/analyzeResumeContract");
+    const storedPath = resumePathFromUrl(
+      useProfileStore.getState().profile.resumeUrl
+    );
 
-      const emptyParsed = { skills: [], experiences: [] };
-      const { profile } = useProfileStore.getState();
-      const patch = buildProfilePatchFromResume(profile, emptyParsed, {
-        aiBio: ai.bio || undefined,
-      });
-      if (ai.skills.length > 0) {
-        patch.skills = ai.skills.map((name) => ({
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-          name,
-        }));
-        filled.skills = patch.skills.length;
-      }
-      if (patch.bio) {
-        filled.bio = true;
-        filled.bioSource = ai.source === "ai" ? "ai" : "cv_summary";
-      }
-      if (Object.keys(patch).length > 0) {
-        useProfileStore.getState().updateProfile(patch);
-        const secondSave = await useProfileStore.getState().saveProfileToDb();
-        if (secondSave.error) {
-          return { filled, phoneBlurred, error: secondSave.error };
-        }
-      }
+    const { analyzeResumeWithAi, analyzeStoredResumeWithAi } = await import(
+      "@/lib/resumeAnalyze"
+    );
+    const ai =
+      needsStoredCvAnalysis || text.trim().length < 40
+        ? await analyzeStoredResumeWithAi(storedPath)
+        : await analyzeResumeWithAi(text, parsed, {
+            resumePath: storedPath || undefined,
+          });
+
+    const filled = await useProfileStore.getState().applyAiResumeResult(ai, parsed);
+
+    const secondSave = await useProfileStore.getState().saveProfileToDb();
+    if (secondSave.error) {
+      return { filled, phoneBlurred, error: secondSave.error };
     }
 
     if (showToasts && toastId) {
@@ -205,6 +189,14 @@ export async function uploadResumeFile(
       }
       if (filled.name) parts.push("name");
       if (filled.location) parts.push("location");
+      if (filled.experiences) {
+        parts.push(
+          `${filled.experiences} experience${filled.experiences === 1 ? "" : "s"}`
+        );
+      }
+      if (filled.languages) {
+        parts.push(`${filled.languages} language${filled.languages === 1 ? "" : "s"}`);
+      }
       if (phoneBlurred) parts.push("contact details hidden in preview");
 
       {

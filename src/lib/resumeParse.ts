@@ -2,6 +2,7 @@ import { jobCategories } from "@/lib/categories";
 import { getPdfJs, type PdfTextItem } from "@/lib/pdfJsLoader";
 import { preloadCitiesData } from "@/lib/locations";
 import { resolveCityCountrySync } from "@/lib/locationResolve";
+import { ALL_LANGUAGES, canonicalLanguage } from "@/lib/languages";
 
 export interface ParsedExperience {
   title: string;
@@ -19,6 +20,8 @@ export interface ParsedResume {
   country?: string;
   skills: string[];
   experiences: ParsedExperience[];
+  /** Spoken languages read from the CV (canonical app names). */
+  languages?: string[];
 }
 
 const MONTH_NAMES: Record<string, number> = {
@@ -54,6 +57,7 @@ const SECTION_HEADERS: { key: string; re: RegExp }[] = [
   { key: "skills", re: /^(skills|technical skills|core competencies|key skills|areas of expertise|competencies)\s*$/i },
   { key: "education", re: /^(education|qualifications|academic background)\s*$/i },
   { key: "contact", re: /^(contact(?: information)?|personal details)\s*$/i },
+  { key: "languages", re: /^(languages|language skills|spoken languages|talen|sprachen)\s*$/i },
 ];
 
 const DATE_TOKEN =
@@ -564,6 +568,54 @@ function extractExperiences(text: string): ParsedExperience[] {
   return found.slice(0, 12);
 }
 
+/**
+ * Read spoken languages from the CV: the Languages section first
+ * (comma or line separated, proficiency notes stripped), then a
+ * scan of the whole text for known language names near proficiency
+ * words. Only canonical app language names are returned, capped
+ * at 8. Client-side counterpart to the AI languages field, so
+ * languages still fill when the AI call fails.
+ */
+export function parseResumeLanguages(text: string): string[] {
+  const sections = splitSections(normalizeText(text));
+  const found: string[] = [];
+  const seen = new Set<string>();
+  const add = (raw: string) => {
+    const cleaned = raw.replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim();
+    if (!cleaned) return;
+    const canonical = canonicalLanguage(cleaned) ?? canonicalLanguage(cleaned.split(/[-:]/)[0]);
+    if (!canonical) return;
+    const key = canonical.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    found.push(canonical);
+  };
+
+  const section = sections.get("languages");
+  if (section) {
+    for (const part of section.split(/[,;|/\n]/)) {
+      add(part.replace(/^[-•*·]\s*/, ""));
+      if (found.length >= 8) return found;
+    }
+  }
+
+  if (found.length === 0) {
+    // Fallback scan: known language names mentioned with a
+    // proficiency marker ("Dutch (native)", "English: fluent").
+    const proficiency = /(native|fluent|advanced|intermediate|basic|mother tongue|proficient|conversational|bilingual|vloeiend|moedertaal)/i;
+    for (const line of normalizeText(text).split("\n")) {
+      if (!proficiency.test(line)) continue;
+      for (const lang of ALL_LANGUAGES) {
+        if (new RegExp(`\\b${lang.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(line)) {
+          add(lang);
+        }
+      }
+      if (found.length >= 8) break;
+    }
+  }
+  return found.slice(0, 8);
+}
+
 export function parseResumeText(text: string): ParsedResume {
   const normalized = normalizeText(text);
   const sections = splitSections(normalized);
@@ -584,6 +636,7 @@ export function parseResumeText(text: string): ParsedResume {
     country: header.country,
     skills,
     experiences,
+    languages: parseResumeLanguages(normalized),
   };
 }
 

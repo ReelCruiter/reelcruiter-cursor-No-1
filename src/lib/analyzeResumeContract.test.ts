@@ -1,9 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildAiProfileSaveFields,
   buildAnalyzeResumeBody,
   buildExperienceInsertRows,
   buildModelChain,
   buildProfileUpdatePayload,
+  classifyCvAiAttempt,
+  cvAiResultUsable,
+  EMPTY_CV_AI_RESULT,
+  mergeCvAiResults,
+  sanitizeCvLanguages,
+  sanitizeCvPlace,
+  type CvAiResult,
   experienceDedupeKey,
   extractMissingColumn,
   hasSufficientCvText,
@@ -193,29 +201,34 @@ describe("Step 1.1 analyze-resume contract", () => {
 
   it("builds the Groq model chain with the available model first", () => {
     expect(buildModelChain("Groq")).toEqual([
-      "llama-3.1-8b-instant",
-      "llama-3.3-70b-versatile",
+      "openai/gpt-oss-120b",
+      "openai/gpt-oss-20b",
+      "meta-llama/llama-4-scout-17b-16e-instruct",
     ]);
     expect(buildModelChain("OpenAI")).toEqual(["gpt-4o-mini"]);
   });
 
   it("puts an env model override first in the chain without duplicates", () => {
-    expect(buildModelChain("Groq", "llama-3.3-70b-versatile")).toEqual([
-      "llama-3.3-70b-versatile",
-      "llama-3.1-8b-instant",
+    expect(buildModelChain("Groq", "meta-llama/llama-4-scout-17b-16e-instruct")).toEqual([
+      "meta-llama/llama-4-scout-17b-16e-instruct",
+      "openai/gpt-oss-120b",
+      "openai/gpt-oss-20b",
     ]);
     expect(buildModelChain("Groq", "custom-model-x")).toEqual([
       "custom-model-x",
-      "llama-3.1-8b-instant",
-      "llama-3.3-70b-versatile",
+      "openai/gpt-oss-120b",
+      "openai/gpt-oss-20b",
+      "meta-llama/llama-4-scout-17b-16e-instruct",
     ]);
     expect(buildModelChain("Groq", "  ")).toEqual([
-      "llama-3.1-8b-instant",
-      "llama-3.3-70b-versatile",
+      "openai/gpt-oss-120b",
+      "openai/gpt-oss-20b",
+      "meta-llama/llama-4-scout-17b-16e-instruct",
     ]);
     expect(buildModelChain("Groq", null)).toEqual([
-      "llama-3.1-8b-instant",
-      "llama-3.3-70b-versatile",
+      "openai/gpt-oss-120b",
+      "openai/gpt-oss-20b",
+      "meta-llama/llama-4-scout-17b-16e-instruct",
     ]);
   });
 
@@ -235,10 +248,10 @@ describe("Step 1.1 analyze-resume contract", () => {
   it("falls through to the next model on model_not_found and succeeds", async () => {
     const tried: string[] = [];
     const result = await runModelChain<string>(
-      buildModelChain("Groq", "llama-3.3-70b-versatile"),
+      buildModelChain("Groq", "meta-llama/llama-4-scout-17b-16e-instruct"),
       async (model): Promise<ModelAttemptOutcome<string>> => {
         tried.push(model);
-        if (model === "llama-3.3-70b-versatile") {
+        if (model === "meta-llama/llama-4-scout-17b-16e-instruct") {
           return {
             kind: "model_unavailable",
             error: "model_not_found",
@@ -251,10 +264,13 @@ describe("Step 1.1 analyze-resume contract", () => {
     expect(result).toEqual({
       ok: true,
       value: "bio text",
-      model: "llama-3.1-8b-instant",
+      model: "openai/gpt-oss-120b",
       attempts: 2,
     });
-    expect(tried).toEqual(["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]);
+    expect(tried).toEqual([
+      "meta-llama/llama-4-scout-17b-16e-instruct",
+      "openai/gpt-oss-120b",
+    ]);
   });
 
   it("returns provider_error with the attempts count when every model fails", async () => {
@@ -267,9 +283,9 @@ describe("Step 1.1 analyze-resume contract", () => {
       ok: false,
       code: "provider_error",
       error: "model_not_found",
-      attempts: 2,
+      attempts: 3,
       providerStatus: 404,
-      model: "llama-3.3-70b-versatile",
+      model: "meta-llama/llama-4-scout-17b-16e-instruct",
     });
   });
 
@@ -283,7 +299,7 @@ describe("Step 1.1 analyze-resume contract", () => {
     expect(result).toEqual({
       ok: true,
       value: "bio text",
-      model: "llama-3.1-8b-instant",
+      model: "openai/gpt-oss-120b",
       attempts: 2,
     });
   });
@@ -301,7 +317,7 @@ describe("Step 1.1 analyze-resume contract", () => {
       error: "quota exceeded",
       attempts: 1,
       providerStatus: 429,
-      model: "llama-3.1-8b-instant",
+      model: "openai/gpt-oss-120b",
     });
   });
 
@@ -793,5 +809,104 @@ describe("Step 1.1 analyze-resume contract", () => {
     expect(result.body.bio).toContain("barista");
     expect(result.body.profileSaved).toBe(false);
     expect(result.body.experiencesSaved).toBe(true);
+  });
+});
+
+describe("CV auto-fill partial acceptance (2026-12-21)", () => {
+  const exp = {
+    title: "Barista and Shift Lead",
+    company: "Koffiehuis De Zon",
+    startDate: "2022-03",
+    endDate: null,
+    isCurrent: true,
+    category: "Hospitality",
+  };
+  const bioOnly: CvAiResult = {
+    ...EMPTY_CV_AI_RESULT,
+    bio: "I am a barista and shift lead with eight years of cafe experience.",
+    skills: ["Espresso Preparation", "Cash Handling", "Staff Training"],
+    languages: ["Dutch", "English", "German"],
+    city: "Utrecht",
+    country: "Netherlands",
+  };
+
+  it("retries once on the same model when experiences are empty, then accepts", () => {
+    const first = classifyCvAiAttempt(bioOnly, "", 1);
+    expect(first.action).toBe("retry");
+    if (first.action === "retry") expect(first.feedback).toContain("experiences");
+    expect(classifyCvAiAttempt(bioOnly, "", 2)).toEqual({ action: "accept" });
+  });
+
+  it("accepts immediately when bio and experiences are present", () => {
+    expect(
+      classifyCvAiAttempt({ ...bioOnly, experiences: [exp] }, "", 1)
+    ).toEqual({ action: "accept" });
+  });
+
+  it("keeps usable skills and experiences when the bio fails, after one retry", () => {
+    const noBio: CvAiResult = { ...bioOnly, bio: "", experiences: [exp] };
+    expect(classifyCvAiAttempt(noBio, "the bio was empty", 1).action).toBe("retry");
+    expect(classifyCvAiAttempt(noBio, "the bio was empty", 2)).toEqual({ action: "accept" });
+  });
+
+  it("rejects only when nothing is usable", () => {
+    expect(cvAiResultUsable(EMPTY_CV_AI_RESULT)).toBe(false);
+    expect(classifyCvAiAttempt(EMPTY_CV_AI_RESULT, "the bio was empty", 2).action).toBe("reject");
+    expect(cvAiResultUsable(bioOnly)).toBe(true);
+  });
+
+  it("merges partial results without losing earlier fields", () => {
+    const merged = mergeCvAiResults(bioOnly, {
+      ...EMPTY_CV_AI_RESULT,
+      experiences: [exp],
+      languages: ["English", "French"],
+      skills: ["Latte Art"],
+    });
+    expect(merged.bio).toBe(bioOnly.bio);
+    expect(merged.experiences).toHaveLength(1);
+    expect(merged.languages).toEqual(["Dutch", "English", "German", "French"]);
+    expect(merged.skills).toContain("Latte Art");
+    expect(merged.city).toBe("Utrecht");
+  });
+
+  it("sanitises languages and places", () => {
+    expect(sanitizeCvLanguages(["Dutch (native)", "english", "English", "x@y.com", 42, "German"])).toEqual([
+      "Dutch",
+      "English",
+      "German",
+    ]);
+    expect(sanitizeCvPlace(" Utrecht ")).toBe("Utrecht");
+    expect(sanitizeCvPlace("12345")).toBe("");
+    expect(sanitizeCvPlace("Netherlands")).toBe("Netherlands");
+  });
+
+  it("builds profile save fields only for empty profile fields", () => {
+    const empty = buildAiProfileSaveFields(
+      { id: "p1", bio: "", bio_user_edited: false, languages: [], location: "" },
+      { ...bioOnly, experiences: [exp] }
+    );
+    expect(empty.bio).toBe(bioOnly.bio);
+    expect(empty.languages).toEqual(["Dutch", "English", "German"]);
+    expect(empty.location).toBe("Utrecht, Netherlands");
+
+    const filled = buildAiProfileSaveFields(
+      { id: "p1", bio: "Mine", bio_user_edited: true, languages: ["Spanish"], location: "Amsterdam, Netherlands" },
+      { ...bioOnly, experiences: [exp] }
+    );
+    expect(filled).toEqual({});
+  });
+
+  it("whitelists languages and location in the profile payload", () => {
+    const payload = buildProfileUpdatePayload({
+      bio: "I am a barista.",
+      languages: ["Dutch"],
+      location: "Utrecht, Netherlands",
+      current_role: "Barista",
+    });
+    expect(payload).toEqual({
+      bio: "I am a barista.",
+      languages: ["Dutch"],
+      location: "Utrecht, Netherlands",
+    });
   });
 });

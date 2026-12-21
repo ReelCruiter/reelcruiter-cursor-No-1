@@ -200,6 +200,19 @@ interface ProfileStore {
   updateExperience: (id: string, patch: Partial<Experience>) => Promise<{ error: string | null }>;
   removeExperience: (id: string) => Promise<{ error: string | null }>;
   applyResumeFromFile: (file: File) => Promise<ApplyResumeResult>;
+  /** Extract and parse CV text without analysing (2026-12-21 sequencing:
+   * the file is saved first, then analysis runs with the stored path). */
+  parseResumeFile: (file: File) => Promise<{
+    text: string;
+    parsed: import("./resumeParse").ParsedResume;
+    needsStoredCvAnalysis: boolean;
+  }>;
+  /** Apply an AI analysis result (bio, skills, languages, location,
+   * experiences) to the profile and persist experiences. */
+  applyAiResumeResult: (
+    ai: import("./resumeAnalyze").ResumeAiProfile,
+    parsed: import("./resumeParse").ParsedResume
+  ) => Promise<ApplyResumeResult>;
   /** Step 1.1: CV text extracted at upload time and retained via
    * resumeTextCache, instead of re-extracting from the stored PDF, whose
    * phone-blurred copy is image-only and has no text layer. */
@@ -834,41 +847,40 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
     return { error: null };
   },
 
-  applyResumeFromFile: async (file) => {
+  parseResumeFile: async (file) => {
     const { extractTextFromPdf, parseResumeText } = await import("./resumeParse");
-    const { analyzeResumeWithAi } = await import("./resumeAnalyze");
-    const { buildProfilePatchFromResume } = await import("./applyResumeToProfile");
     const { preloadCitiesData } = await import("./locations");
 
     await preloadCitiesData();
-    const text = await extractTextFromPdf(file);
+    let text = "";
+    try {
+      text = await extractTextFromPdf(file);
+    } catch {
+      // A PDF the browser cannot read at all (corrupt text layer,
+      // parser failure) must not fail the upload: the file is saved
+      // first and the stored CV is analysed server-side instead.
+      text = "";
+    }
     if (!text || text.length < 40) {
-      // Step 1.1 404 fix: an image-only PDF yields no browser-side text.
-      // Do not fail the upload — save the file + profile first, then let
-      // uploadResumeFile analyse the stored CV server-side (the edge
-      // function downloads it from the "resumes" bucket). Analysing
-      // before the save is what produced "No CV found" 404s.
       set({ resumeText: "" });
       return {
-        bio: false,
-        name: false,
-        location: false,
-        skills: 0,
-        experiences: 0,
+        text: "",
+        parsed: { skills: [], experiences: [], languages: [] },
         needsStoredCvAnalysis: true,
       };
     }
 
     const parsed = parseResumeText(text);
-
-    // Step 1.1: remember the extracted text for any later stored-CV
-    // analysis. The stored PDF may be the phone-blurred,
-    // image-only copy, which has no text layer to re-extract from.
     set({ resumeText: text });
     const { cacheResumeText } = await import("./resumeTextCache");
     cacheResumeText(get().userId, text);
+    return { text, parsed, needsStoredCvAnalysis: false };
+  },
 
-    const aiProfile = await analyzeResumeWithAi(text, parsed);
+  applyAiResumeResult: async (aiProfile, parsed) => {
+    const { buildProfilePatchFromResume, newExperiencesFromResume } = await import(
+      "./applyResumeToProfile"
+    );
     const { profile } = get();
     const result: ApplyResumeResult = {
       bio: false,
@@ -876,24 +888,26 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
       location: false,
       skills: 0,
       experiences: 0,
+      languages: 0,
       aiSource: aiProfile.source,
       aiError: aiProfile.errorCode,
     };
 
     const patch = buildProfilePatchFromResume(profile, parsed, {
       aiBio: aiProfile.bio || undefined,
+      aiLanguages: aiProfile.languages,
+      aiCity: aiProfile.city,
+      aiCountry: aiProfile.country,
     });
     if (patch.bio) result.bio = true;
     result.bioSource = patch.bio
-      ? aiProfile.source === "ai"
+      ? aiProfile.source === "ai" && aiProfile.bio
         ? "ai"
         : "cv_summary"
       : "none";
-    // Update 10: on re-upload an existing bio stays untouched and
-    // no review dialog interrupts — buildProfilePatchFromResume
-    // simply does not patch the bio when one is present.
     if (patch.name) result.name = true;
     if (patch.city || patch.country) result.location = true;
+    if (patch.languages) result.languages = patch.languages.length;
 
     if (aiProfile.skills.length > 0) {
       patch.skills = aiProfile.skills.map((name) => ({ id: uid(), name }));
@@ -904,7 +918,65 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
       get().updateProfile(patch);
     }
 
+    // Experiences (2026-12-21): the AI work history wins, the client
+    // parse fills gaps. The server may already have saved the AI
+    // entries during analysis, so reload from the database first and
+    // insert only what is missing (dedupe by title and company).
+    const aiExperiences = aiProfile.experiences.map((exp) => ({
+      title: exp.title,
+      company: exp.company,
+      startDate: exp.startDate,
+      endDate: exp.endDate,
+      isCurrent: exp.isCurrent,
+      category: exp.category,
+    }));
+    const seenExpKeys = new Set<string>();
+    const mergedExperiences = [...aiExperiences, ...parsed.experiences].filter((exp) => {
+      const key = `${exp.title.toLowerCase().trim()}|${exp.company.toLowerCase().trim()}`;
+      if (seenExpKeys.has(key)) return false;
+      seenExpKeys.add(key);
+      return true;
+    });
+    const mergedParsed = { ...parsed, experiences: mergedExperiences };
+    await get().loadMyExperiencesFromDb();
+    const toAdd = newExperiencesFromResume(get().experiences, mergedParsed);
+    let inserted = 0;
+    for (const exp of toAdd) {
+      const { error } = await get().addExperience({
+        title: exp.title,
+        company: exp.company,
+        startDate: exp.startDate,
+        endDate: exp.endDate,
+        isCurrent: exp.isCurrent,
+        videoUrl: "",
+        category: exp.category || "Other",
+      });
+      if (!error) inserted++;
+    }
+    if (inserted > 0) {
+      await get().loadMyExperiencesFromDb();
+    }
+    result.experiences = inserted;
+
     return result;
+  },
+
+  applyResumeFromFile: async (file) => {
+    const { analyzeResumeWithAi } = await import("./resumeAnalyze");
+    const { text, parsed, needsStoredCvAnalysis } = await get().parseResumeFile(file);
+    if (needsStoredCvAnalysis) {
+      return {
+        bio: false,
+        name: false,
+        location: false,
+        skills: 0,
+        experiences: 0,
+        languages: 0,
+        needsStoredCvAnalysis: true,
+      };
+    }
+    const aiProfile = await analyzeResumeWithAi(text, parsed);
+    return get().applyAiResumeResult(aiProfile, parsed);
   },
 
   loadMyExperiencesFromDb: async () => {
