@@ -58,6 +58,14 @@ export default function Onboarding() {
     })();
   }, [loadProfileFromDb, loadMyExperiencesFromDb]);
 
+  // Re-read the saved profile when the About step opens, so the
+  // fields show what the CV analysis actually filled (the server
+  // may have saved the bio, languages and location during analysis).
+  useEffect(() => {
+    if (step !== aboutStep) return;
+    void Promise.all([loadProfileFromDb(), loadMyExperiencesFromDb()]);
+  }, [step, aboutStep, loadProfileFromDb, loadMyExperiencesFromDb]);
+
   useEffect(() => {
     if (step !== aboutStep) return;
     if (!bio.trim() && profile.bio.trim()) setBio(profile.bio);
@@ -66,6 +74,10 @@ export default function Onboarding() {
       if (fromProfile) setLocation(fromProfile);
     }
   }, [step, aboutStep, profile.bio, profile.city, profile.country, bio, location]);
+
+  const cvFilledSomething = Boolean(
+    profile.bio.trim() || profile.city.trim() || profile.country.trim()
+  );
 
   const finish = async (skipVideo = false) => {
     setLoading(true);
@@ -82,7 +94,9 @@ export default function Onboarding() {
           company_location?: string | null;
           bio_user_edited?: boolean;
         } = {
-          bio: bio.trim() || null,
+          // Never blank a bio the CV analysis already saved just
+          // because the local field was not synced yet.
+          bio: bio.trim() || profile.bio.trim() || null,
           [locationField]: location.trim() || null,
         };
         if (bioChangedByUser) payload.bio_user_edited = true;
@@ -202,9 +216,15 @@ export default function Onboarding() {
               <User className="w-5 h-5" />
               <span className="font-semibold">About you</span>
             </div>
-            {cvUploaded && (
+            {cvUploaded && cvFilledSomething && (
               <p className="text-xs text-muted-foreground">
                 Pre-filled from your CV. You can edit anything below.
+              </p>
+            )}
+            {cvUploaded && !cvFilledSomething && (
+              <p className="text-xs text-muted-foreground">
+                Your CV is saved. We could not fill these in automatically, so please add them
+                below.
               </p>
             )}
             <div className="space-y-1.5">

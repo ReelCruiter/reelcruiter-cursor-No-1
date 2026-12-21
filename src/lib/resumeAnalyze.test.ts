@@ -346,19 +346,23 @@ describe("Step 1.1 reliable AI bio generation", () => {
     expect(fn).toContain("provider rejected request");
     expect(fn).toContain("providerStatus");
     expect(fn).toContain("provider_auth");
-    expect(fn).toContain("llama-3.1-8b-instant");
+    expect(fn).toContain("openai/gpt-oss-120b");
+    expect(fn).not.toContain("llama-3.1-8b-instant");
     expect(fn).toContain('code: "resume_unreadable"');
   });
 
   it("edge function tries a Groq model chain and falls through on model_not_found", () => {
     const fn = readFileSync("supabase/functions/analyze-resume/index.ts", "utf8");
-    // Chain order: widely-available model first, 70b second; env override
-    // (GROQ_MODEL) goes first when set.
-    expect(fn).toContain(
-      'const GROQ_MODEL_CHAIN = ["llama-3.1-8b-instant", "llama-3.3-70b-versatile"]'
-    );
+    // Chain order: current reasoning model first, then its smaller
+    // sibling, then a current Llama; env override (GROQ_MODEL) goes
+    // first when set. The retired models must be gone entirely.
+    expect(fn).toContain('"openai/gpt-oss-120b"');
+    expect(fn).toContain('"openai/gpt-oss-20b"');
+    expect(fn).toContain('"meta-llama/llama-4-scout-17b-16e-instruct"');
+    expect(fn).not.toContain("llama-3.1-8b-instant");
+    expect(fn).not.toContain("llama-3.3-70b-versatile");
     expect(fn).toContain('buildModelChain("Groq", Deno.env.get("GROQ_MODEL")');
-    expect(fn).toContain("runModelChain<{");
+    expect(fn).toContain("runModelChain<CvAiResult>");
     expect(fn).toContain("currentRole: string;");
     // Groq reports a missing model as HTTP 404 model_not_found — the old
     // 400-only check never fell back. Both must count now.
@@ -369,7 +373,7 @@ describe("Step 1.1 reliable AI bio generation", () => {
     // Every attempt is logged with provider, model, status and code, and
     // the 502 response carries the attempts count.
     expect(fn).toContain("provider: ai.providerLabel");
-    expect(fn).toContain("attempts: chainResult.attempts");
+    expect(fn).toContain("attempts: failure.attempts");
   });
 
   it("edge function resolves the CV from the real storage layout", () => {
@@ -456,8 +460,8 @@ describe("Step 1.1 reliable AI bio generation", () => {
     // profiles has no current_role column and `role` is the account
     // type: the update payload is built from a whitelist, and
     // current_role is only returned to the client.
-    expect(fn).toContain('PROFILE_AI_UPDATE_COLUMNS = ["bio"]');
-    expect(fn).toContain("buildProfileUpdatePayload({ bio })");
+    expect(fn).toContain('PROFILE_AI_UPDATE_COLUMNS = ["bio", "languages", "location"]');
+    expect(fn).toContain("buildProfileUpdatePayload(buildAiProfileSaveFields(profile, ai))");
     expect(fn).toContain("currentRole: ai.currentRole");
     expect(fn).not.toMatch(/\.update\(\{[^}]*current_role/);
     expect(fn).not.toMatch(/current_role:\s*chainResult/);
@@ -470,7 +474,7 @@ describe("Step 1.1 reliable AI bio generation", () => {
     expect(fn).not.toContain("Could not save profile");
     // Bio protection applies on the save path: a hand-edited bio is
     // returned for client review instead of being overwritten.
-    expect(fn).toContain('select("id, bio, bio_user_edited")');
+    expect(fn).toContain('select("id, bio, bio_user_edited, languages, location")');
     expect(fn).toContain("resolveBioSaveAction(profile)");
     expect(fn).toContain("bioProtected: save.bioProtected");
   });
@@ -487,7 +491,7 @@ describe("Step 1.1 reliable AI bio generation", () => {
     // The only profiles write is the whitelisted update inside
     // saveGeneratedBio, run through the PGRST204 fallback.
     expect(fn.match(/\.from\("profiles"\)\.update\(/g)).toHaveLength(1);
-    expect(fn).toContain("buildProfileUpdatePayload({ bio })");
+    expect(fn).toContain("buildProfileUpdatePayload(buildAiProfileSaveFields(profile, ai))");
     // Hard guarantee: after a successful AI parse, both saves are
     // non-fatal (profile first, then experiences in its own try/catch)
     // and the response is HTTP 200 with the full result payload. No
@@ -499,7 +503,7 @@ describe("Step 1.1 reliable AI bio generation", () => {
     // Scope to the success block only (the outer catch's 500 is for
     // pre-AI failures and must stay unreachable after AI success).
     const okBlock = fn.slice(
-      fn.indexOf("if (chainResult.ok)"),
+      fn.indexOf("if (acceptedResult)"),
       fn.indexOf("all attempts failed")
     );
     expect(okBlock).not.toContain("status: 500");
@@ -507,7 +511,7 @@ describe("Step 1.1 reliable AI bio generation", () => {
     // Update 10: the 200 body is built first by runPostAiSaves, then
     // saves are attempted — structurally no 500 after AI success.
     expect(okBlock).toContain("runPostAiSaves(aiResult");
-    expect(okBlock).toContain("saveGeneratedBio(userClient, identity.userId, aiResult.bio)");
+    expect(okBlock).toContain("saveGeneratedBio(userClient, identity.userId, aiResult)");
     expect(okBlock).toContain("saveCvExperiences(userClient, identity.userId, aiResult.experiences)");
     expect(okBlock.indexOf("saveGeneratedBio")).toBeLessThan(
       okBlock.indexOf("saveCvExperiences")
@@ -566,7 +570,8 @@ describe("Step 1.1 reliable AI bio generation", () => {
     // legacy payloads without bioSource.
     expect(client).toContain('payload.bioSource === "ai"');
     expect(client).toContain("serverValidated");
-    expect(client).toContain("if (!serverValidated && !isAcceptableAiBio(bio, cvText))");
+    expect(client).toContain("const bioAccepted = serverValidated || isAcceptableAiBio(bio, cvText)");
+    expect(client).toContain("if (!bioAccepted && experiences.length === 0 && skills.length < 3)");
   });
 });
 
@@ -642,21 +647,26 @@ describe("Update 10 honest bio messaging", () => {
   it("re-upload replaces only the CV file and never analyses (Update 10)", () => {
     const src = readFileSync("src/lib/uploadResumeFile.ts", "utf8");
     // The re-upload branch is decided from the stored resume_url and
-    // returns before applyResumeFromFile (which runs the AI analysis).
+    // returns before the first-upload flow (parse, save, analyse).
     expect(src).toContain("isCvReupload(useProfileStore.getState().profile.resumeUrl)");
     const branchAt = src.indexOf("if (reupload)");
-    const analyzeAt = src.indexOf("await applyResumeFromFile(file)");
+    const analyzeAt = src.indexOf("await store.parseResumeFile(file)");
     expect(branchAt).toBeGreaterThan(-1);
     expect(analyzeAt).toBeGreaterThan(branchAt);
     const branch = src.slice(branchAt, analyzeAt);
     expect(branch).toContain("CV replaced.");
     expect(branch).toContain("replacedOnly: true");
-    expect(branch).not.toContain("applyResumeFromFile");
+    expect(branch).not.toContain("parseResumeFile");
+    expect(branch).not.toContain("applyAiResumeResult");
     expect(branch).not.toContain("analyzeResumeWithAi");
     expect(branch).not.toContain("analyzeStoredResumeWithAi");
     expect(branch).not.toContain("buildProfilePatchFromResume");
-    // First upload still runs the full flow after the branch.
-    expect(src).toContain("await applyResumeFromFile(file)");
+    // First upload still runs the full flow after the branch, and
+    // the file save comes before analysis (2026-12-21 sequencing).
+    expect(src).toContain("await store.parseResumeFile(file)");
+    expect(src.indexOf("const save = await saveProfileToDb()")).toBeLessThan(
+      src.indexOf("analyzeStoredResumeWithAi(storedPath)")
+    );
   });
 
   it("no regenerate entry point remains in UI or messages", () => {
@@ -670,5 +680,72 @@ describe("Update 10 honest bio messaging", () => {
     expect(uiSources).not.toContain("@/lib/regenerateBio");
     expect(uiSources).not.toContain("BioReviewDialog");
     expect(uiSources).not.toContain("resumeAiErrorMessage");
+  });
+});
+
+describe("CV auto-fill client partial acceptance (2026-12-21)", () => {
+  it("keeps AI experiences, languages and location even when the bio is unusable", async () => {
+    invokeMock.mockResolvedValue({
+      data: {
+        bio: "",
+        bioSource: "none",
+        skills: ["Espresso Preparation", "Cash Handling", "Staff Training"],
+        languages: ["Dutch", "English", "German"],
+        city: "Utrecht",
+        country: "Netherlands",
+        experiences: [
+          {
+            title: "Barista and Shift Lead",
+            company: "Koffiehuis De Zon",
+            startDate: "2022-03",
+            endDate: null,
+            isCurrent: true,
+            category: "Hospitality",
+          },
+        ],
+      },
+      error: null,
+    });
+
+    const result = await analyzeResumeWithAi("cv text", { skills: [], experiences: [] });
+
+    expect(result.source).toBe("ai");
+    expect(result.bio).toBe("");
+    expect(result.bioSource).toBe("none");
+    expect(result.experiences).toHaveLength(1);
+    expect(result.experiences[0].company).toBe("Koffiehuis De Zon");
+    expect(result.languages).toEqual(["Dutch", "English", "German"]);
+    expect(result.city).toBe("Utrecht");
+    expect(result.country).toBe("Netherlands");
+  });
+
+  it("returns AI languages, location and experiences with a good bio", async () => {
+    invokeMock.mockResolvedValue({
+      data: {
+        bio: GOOD_BIO,
+        bioSource: "ai",
+        skills: ["Espresso Preparation", "Cash Handling", "Staff Training"],
+        languages: ["Dutch", "English"],
+        city: "Utrecht",
+        country: "Netherlands",
+        experiences: [
+          {
+            title: "Waitress",
+            company: "Brasserie Stadhuis",
+            startDate: "2017-06",
+            endDate: "2019-08",
+            isCurrent: false,
+            category: "Hospitality",
+          },
+        ],
+      },
+      error: null,
+    });
+
+    const result = await analyzeResumeWithAi("cv text", { skills: [], experiences: [] });
+
+    expect(result.bio).toBe(GOOD_BIO);
+    expect(result.experiences[0].title).toBe("Waitress");
+    expect(result.languages).toEqual(["Dutch", "English"]);
   });
 });

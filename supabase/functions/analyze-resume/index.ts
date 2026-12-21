@@ -26,11 +26,17 @@ Good skills: "Customer Service", "Team Leadership", "Operations Management"
 
 3. "current_role": The candidate's current or most recent job title as a short title only (for example "Barista" or "Retail Sales Associate"), taken from the CV. Use "" if the CV does not make it clear. Never invent a title, and never include an employer name, dates, or contact details.
 
-4. "experiences": The candidate's work history as an array (newest first, at most 8 entries), taken only from the CV's work-history section. Each entry: "title" (job title), "company" (employer name), "start_date" ("YYYY-MM", or "YYYY" when only the year is known), "end_date" ("YYYY-MM" or "YYYY", or null when still in the role), "is_current" (true when still in the role), "category" (exactly one of: Hospitality, Construction, IT / Technology, Software Engineering, Data & Analytics, Design & Creative, Product Management, Marketing, Sales, Customer Service, Healthcare, Logistics & Supply Chain, Finance & Accounting, Education & Training, Engineering, Manufacturing, Retail, Administration & Office, Human Resources, Legal, Real Estate, Media & Communications, Transportation & Driving, Agriculture, Security, Cleaning & Facilities, Beauty & Wellness, Sports & Fitness, Arts & Entertainment, Government & Public Sector, Non-profit & NGO, Other; use "" when none fits). Never invent roles, employers, or dates. Skip any role whose start date is not in the CV. Use [] when the CV has no clear work history.
+4. "experiences": The candidate's work history as an array (newest first, at most 8 entries), taken only from the CV's work-history section. List EVERY job the CV lists: one entry per job, each with its job title and company name exactly as the CV gives them. Returning an empty array when the CV lists jobs is an error. Each entry: "title" (job title), "company" (employer name), "start_date" ("YYYY-MM", or "YYYY" when only the year is known), "end_date" ("YYYY-MM" or "YYYY", or null when still in the role), "is_current" (true when still in the role), "category" (exactly one of: Hospitality, Construction, IT / Technology, Software Engineering, Data & Analytics, Design & Creative, Product Management, Marketing, Sales, Customer Service, Healthcare, Logistics & Supply Chain, Finance & Accounting, Education & Training, Engineering, Manufacturing, Retail, Administration & Office, Human Resources, Legal, Real Estate, Media & Communications, Transportation & Driving, Agriculture, Security, Cleaning & Facilities, Beauty & Wellness, Sports & Fitness, Arts & Entertainment, Government & Public Sector, Non-profit & NGO, Other; use "" when none fits). Never invent roles, employers, or dates. Skip any role whose start date is not in the CV. Use [] when the CV has no clear work history.
 
 5. "experience_level": Exactly one of "Entry level", "Mid level", "Senior", "Executive", judged from the CV's years and seniority of experience. Use "" when the CV does not make it clear. Never invent seniority the CV does not support.
 
-{"bio":"...","skills":["Customer Service","Team Leadership"],"current_role":"Barista","experience_level":"Mid level","experiences":[{"title":"Barista","company":"Cafe Central","start_date":"2023-04","end_date":null,"is_current":true,"category":"Hospitality"}]}`;
+6. "languages": The spoken languages the CV lists (for example from a Languages section, or stated in the text), as plain language names only (for example "Dutch", "English", "German"). At most 8. Use [] when the CV names no spoken languages. Never invent languages.
+
+7. "city": The candidate's city from the CV contact line or header (for example "Utrecht"). Use "" when the CV does not state a city. Never invent a city.
+
+8. "country": The candidate's country from the CV contact line or header (for example "Netherlands"). Use "" when the CV does not state a country. Never invent a country.
+
+{"bio":"...","skills":["Customer Service","Team Leadership"],"current_role":"Barista","experience_level":"Mid level","languages":["Dutch","English"],"city":"Utrecht","country":"Netherlands","experiences":[{"title":"Barista","company":"Cafe Central","start_date":"2023-04","end_date":null,"is_current":true,"category":"Hospitality"}]}`;
 
 const MONTH_NAMES =
   /^(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)$/i;
@@ -162,18 +168,23 @@ type AiConfig = {
 };
 
 /**
- * Step 1.1 Groq model fix: Groq rejected "llama-3.3-70b-versatile" with
- * HTTP 404 model_not_found, and the old fallback only triggered on
- * HTTP 400, so every AI call failed. Models are now tried as a chain —
- * "llama-3.1-8b-instant" first (widely available on Groq), then
- * "llama-3.3-70b-versatile". A model-unavailable response moves to the
- * next model; transient failures retry the same model once; quota/auth
- * failures stop immediately. An env override (GROQ_MODEL /
- * OPENAI_MODEL / AI_MODEL) goes first in the chain. Mirrors
- * buildModelChain / isModelUnavailableError / runModelChain in
- * src/lib/analyzeResumeContract.ts — keep in sync.
+ * Groq model chain (updated 2026-12-21): the previous chain listed
+ * two models Groq no longer serves, so every fallback attempt failed
+ * with HTTP 404 model_not_found and a usable first result was thrown
+ * away. The chain now starts with the current reasoning model, then
+ * its smaller sibling, then a current vision-capable Llama. A
+ * model-unavailable response moves to the next model; transient
+ * failures retry the same model once; quota/auth failures stop
+ * immediately. An env override (GROQ_MODEL / OPENAI_MODEL /
+ * AI_MODEL) goes first in the chain. Mirrors buildModelChain /
+ * isModelUnavailableError / runModelChain in
+ * src/lib/analyzeResumeContract.ts: keep in sync.
  */
-const GROQ_MODEL_CHAIN = ["llama-3.1-8b-instant", "llama-3.3-70b-versatile"];
+const GROQ_MODEL_CHAIN = [
+  "openai/gpt-oss-120b",
+  "openai/gpt-oss-20b",
+  "meta-llama/llama-4-scout-17b-16e-instruct",
+];
 const OPENAI_MODEL_CHAIN = ["gpt-4o-mini"];
 
 function buildModelChain(providerLabel: string, envModel?: string | null): string[] {
@@ -220,7 +231,7 @@ async function runModelChain<T>(
   chain: string[],
   attemptModel: (
     model: string,
-    ctx: { attempt: number; feedback: string | null }
+    ctx: { attempt: number; modelAttempt: number; feedback: string | null }
   ) => Promise<ModelAttemptOutcome<T>>
 ): Promise<ModelChainResult<T>> {
   let attempts = 0;
@@ -236,7 +247,7 @@ async function runModelChain<T>(
       attempts++;
       modelAttempts++;
       lastModel = model;
-      const outcome = await attemptModel(model, { attempt: attempts, feedback });
+      const outcome = await attemptModel(model, { attempt: attempts, modelAttempt: modelAttempts, feedback });
 
       if (outcome.kind === "success") {
         return { ok: true, value: outcome.value, model, attempts };
@@ -522,7 +533,7 @@ function mergeProfileLookupResults(
  * Mirrors the helpers in src/lib/analyzeResumeContract.ts — keep in
  * sync.
  */
-const PROFILE_AI_UPDATE_COLUMNS = ["bio"];
+const PROFILE_AI_UPDATE_COLUMNS = ["bio", "languages", "location"];
 
 /** Experience levels the AI may report; anything else sanitises to "". */
 const EXPERIENCE_LEVELS = ["Entry level", "Mid level", "Senior", "Executive"];
@@ -565,6 +576,7 @@ function buildProfileUpdatePayload(
   for (const column of PROFILE_AI_UPDATE_COLUMNS) {
     const value = fields[column];
     if (typeof value === "string" && !value.trim()) continue;
+    if (Array.isArray(value) && value.length === 0) continue;
     if (value === undefined || value === null) continue;
     payload[column] = value;
   }
@@ -661,6 +673,206 @@ function resolveBioSaveAction(
   return "save";
 }
 
+/**
+ * Clean the AI's languages array into storable language names.
+ * Proficiency notes in brackets ("Dutch (native)") are stripped,
+ * contact details and digit-heavy values are rejected, duplicates
+ * collapse case-insensitively, and the list caps at 8 to match the
+ * profile language limit. Mirrors sanitizeCvLanguages in
+ * src/lib/analyzeResumeContract.ts.
+ */
+function sanitizeCvLanguages(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const cleaned = item
+      .replace(/\([^)]*\)/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 40);
+    if (cleaned.length < 2) continue;
+    if (!/[A-Za-zÀ-ÿ]/.test(cleaned)) continue;
+    if (/@|https?:|mailto:|tel:/i.test(cleaned)) continue;
+    if (/\d/.test(cleaned)) continue;
+    const titled = cleaned
+      .split(" ")
+      .map((w) => (w ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w))
+      .join(" ");
+    const key = titled.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(titled);
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
+/**
+ * Clean an AI-provided city or country name. Returns "" for anything
+ * that is not a plausible place name. Mirrors sanitizeCvPlace in
+ * src/lib/analyzeResumeContract.ts.
+ */
+function sanitizeCvPlace(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const text = raw.trim().replace(/\s+/g, " ").slice(0, 60);
+  if (text.length < 2) return "";
+  if (!/[A-Za-zÀ-ÿ]/.test(text)) return "";
+  if (/@|https?:|mailto:|tel:/i.test(text)) return "";
+  if (/\d/.test(text)) return "";
+  if (/^(skills?|experience|work history|education|summary|profile|contact|cv|resume)$/i.test(text)) {
+    return "";
+  }
+  return text;
+}
+
+/** One AI analysis result, after sanitising. */
+type CvAiResult = {
+  bio: string;
+  skills: string[];
+  currentRole: string;
+  experienceLevel: string;
+  languages: string[];
+  city: string;
+  country: string;
+  experiences: CvExperience[];
+};
+
+const EMPTY_CV_AI_RESULT: CvAiResult = {
+  bio: "",
+  skills: [],
+  currentRole: "",
+  experienceLevel: "",
+  languages: [],
+  city: "",
+  country: "",
+  experiences: [],
+};
+
+/**
+ * Merge two partial AI results, keeping the best of each field.
+ * Mirrors mergeCvAiResults in src/lib/analyzeResumeContract.ts.
+ */
+function mergeCvAiResults(a: CvAiResult, b: CvAiResult): CvAiResult {
+  const union = (xs: string[], ys: string[], cap: number) => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const v of [...xs, ...ys]) {
+      const key = v.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(v);
+      if (out.length >= cap) break;
+    }
+    return out;
+  };
+  const expKeys = new Set<string>();
+  const experiences: CvExperience[] = [];
+  for (const exp of [...a.experiences, ...b.experiences]) {
+    const key = `${exp.title.toLowerCase()}|${exp.company.toLowerCase()}|${exp.startDate}`;
+    if (expKeys.has(key)) continue;
+    expKeys.add(key);
+    experiences.push(exp);
+    if (experiences.length >= 12) break;
+  }
+  return {
+    bio: a.bio || b.bio,
+    skills: union(a.skills, b.skills, 8),
+    currentRole: a.currentRole || b.currentRole,
+    experienceLevel: a.experienceLevel || b.experienceLevel,
+    languages: union(a.languages, b.languages, 8),
+    city: a.city || b.city,
+    country: a.country || b.country,
+    experiences,
+  };
+}
+
+/** True when an AI result carries something worth saving. */
+function cvAiResultUsable(result: CvAiResult): boolean {
+  return (
+    result.bio.trim().length > 0 ||
+    result.experiences.length > 0 ||
+    result.skills.length >= 3
+  );
+}
+
+type CvAttemptDecision =
+  | { action: "accept" }
+  | { action: "retry"; feedback: string }
+  | { action: "reject"; feedback: string };
+
+/**
+ * Decide what to do with one model attempt's sanitised result.
+ * Partial results are never thrown away: a good bio with an empty
+ * experiences array earns one retry on the same model with explicit
+ * feedback, then is accepted as-is. Only a result with no usable
+ * bio, skills or experiences is rejected outright. Mirrors
+ * classifyCvAiAttempt in src/lib/analyzeResumeContract.ts.
+ */
+function classifyCvAiAttempt(
+  result: CvAiResult,
+  bioReason: string,
+  modelAttempt: number
+): CvAttemptDecision {
+  const hasBio = result.bio.trim().length > 0;
+  if (hasBio && result.experiences.length > 0) return { action: "accept" };
+  if (hasBio && result.experiences.length === 0) {
+    if (modelAttempt < 2) {
+      return {
+        action: "retry",
+        feedback:
+          "the experiences array was empty. List every job from the CV work history in experiences, each with its job title, company name, start_date, end_date (null when still in the role) and is_current. Keep the same fresh bio",
+      };
+    }
+    return { action: "accept" };
+  }
+  if (!hasBio && cvAiResultUsable(result)) {
+    if (modelAttempt < 2) {
+      return {
+        action: "retry",
+        feedback: bioReason || "the bio was missing or unusable",
+      };
+    }
+    return { action: "accept" };
+  }
+  return {
+    action: "reject",
+    feedback: bioReason || "the response held no usable bio, skills or experiences",
+  };
+}
+
+/**
+ * Build the profiles fields an AI result may write, honouring the
+ * fill-only-when-empty rules. Location is stored in
+ * profiles.location as "City, Country". Mirrors
+ * buildAiProfileSaveFields in src/lib/analyzeResumeContract.ts.
+ */
+function buildAiProfileSaveFields(
+  profile: {
+    id?: string;
+    bio?: string | null;
+    bio_user_edited?: boolean | null;
+    languages?: string[] | null;
+    location?: string | null;
+  },
+  ai: CvAiResult
+): Record<string, unknown> {
+  const fields: Record<string, unknown> = {};
+  if (ai.bio.trim() && resolveBioSaveAction(profile) === "save") {
+    fields.bio = ai.bio;
+  }
+  const existingLanguages = Array.isArray(profile.languages) ? profile.languages : [];
+  if (existingLanguages.length === 0 && ai.languages.length > 0) {
+    fields.languages = ai.languages;
+  }
+  const existingLocation = typeof profile.location === "string" ? profile.location.trim() : "";
+  if (!existingLocation && (ai.city || ai.country)) {
+    fields.location = [ai.city, ai.country].filter(Boolean).join(", ");
+  }
+  return fields;
+}
+
 type BioSaveResult = {
   saved: boolean;
   bioProtected: boolean;
@@ -679,7 +891,7 @@ async function saveGeneratedBio(
   // deno-lint-ignore no-explicit-any
   userClient: any,
   userId: string,
-  bio: string
+  ai: CvAiResult
 ): Promise<BioSaveResult> {
   const skip = (reason: string, bioProtected = false): BioSaveResult => ({
     saved: false,
@@ -692,16 +904,25 @@ async function saveGeneratedBio(
 
   // Never throws: every step (lookup, protection check, whitelisted
   // update) is contained here so the caller can always return the AI
-  // bio with HTTP 200. The update payload comes only from
-  // buildProfileUpdatePayload (whitelist ["bio"] — current_role and
+  // result with HTTP 200. The update payload comes only from
+  // buildAiProfileSaveFields through buildProfileUpdatePayload
+  // (whitelist ["bio", "languages", "location"], each written only
+  // when the profile field is still empty; current_role and
   // experience_level have no profiles column and are never written)
   // and runs only through updateProfileWithColumnFallback.
   try {
-    let profile: { id?: string; bio?: string | null; bio_user_edited?: boolean | null } | null =
-      null;
+    let profile:
+      | {
+          id?: string;
+          bio?: string | null;
+          bio_user_edited?: boolean | null;
+          languages?: string[] | null;
+          location?: string | null;
+        }
+      | null = null;
     const byUserId = await userClient
       .from("profiles")
-      .select("id, bio, bio_user_edited")
+      .select("id, bio, bio_user_edited, languages, location")
       .eq("user_id", userId)
       .maybeSingle();
     if (byUserId.data) {
@@ -709,7 +930,7 @@ async function saveGeneratedBio(
     } else if (!byUserId.error) {
       const byId = await userClient
         .from("profiles")
-        .select("id, bio, bio_user_edited")
+        .select("id, bio, bio_user_edited, languages, location")
         .eq("id", userId)
         .maybeSingle();
       if (byId.data) profile = byId.data;
@@ -728,12 +949,14 @@ async function saveGeneratedBio(
       return skip("lookup_error");
     }
 
-    const action = resolveBioSaveAction(profile);
-    if (action === "no_profile") return skip("no_profile");
-    if (action === "protected") return skip("bio_present", true);
+    if (!profile || !profile.id) return skip("no_profile");
+    const bioProtected = resolveBioSaveAction(profile) !== "save";
 
-    const profileId = profile!.id as string;
-    const payload = buildProfileUpdatePayload({ bio });
+    const profileId = profile.id as string;
+    const payload = buildProfileUpdatePayload(buildAiProfileSaveFields(profile, ai));
+    if (Object.keys(payload).length === 0) {
+      return skip(bioProtected ? "bio_present" : "nothing_to_fill", bioProtected);
+    }
     const outcome = await updateProfileWithColumnFallback(
       payload,
       async (p) => {
@@ -752,7 +975,7 @@ async function saveGeneratedBio(
     }
     return {
       saved: outcome.saved,
-      bioProtected: false,
+      bioProtected,
       droppedColumns: outcome.droppedColumns,
       reason: outcome.reason,
     };
@@ -1068,6 +1291,13 @@ type AnalyzeSuccessBody = {
   skills: string[];
   currentRole: string;
   experienceLevel: string;
+  /** Spoken languages read from the CV (sanitised, at most 8). */
+  languages: string[];
+  /** City and country read from the CV contact line ("" when absent). */
+  city: string;
+  country: string;
+  /** Work history read from the CV, newest first. */
+  experiences: CvExperience[];
   profileSaved: boolean;
   bioProtected: boolean;
   droppedColumns: string[];
@@ -1095,7 +1325,16 @@ type PostAiSaveDeps = {
  * status 200. There is no path from here to a 500.
  */
 async function runPostAiSaves(
-  ai: { bio: string; skills: string[]; currentRole: string; experienceLevel: string },
+  ai: {
+    bio: string;
+    skills: string[];
+    currentRole: string;
+    experienceLevel: string;
+    languages?: string[];
+    city?: string;
+    country?: string;
+    experiences?: CvExperience[];
+  },
   deps: PostAiSaveDeps
 ): Promise<{ status: 200; body: AnalyzeSuccessBody }> {
   const body: AnalyzeSuccessBody = {
@@ -1104,6 +1343,10 @@ async function runPostAiSaves(
     skills: ai.skills,
     currentRole: ai.currentRole,
     experienceLevel: ai.experienceLevel,
+    languages: ai.languages ?? [],
+    city: ai.city ?? "",
+    country: ai.country ?? "",
+    experiences: ai.experiences ?? [],
     profileSaved: false,
     bioProtected: false,
     droppedColumns: [],
@@ -1453,13 +1696,12 @@ Deno.serve(async (req) => {
     // timeout) retry the same model once; a rejected response retries
     // with feedback about what was wrong. Quota/auth failures stop
     // immediately (retrying cannot fix billing or a bad key).
-    const chainResult = await runModelChain<{
-      bio: string;
-      skills: string[];
-      currentRole: string;
-      experienceLevel: string;
-      experiences: CvExperience[];
-    }>(
+    // Best partial result across attempts: a retry that improves one
+    // field must never lose another field an earlier attempt already
+    // produced (the 2026-12-21 failure threw away a good bio because
+    // experiences came back empty).
+    let bestPartial: CvAiResult = { ...EMPTY_CV_AI_RESULT };
+    const chainResult = await runModelChain<CvAiResult>(
       ai.models,
       async (model, ctx) => {
         const messages: Array<{ role: string; content: string }> = [
@@ -1469,7 +1711,7 @@ Deno.serve(async (req) => {
         if (ctx.feedback) {
           messages.push({
             role: "user",
-            content: `Your previous response could not be used because ${ctx.feedback}. Respond again with ONLY the JSON object: a fresh first-person bio of 2-3 complete sentences (40-70 words, never more than 100) based on the CV facts, in completely new wording that does not copy the CV, plus 6-8 skills, the current_role title (or "" if unclear), the experience_level (or "" if unclear), and the experiences array from the CV work history.`,
+            content: `Your previous response needs one fix: ${ctx.feedback}. Respond again with ONLY the full JSON object: a fresh first-person bio of 2-3 complete sentences (40-70 words, never more than 100) based on the CV facts, in completely new wording that does not copy the CV, plus 6-8 skills, the current_role title (or "" if unclear), the experience_level (or "" if unclear), the languages array, the city and country from the CV contact line ("" when not stated), and the experiences array listing every job from the CV work history with title, company and dates.`,
           });
         }
 
@@ -1565,9 +1807,17 @@ Deno.serve(async (req) => {
           skills?: unknown;
           current_role?: unknown;
           experience_level?: unknown;
+          languages?: unknown;
+          city?: unknown;
+          country?: unknown;
           experiences?: unknown;
         } | null;
         if (!parsed) {
+          // An unparsable retry must not lose a usable partial result
+          // an earlier attempt already produced.
+          if (cvAiResultUsable(bestPartial)) {
+            return { kind: "success", value: bestPartial };
+          }
           return {
             kind: "content_rejected",
             error: "the AI response was not valid JSON",
@@ -1576,29 +1826,47 @@ Deno.serve(async (req) => {
         }
 
         const { bio, reason } = checkBio(parsed.bio, text);
-        if (!bio) {
-          return { kind: "content_rejected", error: reason, code: "bio_rejected" };
-        }
+        const attemptResult: CvAiResult = {
+          bio,
+          skills: sanitizeSkills(parsed.skills),
+          currentRole: sanitizeCurrentRole(parsed.current_role),
+          experienceLevel: sanitizeExperienceLevel(parsed.experience_level),
+          languages: sanitizeCvLanguages(parsed.languages),
+          city: sanitizeCvPlace(parsed.city),
+          country: sanitizeCvPlace(parsed.country),
+          experiences: sanitizeCvExperiences(parsed.experiences),
+        };
+        bestPartial = mergeCvAiResults(bestPartial, attemptResult);
 
-        // A good bio is returned even when few skills survive filtering; the
-        // client fills skills from its own CV inference in that case.
-        // current_role and experience_level are sanitised and returned
-        // for the client only — profiles has neither column (verified
-        // live schema), so they are never written there.
+        // Partial acceptance (2026-12-21): never discard a usable
+        // result. A good bio with empty experiences earns one retry
+        // on this model with explicit feedback, then is accepted.
+        // Only a result with no usable bio, skills or experiences
+        // is rejected. current_role and experience_level are
+        // returned for the client only: profiles has neither column
+        // (verified live schema), so they are never written there.
+        const decision = classifyCvAiAttempt(bestPartial, reason, ctx.modelAttempt);
+        if (decision.action === "accept") {
+          return { kind: "success", value: bestPartial };
+        }
         return {
-          kind: "success",
-          value: {
-            bio,
-            skills: sanitizeSkills(parsed.skills),
-            currentRole: sanitizeCurrentRole(parsed.current_role),
-            experienceLevel: sanitizeExperienceLevel(parsed.experience_level),
-            experiences: sanitizeCvExperiences(parsed.experiences),
-          },
+          kind: "content_rejected",
+          error: decision.feedback,
+          code: bio ? "provider_error" : "bio_rejected",
         };
       }
     );
 
-    if (chainResult.ok) {
+    // Chain exhausted but an attempt produced a usable partial
+    // result (for example a good bio whose experiences stayed empty
+    // on every model): accept it rather than failing the upload.
+    const acceptedResult: CvAiResult | null = chainResult.ok
+      ? chainResult.value
+      : cvAiResultUsable(bestPartial)
+        ? bestPartial
+        : null;
+
+    if (acceptedResult) {
       // The AI succeeded. runPostAiSaves builds the HTTP 200 body
       // from the AI result FIRST, then attempts the profile save
       // (whitelisted columns, bio protection, PGRST204-resilient)
@@ -1607,10 +1875,10 @@ Deno.serve(async (req) => {
       // save failure only flips its *Saved flag — there is no path
       // from here to a 500, so a good bio can never be discarded
       // by an unrelated write again (the v15 failure).
-      const aiResult = chainResult.value;
+      const aiResult = acceptedResult;
       const postAi = await runPostAiSaves(aiResult, {
         saveProfile: async () => {
-          const save = await saveGeneratedBio(userClient, identity.userId, aiResult.bio);
+          const save = await saveGeneratedBio(userClient, identity.userId, aiResult);
           console.log("[analyze-resume] profile save", {
             saved: save.saved,
             bioProtected: save.bioProtected,
@@ -1636,20 +1904,25 @@ Deno.serve(async (req) => {
       });
     }
 
+    // Reaching here means the chain failed and no partial result
+    // was usable, so chainResult is the failure variant.
+    const failure = chainResult.ok
+      ? { code: "provider_error", error: "AI analysis failed", attempts: 0, providerStatus: undefined, model: "" }
+      : chainResult;
     console.error("[analyze-resume] all attempts failed", {
-      code: chainResult.code,
-      providerStatus: chainResult.providerStatus,
+      code: failure.code,
+      providerStatus: failure.providerStatus,
       provider: ai.providerLabel,
-      model: chainResult.model,
-      attempts: chainResult.attempts,
-      error: chainResult.error.slice(0, 500),
+      model: failure.model,
+      attempts: failure.attempts,
+      error: failure.error.slice(0, 500),
     });
     return new Response(
       JSON.stringify({
-        error: chainResult.error,
-        code: chainResult.code,
-        providerStatus: chainResult.providerStatus,
-        attempts: chainResult.attempts,
+        error: failure.error,
+        code: failure.code,
+        providerStatus: failure.providerStatus,
+        attempts: failure.attempts,
       }),
       {
         status: 502,

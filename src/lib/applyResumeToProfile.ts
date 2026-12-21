@@ -2,6 +2,7 @@ import type { ParsedResume } from "@/lib/resumeParse";
 import { isGarbledBio } from "@/lib/resumeParse";
 import type { ProfileData } from "@/lib/profileStore";
 import type { Experience } from "@/lib/models";
+import { canonicalLanguage, normaliseLanguageInput } from "@/lib/languages";
 
 export interface ApplyResumeResult {
   bio: boolean;
@@ -9,6 +10,8 @@ export interface ApplyResumeResult {
   location: boolean;
   skills: number;
   experiences: number;
+  /** Languages filled from the CV (0 when none or already set). */
+  languages?: number;
   aiSource?: "ai" | "fallback";
   /** Where the applied/suggested bio came from (Update 10): drives
    * the honest, non-error toast wording. */
@@ -79,7 +82,14 @@ function experienceKey(title: string, company: string): string {
 export function buildProfilePatchFromResume(
   profile: ProfileData,
   parsed: ParsedResume,
-  options?: { aiBio?: string }
+  options?: {
+    aiBio?: string;
+    /** Languages from the AI result; the parsed CV languages are the fallback. */
+    aiLanguages?: string[];
+    /** City/country from the AI result, used when the client parse found none. */
+    aiCity?: string;
+    aiCountry?: string;
+  }
 ): Partial<ProfileData> {
   const patch: Partial<ProfileData> = {};
 
@@ -104,14 +114,55 @@ export function buildProfilePatchFromResume(
   }
   // Step 3.4: CV location fills the profile location only when empty,
   // and city/country fill independently (a CV may name just one).
-  if (parsed.city && !profile.city.trim()) {
-    patch.city = parsed.city;
+  // The client parse wins; the AI's city/country fill whatever the
+  // parse missed (2026-12-21: contact-line locations the parser
+  // skipped left the profile blank).
+  const city = parsed.city || options?.aiCity || "";
+  const country = parsed.country || options?.aiCountry || "";
+  if (city && !profile.city.trim()) {
+    patch.city = city;
   }
-  if (parsed.country && !profile.country.trim()) {
-    patch.country = parsed.country;
+  if (country && !profile.country.trim()) {
+    patch.country = country;
+  }
+
+  // Languages fill only when the profile has none yet. AI languages
+  // win; the parsed CV languages are the fallback. Names map to the
+  // app's canonical spellings, capped at 8 like the picker.
+  if ((profile.languages ?? []).length === 0) {
+    const source =
+      options?.aiLanguages && options.aiLanguages.length > 0
+        ? options.aiLanguages
+        : (parsed.languages ?? []);
+    const languages = mapResumeLanguages(source);
+    if (languages.length > 0) {
+      patch.languages = languages;
+    }
   }
 
   return patch;
+}
+
+/**
+ * Map raw CV language names to the app's canonical spellings,
+ * deduped and capped at 8. Unknown names keep their cleaned,
+ * title-cased form (the picker accepts custom languages too).
+ */
+export function mapResumeLanguages(raw: readonly string[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    const cleaned = item.replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
+    if (cleaned.length < 2) continue;
+    const mapped = canonicalLanguage(cleaned) ?? normaliseLanguageInput(cleaned);
+    if (!mapped) continue;
+    const key = mapped.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(mapped);
+    if (out.length >= 8) break;
+  }
+  return out;
 }
 
 export function newSkillsToAdd(profile: ProfileData, skills: string[]): string[] {

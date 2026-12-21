@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   buildProfilePatchFromResume,
   isCvReupload,
+  mapResumeLanguages,
   trimCvSummary,
 } from "@/lib/applyResumeToProfile";
+import { parseResumeLanguages, parseResumeText } from "@/lib/resumeParse";
 import type { ProfileData } from "@/lib/profileStore";
 
 const baseProfile = (): ProfileData => ({
@@ -156,5 +158,68 @@ describe("trimCvSummary", () => {
     const second = "Second sentence that is far too long to include because " + "word ".repeat(120);
     const out = trimCvSummary(first + second);
     expect(out).toBe("First sentence about my work.");
+  });
+});
+
+describe("CV auto-fill languages and AI location (2026-12-21)", () => {
+  it("fills languages from the AI result when the profile has none", () => {
+    const patch = buildProfilePatchFromResume(
+      { ...baseProfile(), languages: [] },
+      { skills: [], experiences: [], languages: ["Spanish"] },
+      { aiLanguages: ["Dutch (native)", "english", "German"] }
+    );
+    expect(patch.languages).toEqual(["Dutch", "English", "German"]);
+  });
+
+  it("falls back to parsed CV languages and never overwrites set languages", () => {
+    const filled = buildProfilePatchFromResume(
+      { ...baseProfile(), languages: [] },
+      { skills: [], experiences: [], languages: ["French"] }
+    );
+    expect(filled.languages).toEqual(["French"]);
+
+    const kept = buildProfilePatchFromResume(
+      { ...baseProfile(), languages: ["Italian"] },
+      { skills: [], experiences: [], languages: ["French"] },
+      { aiLanguages: ["Dutch"] }
+    );
+    expect(kept.languages).toBeUndefined();
+  });
+
+  it("fills city and country from the AI result when the parse missed them", () => {
+    const patch = buildProfilePatchFromResume(
+      { ...baseProfile(), city: "", country: "", languages: [] },
+      { skills: [], experiences: [] },
+      { aiCity: "Utrecht", aiCountry: "Netherlands" }
+    );
+    expect(patch.city).toBe("Utrecht");
+    expect(patch.country).toBe("Netherlands");
+  });
+
+  it("maps language names to canonical spellings, capped at 8", () => {
+    expect(mapResumeLanguages(["dutch", "ENGLISH", "Dutch", "Klingon"])).toEqual([
+      "Dutch",
+      "English",
+      "Klingon",
+    ]);
+  });
+
+  it("parses languages and experience from a realistic CV", () => {
+    const text = [
+      "Lotte Vermeulen",
+      "lotte.example@gmail.com | +31 6 8765 4321 | Utrecht, Netherlands",
+      "",
+      "WORK EXPERIENCE",
+      "Barista and Shift Lead, Koffiehuis De Zon, Utrecht (March 2022 - Present)",
+      "Run the morning shift at a busy specialty coffee bar.",
+      "",
+      "LANGUAGES",
+      "Dutch (native), English (fluent), German (basic)",
+    ].join("\n");
+    expect(parseResumeLanguages(text)).toEqual(["Dutch", "English", "German"]);
+    const parsed = parseResumeText(text);
+    expect(parsed.languages).toEqual(["Dutch", "English", "German"]);
+    expect(parsed.city).toBe("Utrecht");
+    expect(parsed.country).toBe("Netherlands");
   });
 });
