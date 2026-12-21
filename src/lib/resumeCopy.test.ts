@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   cvContactHiddenCopy,
   cvHelperCopy,
+  cvSignupEncouragementCopy,
   cvUploadIntroCopy,
   employerPreviewCopy,
 } from "@/lib/resumeCopy";
@@ -10,7 +11,7 @@ import {
 describe("Step 3.4b CV helper copy", () => {
   it("first upload promises the auto-fill that really happens", () => {
     expect(cvHelperCopy(false)).toBe(
-      "Upload a PDF and we'll fill in your About, skills and location from it. You can edit everything after."
+      "Upload your CV and we will do half the work for you. We write your About and fill in your experience, skills and location. Then you only need to add your video. You can edit everything after."
     );
   });
 
@@ -32,6 +33,34 @@ describe("Step 3.4b CV helper copy", () => {
     expect(section).not.toMatch(/auto fill/i);
     expect(block).toContain("cvHelperCopy(hasResume)");
     expect(block).not.toMatch(/auto fill/i);
+  });
+});
+
+describe("Sign-up CV encouragement copy", () => {
+  it("explains the CV does half the work and only the video is left", () => {
+    const copy = cvSignupEncouragementCopy();
+    expect(copy).toContain("we will do half the work for you");
+    expect(copy).toContain("We write your About");
+    expect(copy).toContain("fill in your experience, skills and location");
+    expect(copy).toContain("Then you only need to add your video.");
+  });
+
+  it("keeps the skip path explicit", () => {
+    expect(cvSignupEncouragementCopy()).toContain(
+      "You can skip this and fill it in yourself."
+    );
+  });
+
+  it("uses no em-dashes", () => {
+    expect(cvSignupEncouragementCopy()).not.toContain("—");
+    expect(cvHelperCopy(false)).not.toContain("—");
+  });
+
+  it("renders at the onboarding CV step", () => {
+    const onboarding = readFileSync("src/pages/Onboarding.tsx", "utf8");
+    expect(onboarding).toContain("cvSignupEncouragementCopy()");
+    expect(onboarding).toContain("Skip for now");
+    expect(onboarding).not.toContain("fill in your name, location, and about section");
   });
 });
 

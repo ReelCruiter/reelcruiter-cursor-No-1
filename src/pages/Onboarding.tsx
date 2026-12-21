@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import ResumeUploadBlock from "@/components/ResumeUploadBlock";
+import { cvSignupEncouragementCopy } from "@/lib/resumeCopy";
 import { supabase } from "@/integrations/supabase/client";
 import { awaitCurrentUserId } from "@/lib/authCache";
 import { useProfileStore } from "@/lib/profileStore";
@@ -159,8 +160,7 @@ export default function Onboarding() {
               <span className="font-semibold">Upload your CV</span>
             </div>
             <p className="text-sm text-muted-foreground leading-relaxed">
-              Add your PDF CV and we will fill in your name, location, and about section
-              automatically.
+              {cvSignupEncouragementCopy()}
             </p>
 
             <ResumeUploadBlock

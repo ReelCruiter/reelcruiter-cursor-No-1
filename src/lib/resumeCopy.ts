@@ -9,7 +9,18 @@
 export function cvHelperCopy(hasResume: boolean): string {
   return hasResume
     ? "Replace your CV file. Your About, skills and location stay as they are."
-    : "Upload a PDF and we'll fill in your About, skills and location from it. You can edit everything after.";
+    : "Upload your CV and we will do half the work for you. We write your About and fill in your experience, skills and location. Then you only need to add your video. You can edit everything after.";
+}
+
+/**
+ * Encouragement at the sign-up CV step (Muhammad, 2026-12-21): a CV
+ * upload does half the profile work, because the first-upload analysis
+ * writes the About and fills experience, skills and location (verified
+ * in applyResumeFromFile, buildProfilePatchFromResume and the
+ * analyze-resume edge saves). The skip path stays explicit.
+ */
+export function cvSignupEncouragementCopy(): string {
+  return "Upload your CV and we will do half the work for you. We write your About, fill in your experience, skills and location, and set up your profile. Then you only need to add your video. You can skip this and fill it in yourself.";
 }
 
 /**
