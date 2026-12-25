@@ -611,7 +611,7 @@ describe("Update 10 honest bio messaging", () => {
     expect(out.message).not.toMatch(/unavailable/i);
   });
 
-  it("AI failure with little filled is honest and points to Replace PDF", () => {
+  it("AI failure with little filled is honest and points to Replace CV", () => {
     const out = resumeBioMessage({
       bioSource: "none",
       bioFilled: false,
@@ -621,7 +621,7 @@ describe("Update 10 honest bio messaging", () => {
     });
     expect(out.tone).toBe("warning");
     expect(out.message).toContain("could not fill your details automatically");
-    expect(out.message).toContain("Replace PDF");
+    expect(out.message).toContain("Replace CV");
   });
 
   it("onboarding locks navigation while the CV is reading", () => {
@@ -731,7 +731,7 @@ describe("CV auto-fill client partial acceptance (2026-12-21)", () => {
       error: null,
     });
 
-    const result = await analyzeResumeWithAi("cv text", { skills: [], experiences: [] });
+    const result = await analyzeResumeWithAi("Barista and Shift Lead - Koffiehuis De Zon, Utrecht, Netherlands. Languages: Dutch, English, German.", { skills: [], experiences: [] });
 
     expect(result.source).toBe("ai");
     expect(result.bio).toBe("");
@@ -766,7 +766,7 @@ describe("CV auto-fill client partial acceptance (2026-12-21)", () => {
       error: null,
     });
 
-    const result = await analyzeResumeWithAi("cv text", { skills: [], experiences: [] });
+    const result = await analyzeResumeWithAi("Waitress - Brasserie Stadhuis, Utrecht, Netherlands. Languages: Dutch, English.", { skills: [], experiences: [] });
 
     expect(result.bio).toBe(GOOD_BIO);
     expect(result.experiences[0].title).toBe("Waitress");

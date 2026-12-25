@@ -56,23 +56,23 @@ beforeEach(() => {
 });
 
 describe("JobSeekerResumeSection profile variant", () => {
-  it("shows the Your CV card with Upload PDF when no CV exists", () => {
+  it("shows the Your CV card with Upload CV when no CV exists", () => {
     render(<JobSeekerResumeSection variant="profile" />);
     expect(screen.getByText("Your CV")).toBeInTheDocument();
     expect(
       screen.getByText("People can read your CV. Your phone and email stay hidden."),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Upload PDF/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Upload CV/ })).toBeInTheDocument();
     // The blur toggle and repeated hidden-details card are gone.
     expect(screen.queryByText("Blur phone number on CV")).not.toBeInTheDocument();
     expect(screen.queryByText("Your contact details stay hidden")).not.toBeInTheDocument();
     expect(screen.queryByText("Employer preview")).not.toBeInTheDocument();
   });
 
-  it("offers Replace PDF when a CV is already stored", () => {
+  it("offers Replace CV when a CV is already stored", () => {
     setResume("https://example.com/cv.pdf");
     render(<JobSeekerResumeSection variant="profile" />);
-    expect(screen.getByRole("button", { name: /Replace PDF/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Replace CV/ })).toBeInTheDocument();
     expect(screen.getByText("Live on your profile")).toBeInTheDocument();
   });
 
@@ -101,7 +101,7 @@ describe("JobSeekerResumeSection profile variant", () => {
     ).toBeInTheDocument();
 
     // Narrow-width safety: sibling buttons shrink and wrap too.
-    for (const name of ["Replace PDF", "Remove PDF"]) {
+    for (const name of ["Replace CV", "Remove CV"]) {
       const sibling = screen.getByRole("button", { name });
       expect(sibling.className).toContain("min-w-0");
       expect(sibling.className).toContain("whitespace-normal");

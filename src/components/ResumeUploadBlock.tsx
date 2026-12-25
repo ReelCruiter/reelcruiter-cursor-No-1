@@ -28,7 +28,7 @@ const ResumeUploadBlock = ({
 
   const onFile = async (f: File | null) => {
     if (!f) return;
-    const isPdf = f.type === "application/pdf" || /\.pdf$/i.test(f.name);
+    const isPdf = /\.(pdf|docx|txt|html?|jpe?g|png)$/i.test(f.name) || f.type === "application/pdf" || f.type.startsWith("image/");
     if (!isPdf) {
       toast.error("Please choose a PDF file");
       return;
@@ -66,7 +66,7 @@ const ResumeUploadBlock = ({
         ) : (
           <>
             <UploadIcon className="w-4 h-4 mr-2" />
-            {compact ? "Choose PDF" : "Upload PDF"}
+            {compact ? "Choose CV" : "Upload CV"}
           </>
         )}
       </Button>
@@ -74,7 +74,7 @@ const ResumeUploadBlock = ({
       <input
         ref={inputRef}
         type="file"
-        accept="application/pdf,.pdf"
+        accept="application/pdf,.pdf,.docx,.txt,.html,.htm,image/jpeg,image/png,.jpg,.jpeg,.png"
         className="hidden"
         onChange={(e) => {
           onFile(e.target.files?.[0] || null);
@@ -85,7 +85,7 @@ const ResumeUploadBlock = ({
       {!compact && (
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <FileText className="w-4 h-4 shrink-0" />
-          <span>Text-based PDFs work best (Word or Google Docs export).</span>
+          <span>PDF, Word, text or photo CV. We fill your profile from it.</span>
         </div>
       )}
     </div>
