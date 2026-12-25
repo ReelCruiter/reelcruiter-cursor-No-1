@@ -51,7 +51,7 @@ export function mapServerErrorCode(
   }
 }
 
-export type BioSource = "ai" | "cv_summary" | "none";
+export type BioSource = "ai" | "composed" | "none";
 
 export interface ResumeAiExperience {
   title: string;
@@ -73,7 +73,7 @@ export interface ResumeAiProfile {
   /** Work history from the AI result, newest first. */
   experiences: ResumeAiExperience[];
   source: "ai" | "fallback";
-  /** Where the bio came from (Update 10). "cv_summary" is decided by
+  /** Where the bio came from (Update 10). "composed" is decided by
    * the caller when the CV-summary fallback is actually applied. */
   bioSource: BioSource;
   errorCode?: ResumeAiErrorCode;
@@ -289,7 +289,7 @@ async function invokeAnalyzeResume(
 
     const bio = typeof payload.bio === "string" ? payload.bio.trim().replace(/\s+/g, " ") : "";
     const bioSource: BioSource =
-      payload.bioSource === "ai" || payload.bioSource === "cv_summary"
+      payload.bioSource === "ai" || payload.bioSource === "composed"
         ? payload.bioSource
         : "ai";
     // The edge function already validates AI bios (word count, complete
@@ -404,7 +404,7 @@ export async function analyzeStoredResumeWithAi(
 /**
  * Update 10 (Muhammad): describe the CV-upload bio outcome honestly,
  * without error framing when a bio WAS filled in. A filled bio —
- * AI-written or the CV-summary fallback — is a success, not an
+ * AI-written or composed from CV facts — is a success, not an
  * "unavailable" error. Error language is reserved for actual
  * failures (auth, missing CV). Returns the full toast text.
  */
@@ -414,10 +414,12 @@ export function resumeBioMessage(args: {
   hadBioBefore?: boolean;
   errorCode?: ResumeAiErrorCode;
   parts: string[];
+  /** AI failed and the parser filled little or nothing. */
+  detailsCouldNotFill?: boolean;
 }): { tone: "success" | "warning"; message: string } {
   const { bioFilled, hadBioBefore, errorCode, parts } = args;
   const bioSource: BioSource =
-    bioFilled && args.bioSource === "none" ? "cv_summary" : args.bioSource;
+    bioFilled && args.bioSource === "none" ? "composed" : args.bioSource;
   const saved = parts.length ? `CV saved (${parts.join(", ")}). ` : "CV saved. ";
 
   if (bioFilled && bioSource === "ai") {
@@ -426,10 +428,10 @@ export function resumeBioMessage(args: {
       message: `${saved}We wrote your About from your CV. Tap Edit Profile to make it your own.`,
     };
   }
-  if (bioFilled && bioSource === "cv_summary") {
+  if (bioFilled && bioSource === "composed") {
     return {
       tone: "success",
-      message: `${saved}We used your CV summary for your About. Tap Edit Profile to make it your own.`,
+      message: `${saved}We wrote your About from your CV. Tap Edit Profile to make it your own.`,
     };
   }
 
@@ -446,6 +448,13 @@ export function resumeBioMessage(args: {
     return {
       tone: "warning",
       message: `${saved}We could not find your saved CV. Upload your CV again, or add your About in Edit Profile.`,
+    };
+  }
+  if (args.detailsCouldNotFill) {
+    return {
+      tone: "warning",
+      message:
+        "CV saved, but we could not fill your details automatically. Try Replace PDF in your profile, or add them in Edit Profile.",
     };
   }
   if (hadBioBefore) {

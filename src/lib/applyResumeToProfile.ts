@@ -25,7 +25,7 @@ export interface ApplyResumeResult {
   aiSource?: "ai" | "fallback";
   /** Where the applied/suggested bio came from (Update 10): drives
    * the honest, non-error toast wording. */
-  bioSource?: "ai" | "cv_summary" | "none";
+  bioSource?: "ai" | "composed" | "none";
   aiError?: "quota" | "unconfigured" | "rejected" | "network" | "auth" | "provider" | "no_cv" | "unknown";
   /** Step 1.1 404 fix: the browser could not extract usable text (e.g. an
    * image-only PDF), so analysis must run against the stored CV after the
@@ -34,38 +34,57 @@ export interface ApplyResumeResult {
 }
 
 /**
- * Last-resort fallback when AI generation truly fails: the summary written
- * in the user's own CV, lightly trimmed to its first sentences. Used only
- * when no fresh AI bio exists, and the UI tells the user honestly.
+ * Muhammad's rule (2026-12-25): the About is always written fresh,
+ * never the CV summary pasted in. The AI writes it; when the AI is
+ * unavailable we compose a short first-person About from parsed
+ * facts only (roles, employers, skills, location). The CV summary
+ * text itself is never used as the About. With too few facts we
+ * leave the About empty and the toast says so honestly.
  */
-export function trimCvSummary(summary: string): string {
-  const clean = summary.trim().replace(/\s+/g, " ");
-  if (!clean) return "";
-  // The About field holds at most 100 words: keep whole sentences
-  // only, never cut mid-sentence, and always end with a full stop.
-  const MAX_WORDS = 100;
-  const wordCount = (t: string) => t.split(/\s+/).filter(Boolean).length;
-  const withFullStop = (t: string) => {
-    const trimmed = t.trim().replace(/[,;:]+$/, "");
-    return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
-  };
+function normalizeForCompare(text: string): string {
+  return text.toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+}
 
-  if (wordCount(clean) <= MAX_WORDS) return withFullStop(clean);
-
-  const sentences = clean.match(/[^.!?]+[.!?]+["')\]]*\s*/g) ?? [];
-  let out = "";
-  let count = 0;
-  for (const sentence of sentences) {
-    const w = wordCount(sentence);
-    if (count + w > MAX_WORDS) break;
-    out += sentence;
-    count += w;
+/** True when a bio reuses a 7-word phrase from the CV summary. */
+export function bioLooksCopiedFromSummary(bio: string, summary?: string): boolean {
+  if (!summary) return false;
+  const bioWords = normalizeForCompare(bio).split(" ").filter(Boolean);
+  const summaryNorm = ` ${normalizeForCompare(summary)} `;
+  for (let i = 0; i + 7 <= bioWords.length; i++) {
+    if (summaryNorm.includes(` ${bioWords.slice(i, i + 7).join(" ")} `)) return true;
   }
-  if (out.trim()) return withFullStop(out);
+  return false;
+}
 
-  // One sentence longer than the whole budget: cut at a word
-  // boundary (still never mid-word) and close with a full stop.
-  return withFullStop(clean.split(/\s+/).slice(0, MAX_WORDS).join(" "));
+export function composeFallbackBio(
+  parsed: ParsedResume,
+  options?: { aiSkills?: string[]; aiCity?: string; aiCountry?: string; profileCity?: string; profileCountry?: string }
+): string {
+  const roles = (parsed.experiences ?? [])
+    .filter((e) => e.title?.trim())
+    .slice(0, 2)
+    .map((e) => e.company?.trim() ? `a ${e.title.trim()} at ${e.company.trim()}` : `a ${e.title.trim()}`);
+  const skillSource = options?.aiSkills?.length ? options.aiSkills : (parsed.skills ?? []);
+  const skills = skillSource.map((x) => x.trim()).filter(Boolean).slice(0, 3).map((x) => x.toLowerCase());
+  const city = parsed.city || options?.aiCity || options?.profileCity || "";
+  const country = parsed.country || options?.aiCountry || options?.profileCountry || "";
+  if (!roles.length && skills.length < 2) return "";
+  const sentences: string[] = [];
+  if (roles.length === 2) sentences.push(`I have worked as ${roles[0]} and as ${roles[1]}.`);
+  else if (roles.length === 1) sentences.push(`I have worked as ${roles[0]}.`);
+  if (skills.length >= 2) {
+    const list = skills.length === 3 ? `${skills[0]}, ${skills[1]} and ${skills[2]}` : `${skills[0]} and ${skills[1]}`;
+    sentences.push(`My strengths include ${list}.`);
+  } else if (skills.length === 1) {
+    sentences.push(`One of my strengths is ${skills[0]}.`);
+  }
+  if (city || country) {
+    sentences.push(`I am based in ${[city, country].filter(Boolean).join(", ")}, and I bring a practical, people-first approach to every team I join.`);
+  } else {
+    sentences.push("I bring a practical, people-first approach to every team I join.");
+  }
+  const bio = sentences.join(" ");
+  return bioLooksCopiedFromSummary(bio, parsed.bio) ? "" : bio;
 }
 
 /**
@@ -79,13 +98,6 @@ export function trimCvSummary(summary: string): string {
  */
 export function isCvReupload(resumeUrl: string | null | undefined): boolean {
   return Boolean(resumeUrl?.trim());
-}
-
-function shouldFillBio(current: string, parsed: string): boolean {
-  const cur = current.trim();
-  if (!cur) return true;
-  if (isGarbledBio(cur)) return true;
-  return cur.length < 50 && parsed.length > cur.length + 20;
 }
 
 /**
@@ -133,6 +145,8 @@ export function buildProfilePatchFromResume(
   parsed: ParsedResume,
   options?: {
     aiBio?: string;
+    /** Skills from the AI result, used to compose a fallback About. */
+    aiSkills?: string[];
     /** Languages from the AI result; the parsed CV languages are the fallback. */
     aiLanguages?: string[];
     /** City/country from the AI result, used when the client parse found none. */
@@ -151,12 +165,25 @@ export function buildProfilePatchFromResume(
   // Users who want a new bio edit it themselves in Edit Profile.
   const bioPresent = profile.bio.trim().length > 0 && !isGarbledBio(profile.bio);
   if (!bioPresent) {
-    if (options?.aiBio?.trim()) {
-      patch.bio = options.aiBio.slice(0, 1200);
+    const aiBio = options?.aiBio?.trim();
+    if (aiBio && !bioLooksCopiedFromSummary(aiBio, parsed.bio)) {
+      patch.bio = aiBio.slice(0, 1200);
       patch.bioUserEdited = false;
-    } else if (parsed.bio && shouldFillBio(profile.bio, parsed.bio)) {
-      patch.bio = trimCvSummary(parsed.bio);
-      patch.bioUserEdited = false;
+    } else {
+      // AI unavailable or its bio copied the CV summary: compose
+      // fresh from parsed facts, never paste the summary. Too few
+      // facts leaves the About empty for Edit Profile.
+      const composed = composeFallbackBio(parsed, {
+        aiSkills: options?.aiSkills,
+        aiCity: options?.aiCity,
+        aiCountry: options?.aiCountry,
+        profileCity: profile.city,
+        profileCountry: profile.country,
+      });
+      if (composed) {
+        patch.bio = composed;
+        patch.bioUserEdited = false;
+      }
     }
   }
   // Step 3.4: CV location fills the profile location only when empty,

@@ -7,7 +7,8 @@ import {
   newSkillsToAdd,
   newExperiencesFromResume,
   canonicalExperienceKey,
-  trimCvSummary,
+  composeFallbackBio,
+  bioLooksCopiedFromSummary,
 } from "@/lib/applyResumeToProfile";
 import { parseResumeLanguages, parseResumeText } from "@/lib/resumeParse";
 import type { ProfileData } from "@/lib/profileStore";
@@ -119,14 +120,49 @@ describe("Fill only empty areas: a real About is never overwritten", () => {
     expect(patch.bio).toBeUndefined();
   });
 
-  it("first upload without AI uses the CV summary, trimmed to fit", () => {
+  it("first upload without AI composes a fresh About, never the CV summary", () => {
+    const summary =
+      "Motivated and hands-on HR and Operations Manager with eight years experience in fast-paced food service environments. Known for a people-first approach and operational excellence.";
     const patch = buildProfilePatchFromResume(baseProfile(), {
-      skills: [],
-      experiences: [],
-      bio: "Barista with five years in busy Amsterdam cafes. I train new team members and love morning rush service.",
+      bio: summary,
+      skills: ["Team Management", "Operations Management", "Time Management"],
+      experiences: [
+        { title: "HR and Operations Manager", company: "Ronis Bagel Bakery", startDate: "2019-01", endDate: null, isCurrent: false, category: "Hospitality" },
+        { title: "Delivery Driver", company: "Jumbo", startDate: "2026-01", endDate: null, isCurrent: true, category: "Hospitality" },
+      ],
+      city: "Zaandam",
+      country: "Netherlands",
     });
-    expect(patch.bio).toContain("Barista with five years");
-    expect(patch.bio).toMatch(/\.$/);
+    expect(patch.bio).toBeTruthy();
+    expect(patch.bio).not.toBe(summary);
+    expect(summary).not.toContain(patch.bio);
+    expect(bioLooksCopiedFromSummary(patch.bio!, summary)).toBe(false);
+    expect(patch.bio).toMatch(/^I have worked as/);
+    expect(patch.bio!.split(/\s+/).length).toBeLessThanOrEqual(100);
+  });
+
+  it("summary-only CV with too few facts leaves About empty, never pastes summary", () => {
+    const patch = buildProfilePatchFromResume(
+      { ...baseProfile(), city: "", country: "" },
+      { skills: [], experiences: [], bio: "Barista with five years in busy Amsterdam cafes. I train new team members and love morning rush service." }
+    );
+    expect(patch.bio).toBeUndefined();
+  });
+
+  it("AI bio that copies the CV summary is rejected for a composed About", () => {
+    const summary =
+      "Motivated and hands-on HR and Operations Manager with eight years experience in fast-paced food service environments.";
+    const patch = buildProfilePatchFromResume(
+      baseProfile(),
+      {
+        bio: summary,
+        skills: ["Team Management", "Operations Management"],
+        experiences: [{ title: "Operations Manager", company: "Ronis", startDate: "2019-01", endDate: null, isCurrent: false, category: "Hospitality" }],
+      },
+      { aiBio: summary }
+    );
+    expect(patch.bio).not.toBe(summary);
+    expect(bioLooksCopiedFromSummary(patch.bio!, summary)).toBe(false);
   });
 });
 
@@ -141,27 +177,26 @@ describe("isCvReupload (wording only, analysis always runs)", () => {
   });
 });
 
-describe("trimCvSummary", () => {
-  it("keeps a short summary and ends it with a full stop", () => {
-    expect(trimCvSummary("Barista with five years of cafe experience")).toBe(
-      "Barista with five years of cafe experience."
-    );
+describe("composeFallbackBio", () => {
+  it("composes from roles, skills and location in first person", () => {
+    const bio = composeFallbackBio({
+      skills: ["Customer Service", "Team Leadership", "Inventory Management"],
+      experiences: [
+        { title: "Shift Leader", company: "Bakkerij Het Stoepje", startDate: "2022-03", endDate: null, isCurrent: true, category: "Hospitality" },
+        { title: "Barista", company: "Koffiehuis De Nachtegaal", startDate: "2019-06", endDate: "2022-02", isCurrent: false, category: "Hospitality" },
+      ],
+      city: "Utrecht",
+      country: "Netherlands",
+    });
+    expect(bio).toContain("I have worked as a Shift Leader at Bakkerij Het Stoepje");
+    expect(bio).toContain("customer service");
+    expect(bio).toContain("Utrecht, Netherlands");
+    expect(bio.split(/\s+/).length).toBeLessThanOrEqual(100);
   });
 
-  it("trims at a sentence boundary to at most 100 words", () => {
-    const sentence = "I have worked in busy cafes and restaurants across Amsterdam for years. ";
-    const long = sentence.repeat(12).trim(); // 156 words
-    const out = trimCvSummary(long);
-    expect(out.split(/\s+/).filter(Boolean).length).toBeLessThanOrEqual(100);
-    expect(out).toMatch(/\.$/);
-    expect(out.endsWith("years.")).toBe(true);
-  });
-
-  it("never cuts mid-sentence when sentences fit the budget", () => {
-    const first = "First sentence about my work. ";
-    const second = "Second sentence that is far too long to include because " + "word ".repeat(120);
-    const out = trimCvSummary(first + second);
-    expect(out).toBe("First sentence about my work.");
+  it("returns empty with too few facts", () => {
+    expect(composeFallbackBio({ skills: [], experiences: [] })).toBe("");
+    expect(composeFallbackBio({ skills: ["Teamwork"], experiences: [] })).toBe("");
   });
 });
 

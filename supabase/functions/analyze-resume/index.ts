@@ -1511,9 +1511,9 @@ async function insertExperiencesWithColumnFallback(
 type AnalyzeSuccessBody = {
   bio: string;
   /** Where the bio came from. The function only ever produces "ai"
-   * (or "none" when no bio exists); "cv_summary" is set client-side
+   * (or "none" when no bio exists); "composed" is set client-side
    * when the CV-summary fallback is applied. */
-  bioSource: "ai" | "cv_summary" | "none";
+  bioSource: "ai" | "composed" | "none";
   /** Inferred skills for the client. The client applies these only
    * when the profile has no skills yet (fill-only-empty); a CV
    * re-upload on a profile with skills adds none. */

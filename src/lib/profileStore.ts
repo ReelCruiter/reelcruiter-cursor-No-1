@@ -424,6 +424,11 @@ async function batchCardData(posts: VideoPost[]): Promise<{
   return { stats, posters };
 }
 
+// Generation guard (2026-12-25 signup CV race): a profile load that
+// started before a CV patch was applied must not land afterwards
+// and overwrite the filled fields with a stale snapshot.
+let profileMutationGeneration = 0;
+
 export const useProfileStore = create<ProfileStore>((set, get) => ({
   profile: {
     name: "",
@@ -485,6 +490,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
   setPendingIntroVideoFile: (file) => set({ pendingIntroVideoFile: file }),
 
   loadProfileFromDb: async () => {
+    const generationAtStart = profileMutationGeneration;
     set({ loading: true });
     const userId = await awaitCurrentUserId();
     if (!userId) {
@@ -540,6 +546,13 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
     }
 
     const { loadCachedResumeText } = await import("./resumeTextCache");
+
+    if (generationAtStart !== profileMutationGeneration) {
+      // A newer local change (for example a CV fill) landed while
+      // this load was in flight. Discard the stale snapshot.
+      set({ loading: false, profileLoaded: true });
+      return;
+    }
 
     set((s) => ({
       userId,
@@ -692,35 +705,39 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
       set((s) => ({ profile: { ...s.profile, avatarUrl, companyLogoUrl } }));
     }
 
+    // Re-read the latest profile: a CV patch may have landed while
+    // uploads above were in flight, and the captured snapshot must
+    // not overwrite it.
+    const latest = get().profile;
     const payload = {
       user_id: userId,
       full_name: validation.name,
-      bio: profile.bio,
-      bio_user_edited: profile.bioUserEdited,
-      location: formatLocation(profile.city, profile.country),
-      company_location: formatLocation(profile.companyCity, profile.companyCountry) || null,
+      bio: latest.bio,
+      bio_user_edited: latest.bioUserEdited,
+      location: formatLocation(latest.city, latest.country),
+      company_location: formatLocation(latest.companyCity, latest.companyCountry) || null,
       avatar_url: avatarUrl,
-      company_name: profile.companyName || null,
-      company_description: profile.companyDescription || null,
+      company_name: latest.companyName || null,
+      company_description: latest.companyDescription || null,
       company_website: validation.companyWebsite,
-      company_industry: profile.companyIndustry || null,
-      company_size: profile.companySize || null,
+      company_industry: latest.companyIndustry || null,
+      company_size: latest.companySize || null,
       company_logo_url: companyLogoUrl || null,
-      company_linkedin: profile.companyLinkedin || null,
-      company_twitter: profile.companyTwitter || null,
-      company_instagram: profile.companyInstagram || null,
-      company_facebook: profile.companyFacebook || null,
-      company_tiktok: profile.companyTiktok || null,
-      company_youtube: profile.companyYoutube || null,
-      company_whatsapp: profile.companyWhatsapp || null,
+      company_linkedin: latest.companyLinkedin || null,
+      company_twitter: latest.companyTwitter || null,
+      company_instagram: latest.companyInstagram || null,
+      company_facebook: latest.companyFacebook || null,
+      company_tiktok: latest.companyTiktok || null,
+      company_youtube: latest.companyYoutube || null,
+      company_whatsapp: latest.companyWhatsapp || null,
       intro_video_url: introUrl || null,
       resume_url: resumeUrl || null,
       resume_blurred_url: resumeBlurredUrl || null,
-      blur_phone_on_cv: profile.blurPhoneOnCv,
-      languages: profile.languages,
-      availability: profile.availability || null,
+      blur_phone_on_cv: latest.blurPhoneOnCv,
+      languages: latest.languages,
+      availability: latest.availability || null,
       availability_date:
-        profile.availability === "from_date" ? profile.availabilityDate || null : null,
+        latest.availability === "from_date" ? latest.availabilityDate || null : null,
     };
     onVideoProgress?.setStage("finishing");
     let { error } = await supabase
@@ -768,10 +785,10 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
 
     // 2. Persist skills, education, certificates with a delete-then-insert
     //    pattern. Simple, atomic-feeling, and easy to keep in sync with UI.
-    const skillsRows = profile.skills
+    const skillsRows = latest.skills
       .map((s) => ({ user_id: userId, name: s.name.trim() }))
       .filter((r) => r.name.length > 0);
-    const eduRows = profile.education.map((e) => ({
+    const eduRows = latest.education.map((e) => ({
       user_id: userId,
       school: e.school || "",
       degree: e.degree || "",
@@ -779,7 +796,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
       start_year: e.startYear || "",
       end_year: e.endYear || "",
     }));
-    const certRows = profile.certificates.map((c) => ({
+    const certRows = latest.certificates.map((c) => ({
       user_id: userId,
       name: c.name || "",
       issuer: c.issuer || "",
@@ -822,7 +839,8 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
     return { error: null };
   },
 
-  updateProfile: (patch) =>
+  updateProfile: (patch) => {
+    profileMutationGeneration++;
     set((s) => {
       // Step 1.1: a manual bio change marks the bio as user-edited, unless
       // the caller sets the flag explicitly (CV apply / review actions do).
@@ -840,7 +858,8 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
         // later Save can never upload a stale pick.
         ...(patch.introVideoUrl === "" ? { pendingIntroVideoFile: null } : {}),
       };
-    }),
+    });
+  },
 
   addSkill: (name) =>
     set((s) => ({
@@ -958,9 +977,8 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
   },
 
   applyAiResumeResult: async (aiProfile, parsed) => {
-    const { buildProfilePatchFromResume, newExperiencesFromResume } = await import(
-      "./applyResumeToProfile"
-    );
+    const { buildProfilePatchFromResume, newExperiencesFromResume, bioLooksCopiedFromSummary } =
+      await import("./applyResumeToProfile");
     const { profile } = get();
     const result: ApplyResumeResult = {
       bio: false,
@@ -975,15 +993,18 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
 
     const patch = buildProfilePatchFromResume(profile, parsed, {
       aiBio: aiProfile.bio || undefined,
+      aiSkills: aiProfile.skills,
       aiLanguages: aiProfile.languages,
       aiCity: aiProfile.city,
       aiCountry: aiProfile.country,
     });
     if (patch.bio) result.bio = true;
     result.bioSource = patch.bio
-      ? aiProfile.source === "ai" && aiProfile.bio
+      ? aiProfile.source === "ai" &&
+        aiProfile.bio &&
+        !bioLooksCopiedFromSummary(aiProfile.bio, parsed.bio)
         ? "ai"
-        : "cv_summary"
+        : "composed"
       : "none";
     if (patch.name) result.name = true;
     if (patch.city || patch.country) result.location = true;
