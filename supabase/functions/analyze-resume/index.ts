@@ -1302,7 +1302,6 @@ function cleanExperienceText(raw: unknown, maxLength: number): string {
 function sanitizeCvExperiences(raw: unknown): CvExperience[] {
   if (!Array.isArray(raw)) return [];
   const out: CvExperience[] = [];
-  const seen = new Set<string>();
 
   for (const item of raw) {
     if (!item || typeof item !== "object") continue;
@@ -1322,9 +1321,7 @@ function sanitizeCvExperiences(raw: unknown): CvExperience[] {
       EXPERIENCE_CATEGORIES.find((c) => c.toLowerCase() === categoryRaw.toLowerCase()) ??
       null;
 
-    const key = `${canonicalExperienceTitleKey(title)}|${canonicalCompanyKey(company)}|${(startDate.match(/\d{4}/) ?? [""])[0]}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
+    if (out.some((e) => experiencesAreDuplicates(e, { title, company, startDate }))) continue;
 
     out.push({
       title,
@@ -1339,33 +1336,101 @@ function sanitizeCvExperiences(raw: unknown): CvExperience[] {
   return out;
 }
 
+
+const EXPERIENCE_SPECIAL_LETTERS: Record<string, string> = {
+  "ł": "l", "ø": "o", "đ": "d", "ð": "d", "þ": "th", "ß": "ss",
+  "æ": "ae", "œ": "oe", "ı": "i",
+};
+
+/** Lowercase, strip diacritics (incl. Polish ł, which NFD does not
+ * decompose), and keep only [a-z0-9 ] so company/title variants in
+ * any language compare on their core words. */
+function normalizeExperienceText(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[łøđðþßæœı]/g, (c) => EXPERIENCE_SPECIAL_LETTERS[c] ?? c)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9 ]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function experienceStartParts(startDate?: string | null): { year: string; month: string } {
+  const s = String(startDate ?? "");
+  const year = (s.match(/\d{4}/) ?? [""])[0];
+  const monthMatch = s.match(/\d{4}-(\d{2})/);
+  return { year, month: monthMatch ? monthMatch[1] : "" };
+}
+
+/**
+ * Company cores overlap when one is the other plus trailing words
+ * (2026-12-25 Polish live bug: existing "Restauracja Stare Miasto
+ * Kraków" vs re-upload "Restauracja Stare Miasto", and "Sklep
+ * Spożywczy Anna Tarnów" vs "Sklep Spożywczy Anna": the city sat
+ * after the company name with no comma, so exact keys never
+ * collided and re-upload added duplicates). Prefix or token-subset
+ * overlap counts; sharing one generic word does not, so genuinely
+ * different employers ("Hotel Alpha" vs "Hotel Beta", or the same
+ * chain in two cities) stay separate.
+ */
+function companyCoresOverlap(a: string, b: string): boolean {
+  if (!a || !b) return a === b;
+  if (a === b) return true;
+  const aTokens = a.split(" ").filter(Boolean);
+  const bTokens = b.split(" ").filter(Boolean);
+  const [shorter, longer] = aTokens.length <= bTokens.length ? [aTokens, bTokens] : [bTokens, aTokens];
+  const isPrefix = shorter.every((t, i) => longer[i] === t);
+  if (isPrefix) return true;
+  if (shorter.length < 2) return false;
+  const longerSet = new Set(longer);
+  return shorter.every((t) => longerSet.has(t));
+}
+
+type ExperienceIdentity = {
+  title: string;
+  company: string;
+  startDate?: string | null;
+};
+
+/**
+ * One job, however the CV/AI/parser worded the company: same
+ * canonical title, compatible start year/month (a year-only date
+ * matches any month that year; two known different months or
+ * years are different stints), and overlapping company cores.
+ */
+function experiencesAreDuplicates(
+  a: ExperienceIdentity,
+  b: ExperienceIdentity
+): boolean {
+  const titleA = normalizeExperienceText(a.title.replace(/\([^)]*\)/g, " "));
+  const titleB = normalizeExperienceText(b.title.replace(/\([^)]*\)/g, " "));
+  if (!titleA || titleA !== titleB) return false;
+  const startA = experienceStartParts(a.startDate);
+  const startB = experienceStartParts(b.startDate);
+  if (startA.year && startB.year && startA.year !== startB.year) return false;
+  if (startA.month && startB.month && startA.month !== startB.month) return false;
+  return companyCoresOverlap(canonicalCompanyKey(a.company), canonicalCompanyKey(b.company));
+}
+
 /**
  * Canonical company/title cores for experience dedupe (2026-12-25:
  * 3 roles became 6 entries via city/category company variants).
  * Mirrors src/lib/analyzeResumeContract.ts: keep in sync.
  */
 function canonicalCompanyKey(company: string): string {
-  return company
-    .toLowerCase()
-    .replace(/\([^)]*\)/g, " ")
-    .split(/[,/\u2013\u2014-]|\s+-\s+/)[0]
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9 ]/g, " ")
+  const core = normalizeExperienceText(
+    company.replace(/\([^)]*\)/g, " ").split(/[,/\u2013\u2014-]|\s+-\s+/)[0]
+  );
+  return core
     .replace(/\b(bv|b v|nv|n v|ltd|limited|inc|gmbh|holding|group|the)\b/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
 
 function canonicalExperienceTitleKey(title: string): string {
-  return title
-    .toLowerCase()
-    .replace(/\([^)]*\)/g, " ")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9 ]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  return normalizeExperienceText(title.replace(/\([^)]*\)/g, " "));
 }
 
 function experienceDedupeKey(
@@ -1412,14 +1477,18 @@ type ExperienceInsertRow = {
 function buildExperienceInsertRows(
   userId: string,
   experiences: CvExperience[],
-  existingKeys: Set<string>
+  existingKeys: Set<string>,
+  existingExperiences: ExperienceIdentity[] = []
 ): ExperienceInsertRow[] {
   const rows: ExperienceInsertRow[] = [];
   const seen = new Set(existingKeys);
+  const known: ExperienceIdentity[] = [...existingExperiences];
   for (const exp of experiences) {
     const key = experienceDedupeKey(userId, exp.title, exp.company, exp.startDate);
     const yearKey = experienceYearDedupeKey(userId, exp.title, exp.company, exp.startDate);
     if (seen.has(key) || seen.has(yearKey)) continue;
+    if (known.some((e) => experiencesAreDuplicates(e, exp))) continue;
+    known.push(exp);
     seen.add(key);
     seen.add(yearKey);
     const row: ExperienceInsertRow = {
@@ -1654,7 +1723,14 @@ async function saveCvExperiences(
       existingKeys.add(experienceDedupeKey(userId, r.title ?? "", r.company ?? "", r.start_date ?? ""));
       existingKeys.add(experienceYearDedupeKey(userId, r.title ?? "", r.company ?? "", r.start_date ?? ""));
     }
-    const rows = buildExperienceInsertRows(userId, experiences, existingKeys);
+    const rows = buildExperienceInsertRows(
+      userId,
+      experiences,
+      existingKeys,
+      (existingRows as Array<{ title?: string; company?: string; start_date?: string }>).map(
+        (r) => ({ title: r.title ?? "", company: r.company ?? "", startDate: r.start_date ?? "" })
+      )
+    );
 
     const outcome = await insertExperiencesWithColumnFallback(
       rows,

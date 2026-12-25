@@ -55,7 +55,7 @@ import {
   deleteExperienceDb,
 } from "./experiences";
 import {
-  canonicalExperienceKey,
+  dedupeResumeExperiences,
   newExperiencesFromResume,
   type ApplyResumeResult,
 } from "./applyResumeToProfile";
@@ -1046,13 +1046,10 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
       isCurrent: exp.isCurrent,
       category: exp.category,
     }));
-    const seenExpKeys = new Set<string>();
-    const mergedExperiences = [...aiExperiences, ...parsed.experiences].filter((exp) => {
-      const key = canonicalExperienceKey(exp.title, exp.company, exp.startDate);
-      if (seenExpKeys.has(key)) return false;
-      seenExpKeys.add(key);
-      return true;
-    });
+    const mergedExperiences = dedupeResumeExperiences([
+      ...aiExperiences,
+      ...parsed.experiences,
+    ]);
     const mergedParsed = { ...parsed, experiences: mergedExperiences };
     await get().loadMyExperiencesFromDb();
     const toAdd = newExperiencesFromResume(get().experiences, mergedParsed);
@@ -1072,7 +1069,10 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
     if (inserted > 0) {
       await get().loadMyExperiencesFromDb();
     }
-    result.experiences = inserted;
+    // Actual newly added: rows the edge saved during analysis
+    // plus rows inserted here. Counting only the client inserts
+    // understated the toast (said 2, profile gained 3).
+    result.experiences = (aiProfile.experiencesInserted ?? 0) + inserted;
 
     return result;
   },

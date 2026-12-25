@@ -1036,3 +1036,20 @@ describe("canonical experience dedupe (2026-12-25 duplicate roles)", () => {
     expect(rows[0].title).toBe("Cashier");
   });
 });
+
+describe("Polish city-suffix dedupe in insert rows (2026-12-25)", () => {
+  it("skips re-upload variants without trailing city, keeps different jobs", () => {
+    const existing = [
+      { title: "Waitress and Cashier", company: "Restauracja Stare Miasto Kraków", startDate: "2022-03" },
+      { title: "Shop Assistant", company: "Sklep Spożywczy Anna Tarnów", startDate: "2019-06" },
+    ];
+    const rows = buildExperienceInsertRows("u1", [
+      { title: "Waitress and Cashier", company: "Restauracja Stare Miasto", startDate: "2022-03", endDate: null, isCurrent: true, category: null },
+      { title: "Shop Assistant", company: "Sklep Spozywczy Anna", startDate: "2019-06", endDate: "2022-02", isCurrent: false, category: null },
+      { title: "Shop Assistant", company: "Sklep Spożywczy Maria", startDate: "2019-06", endDate: null, isCurrent: false, category: null },
+    ], new Set(), existing);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].company).toBe("Sklep Spożywczy Maria");
+    expect(canonicalCompanyKey("Sklep Spożywczy Anna Tarnów")).toBe("sklep spozywczy anna tarnow");
+  });
+});
