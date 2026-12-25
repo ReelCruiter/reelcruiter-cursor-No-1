@@ -85,7 +85,7 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
 
   const onFile = async (f: File | null) => {
     if (!f) return;
-    const isPdf = f.type === "application/pdf" || /\.pdf$/i.test(f.name);
+    const isPdf = /\.(pdf|docx|txt|html?|jpe?g|png)$/i.test(f.name) || f.type === "application/pdf" || f.type.startsWith("image/");
     if (!isPdf) {
       toast.error("Please choose a PDF file");
       return;
@@ -226,7 +226,7 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
               onClick={() => fileInputRef.current?.click()}
             >
               <UploadIcon className="w-4 h-4 shrink-0" />
-              <span className="min-w-0">{uploading ? "Uploading…" : "Replace PDF"}</span>
+              <span className="min-w-0">{uploading ? "Uploading…" : "Replace CV"}</span>
             </Button>
             <AlertDialog>
               <AlertDialogTrigger asChild>
@@ -237,7 +237,7 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
                   disabled={busy}
                 >
                   <Trash2 className="w-4 h-4 shrink-0" />
-                  <span className="min-w-0">Remove PDF</span>
+                  <span className="min-w-0">Remove CV</span>
                 </Button>
               </AlertDialogTrigger>
               <AlertDialogContent>
@@ -253,7 +253,7 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
                     onClick={onDelete}
                     className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
                   >
-                    {deleting ? "Removing…" : "Remove PDF"}
+                    {deleting ? "Removing…" : "Remove CV"}
                   </AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>
@@ -278,7 +278,7 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
             className="min-w-[140px]"
           >
             <UploadIcon className="w-4 h-4 mr-2" />
-            {uploading ? "Uploading…" : "Upload PDF"}
+            {uploading ? "Uploading…" : "Upload CV"}
           </Button>
         </div>
       )}
@@ -286,7 +286,7 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
       <input
         ref={fileInputRef}
         type="file"
-        accept="application/pdf,.pdf"
+        accept="application/pdf,.pdf,.docx,.txt,.html,.htm,image/jpeg,image/png,.jpg,.jpeg,.png"
         className="hidden"
         onChange={(e) => {
           onFile(e.target.files?.[0] || null);

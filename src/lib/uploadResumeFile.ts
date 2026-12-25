@@ -62,6 +62,15 @@ export async function uploadResumeFile(
     let blurredFile: File | null = null;
     let phoneBlurred = false;
     try {
+      const { resumeFileKind, buildTextPreviewPdf } = await import("@/lib/resumeFormats");
+      if (resumeFileKind(file) !== "pdf") {
+        const text = useProfileStore.getState().resumeText;
+        if (text.trim().length >= 40) {
+          blurredFile = await buildTextPreviewPdf(text, file.name);
+          phoneBlurred = true;
+        }
+        return { uploadFile: file, blurredFile, phoneBlurred };
+      }
       const { blurContactDetailsInPdf, pdfContactScan } = await import(
         "@/lib/resumePhoneRedact"
       );
@@ -249,7 +258,7 @@ export async function uploadResumeFile(
       (filled.languages ?? 0) > 0;
     return { filled, phoneBlurred, replacedOnly: !filledAnything };
   } catch {
-    const message = "Resume added, but we could not read it. Try a text-based PDF.";
+    const message = "Resume added, but we could not read it. Try a PDF, Word or text CV, or add your details in Edit Profile.";
     if (showToasts && toastId) toast.error(message, { id: toastId });
     return { filled: emptyResult, phoneBlurred: false, error: message };
   }

@@ -2,6 +2,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { buildAnalyzeResumeBody, resumePathFromUrl } from "@/lib/analyzeResumeContract";
 import type { ParsedResume } from "@/lib/resumeParse";
 import { inferSkillsFromResume } from "@/lib/resumeSkillInference";
+import { groundedInText, languageGrounded, logCvParseMetrics } from "@/lib/resumeGrounding";
 import {
   isAcceptableAiBio,
   sanitizeProfileSkills,
@@ -309,7 +310,12 @@ async function invokeAnalyzeResume(
       !/@|mailto:|tel:|\+\d{6,}/i.test(bio);
     const bioAccepted = serverValidated || isAcceptableAiBio(bio, cvText);
     const skills = normalizeAiSkills(payload.skills, cvText);
-    const experiences = normalizeAiExperiences(payload.experiences);
+    const experiences = normalizeAiExperiences(payload.experiences).filter(
+      (e) =>
+        !cvText.trim() ||
+        groundedInText(e.company, cvText) ||
+        groundedInText(e.title, cvText)
+    );
     // Partial acceptance (2026-12-21): a usable result is never
     // thrown away. When the bio is unusable but the server still
     // returned real skills or work history, keep those and let the
@@ -321,8 +327,10 @@ async function invokeAnalyzeResume(
       ok: true,
       bio: bioAccepted ? bio.slice(0, 1200) : "",
       skills,
-      languages: normalizeAiLanguages(payload.languages),
-      city: normalizeAiPlace(payload.city),
+      languages: normalizeAiLanguages(payload.languages).filter(
+        (l) => !cvText.trim() || languageGrounded(l, cvText)
+      ),
+      city: groundedInText(normalizeAiPlace(payload.city), cvText) || !cvText.trim() ? normalizeAiPlace(payload.city) : "",
       country: normalizeAiPlace(payload.country),
       experiences,
       experiencesInserted:
@@ -376,7 +384,10 @@ export async function analyzeResumeWithAi(
     outcome = await invokeAnalyzeResume(cvText, parsed, options?.resumePath);
   }
 
-  if (!outcome.ok) return fallback(outcome.errorCode);
+  if (!outcome.ok) {
+    logCvParseMetrics({ textLength: cvText.length, bio: false, skills: parsed.skills.length, experiences: parsed.experiences.length, languages: parsed.languages?.length ?? 0, location: Boolean(parsed.city), source: "fallback", errorCode: outcome.errorCode });
+    return fallback(outcome.errorCode);
+  }
 
   // A good bio is kept even when the AI returned few skills; top the skills
   // up from CV inference instead of discarding the bio.
@@ -386,6 +397,7 @@ export async function analyzeResumeWithAi(
     skills = sanitizeProfileSkills([...skills, ...inferred], 8, cvText);
   }
 
+  logCvParseMetrics({ textLength: cvText.length, bio: Boolean(outcome.bio), skills: skills.length, experiences: outcome.experiences.length, languages: outcome.languages.length, location: Boolean(outcome.city), source: "ai" });
   return {
     bio: outcome.bio,
     skills,
@@ -465,7 +477,7 @@ export function resumeBioMessage(args: {
     return {
       tone: "warning",
       message:
-        "CV saved, but we could not fill your details automatically. Try Replace PDF in your profile, or add them in Edit Profile.",
+        "CV saved, but we could not fill your details automatically. Try Replace CV in your profile, or add them in Edit Profile.",
     };
   }
   if (hadBioBefore) {

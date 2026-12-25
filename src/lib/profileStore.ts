@@ -363,13 +363,27 @@ async function ensureResumeUploaded(
     // The blurred preview copy carries the resume-blurred- prefix: the
     // storage policy lets any signed-in user sign those objects, while
     // originals stay owner-or-active-application only.
+    const ext =
+      kind === "blurred"
+        ? "pdf"
+        : blob.type === "application/pdf"
+          ? "pdf"
+          : blob.type.includes("wordprocessingml")
+            ? "docx"
+            : blob.type === "text/plain"
+              ? "txt"
+              : blob.type === "text/html"
+                ? "html"
+                : blob.type.startsWith("image/")
+                  ? blob.type.split("/")[1].replace("jpeg", "jpg")
+                  : "pdf";
     const path =
       kind === "blurred"
         ? `${userId}/resume-blurred-${Date.now()}.pdf`
-        : `${userId}/resume-${Date.now()}.pdf`;
+        : `${userId}/resume-${Date.now()}.${ext}`;
     const { error } = await supabase.storage
       .from(RESUME_BUCKET)
-      .upload(path, blob, { contentType: "application/pdf", upsert: true });
+      .upload(path, blob, { contentType: blob.type || "application/pdf", upsert: true });
     if (error) return { url: "", error: error.message };
     // Step 1.2: store the storage path, not a public URL. The resumes
     // bucket is private; CVs are opened via 5-minute signed URLs after
@@ -947,13 +961,14 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
   },
 
   parseResumeFile: async (file) => {
-    const { extractTextFromPdf, parseResumeText } = await import("./resumeParse");
+    const { parseResumeText } = await import("./resumeParse");
+    const { extractTextFromResumeFile } = await import("./resumeFormats");
     const { preloadCitiesData } = await import("./locations");
 
     await preloadCitiesData();
     let text = "";
     try {
-      text = await extractTextFromPdf(file);
+      text = await extractTextFromResumeFile(file);
     } catch {
       // A PDF the browser cannot read at all (corrupt text layer,
       // parser failure) must not fail the upload: the file is saved

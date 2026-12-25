@@ -34,7 +34,7 @@ const ResumePdfCard = ({ url, fileName = "Resume.pdf", variant = "public" }: Res
 
   const onReplaceFile = async (f: File | null) => {
     if (!f) return;
-    const isPdf = f.type === "application/pdf" || /\.pdf$/i.test(f.name);
+    const isPdf = /\.(pdf|docx|txt|html?|jpe?g|png)$/i.test(f.name) || f.type === "application/pdf" || f.type.startsWith("image/");
     if (!isPdf) {
       toast.error("Please choose a PDF file");
       return;
@@ -167,7 +167,7 @@ const ResumePdfCard = ({ url, fileName = "Resume.pdf", variant = "public" }: Res
             <input
               ref={fileInputRef}
               type="file"
-              accept="application/pdf,.pdf"
+              accept="application/pdf,.pdf,.docx,.txt,.html,.htm,image/jpeg,image/png,.jpg,.jpeg,.png"
               className="hidden"
               onChange={(e) => {
                 onReplaceFile(e.target.files?.[0] || null);

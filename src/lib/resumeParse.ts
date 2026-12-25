@@ -49,6 +49,16 @@ const MONTH_NAMES: Record<string, number> = {
   november: 11,
   dec: 12,
   december: 12,
+  // Dutch month names/abbreviations
+  januari: 1, februari: 2, maart: 3, mrt: 3, mei: 5, juni: 6, juli: 7,
+  augustus: 8, oktober: 10, okt: 10,
+  // Polish month names/abbreviations (diacritic-free too)
+  styczen: 1, "styczeń": 1, sty: 1, luty: 2, lut: 2, marzec: 3,
+  kwiecien: 4, "kwiecień": 4, kwi: 4, maj: 5, czerwiec: 6, cze: 6,
+  lipiec: 7, lip: 7, sierpien: 8, "sierpień": 8, sie: 8,
+  wrzesien: 9, "wrzesień": 9, wrz: 9, pazdziernik: 10,
+  "październik": 10, paz: 10, "paź": 10, listopad: 11, lis: 11,
+  grudzien: 12, "grudzień": 12, gru: 12,
 };
 
 // Headings in English, Polish and Dutch (Muhammad, 2026-12-25: CVs
@@ -57,11 +67,11 @@ const MONTH_NAMES: Record<string, number> = {
 // because some PDFs extract Polish letters without accents.
 const SECTION_HEADERS: { key: string; re: RegExp }[] = [
   { key: "summary", re: /^(profile|summary|about(?: me)?|professional summary|personal statement|objective|career objective|profil(?: zawodowy)?|podsumowanie(?: zawodowe)?|o mnie|profiel|profielschets|samenvatting|over mij)\s*$/i },
-  { key: "experience", re: /^(experience|work experience|employment(?: history)?|professional experience|work history|career history|relevant experience|doświadczenie(?: zawodowe)?|doswiadczenie(?: zawodowe)?|historia zatrudnienia|przebieg pracy|ervaring|werkervaring|loopbaan|arbeidsverleden)\s*$/i },
+  { key: "experience", re: /^(experience|work experience|professional background|career summary|employment(?: history)?|professional experience|work history|career history|relevant experience|doświadczenie(?: zawodowe)?|doswiadczenie(?: zawodowe)?|historia zatrudnienia|przebieg pracy|ervaring|werkervaring|loopbaan|arbeidsverleden)\s*$/i },
   { key: "skills", re: /^(skills|technical skills|core competencies|key skills|areas of expertise|competencies|umiejętności|umiejetnosci|kompetencje|kwalifikacje|vaardigheden|competenties|kennis en vaardigheden)\s*$/i },
   { key: "education", re: /^(education|qualifications|academic background|wykształcenie|wyksztalcenie|edukacja|opleiding|opleidingen|onderwijs)\s*$/i },
   { key: "contact", re: /^(contact(?: information)?|personal details|kontakt|dane osobowe|dane kontaktowe|contactgegevens|persoonlijke gegevens)\s*$/i },
-  { key: "languages", re: /^(languages|language skills|spoken languages|języki|jezyki|znajomość języków|znajomosc jezykow|talen|talenkennis|sprachen)\s*$/i },
+  { key: "languages", re: /^(languages|language skills|spoken languages|języki(?: obce)?|jezyki(?: obce)?|znajomość języków|znajomosc jezykow|talen|talenkennis|sprachen)\s*$/i },
   { key: "software", re: /^(software skills|software|it skills|computer skills|umiejętności komputerowe|computerkennis)\s*$/i },
   { key: "personality", re: /^(personality|personal qualities|traits|osobowość|osobowosc|persoonlijkheid)\s*$/i },
 ];
@@ -73,23 +83,34 @@ const DUAL_HEADING_RE =
   /^(skills|software skills|umiejętności|umiejetnosci|vaardigheden)\s+(personality|languages|języki|jezyki|talen|osobowość|osobowosc)$/i;
 
 function dualHeadingKeys(line: string): [string, string] | null {
-  const m = line.trim().match(DUAL_HEADING_RE);
-  if (!m) return null;
   const keyOf = (label: string) =>
     SECTION_HEADERS.find((h) => h.re.test(label.trim()))?.key;
-  const left = keyOf(m[1]);
-  const right = keyOf(m[2]);
-  return left && right ? [left, right] : null;
+  const m = line.trim().match(DUAL_HEADING_RE);
+  if (m) {
+    const left = keyOf(m[1]);
+    const right = keyOf(m[2]);
+    return left && right ? [left, right] : null;
+  }
+  // "Talen & Vaardigheden", "Skills | Languages", "Języki / Umiejętności"
+  const parts = line.split(/\s*[&|/]\s*/).map((x) => x.trim()).filter(Boolean);
+  if (parts.length === 2) {
+    const left = keyOf(parts[0]);
+    const right = keyOf(parts[1]);
+    if (left && right && left !== right) return [left, right];
+  }
+  return null;
 }
 
 // Month plus year must match as one token ("Aug 2019"), otherwise the
 // range regex matches the bare year and every start month becomes
 // January. Bare month and bare year stay as fallbacks.
+const MONTH_TOKEN =
+  "(?:Jan(?:uary|uari)?|Feb(?:ruary|ruari)?|Ma(?:r(?:ch)?|art|rzec)|Mrt|Apr(?:il)?|Kwi(?:ecien|ecie\u0144)?|May|Mei|Maj|Jun(?:e|i)?|Cze(?:rwiec)?|Jul(?:y|i)?|Lip(?:iec)?|Aug(?:ust|ustus)?|Sie(?:rpien|rpie\u0144)?|Sep(?:t(?:ember)?)?|Wrz(?:esien|esie\u0144)?|Oct(?:ober)?|Okt(?:ober)?|Pa(?:z|zdziernik|\u017Adziernik|\u017A)|Nov(?:ember)?|Lis(?:topad)?|Dec(?:ember)?|Gru(?:dzien|dzie\u0144)?|Sty(?:czen|cze\u0144)?|Lut(?:y)?)";
 const DATE_TOKEN =
-  "(?:(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\s+\\d{4}|Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?|\\d{1,2}[.\\/-]\\d{4}|\\d{4})";
+  `(?:${MONTH_TOKEN}\\.?\\s+\\d{4}|\\d{4}[.]\\d{1,2}|\\d{1,2}[.\\/-]\\d{4}|\\d{4})`;
 
 const DATE_RANGE_RE = new RegExp(
-  `(${DATE_TOKEN})\\s*(?:[-–—~]|\\bto\\b)\\s*(Present|Current|Now|${DATE_TOKEN})`,
+  `(${DATE_TOKEN})\\s*(?:[-–—~]|\\bto\\b|\\btot\\b|\\bdo\\b)\\s*(Present|Current|Now|Heden|Tot heden|Nu|Obecnie|Aktualnie|${DATE_TOKEN})`,
   "i"
 );
 
@@ -304,10 +325,12 @@ function splitSections(text: string): Map<string, string> {
         // not the left skills column (Gabriella signup 2026-12-25:
         // languages stayed empty until re-upload).
         const lone = segments[0].replace(/[●○★☆•·]/g, " ").trim();
-        if (dualKeys[1] === "languages" && canonicalLanguage(lone.split(/[-:\s]/)[0])) {
-          push(dualKeys[1], segments[0]);
+        const langKey = dualKeys.find((k) => k === "languages");
+        const firstToken = lone.split(/[-:\s,]/)[0];
+        if (langKey && (canonicalLanguage(firstToken) || /^(nederlands|engels|pools|duits|polski|angielski)$/i.test(firstToken))) {
+          push(langKey, segments[0]);
         } else {
-          push(dualKeys[0], segments[0]);
+          push(dualKeys.find((k) => k !== "languages") ?? dualKeys[0], segments[0]);
         }
         continue;
       }
@@ -327,10 +350,13 @@ function parseMonthYear(token: string): string | null {
   const t = token.trim();
   if (/^\d{4}-\d{2}$/.test(t)) return t;
 
+  const ymd = t.match(/^(\d{4})[.](\d{1,2})$/);
+  if (ymd) return `${ymd[1]}-${ymd[2].padStart(2, "0")}`;
+
   const slash = t.match(/^(\d{1,2})[.\/-](\d{4})$/);
   if (slash) return `${slash[2]}-${slash[1].padStart(2, "0")}`;
 
-  const monthYear = t.match(/^([A-Za-z]+)\s+(\d{4})$/);
+  const monthYear = t.match(/^([A-Za-zÀ-ÿ]+)\.?\s+(\d{4})$/);
   if (monthYear) {
     const month = MONTH_NAMES[monthYear[1].toLowerCase()];
     if (month) return `${monthYear[2]}-${String(month).padStart(2, "0")}`;
@@ -355,7 +381,7 @@ function parseDateRange(text: string): {
   if (!startDate) return null;
 
   const endToken = match[2];
-  const isCurrent = /present|current|now/i.test(endToken);
+  const isCurrent = /present|current|now|heden|nu|obecnie|aktualnie/i.test(endToken);
   const endDate = isCurrent ? null : parseMonthYear(endToken);
 
   const remainder = text.replace(match[0], "").replace(/\s*[|•·,–—-]\s*$/, "").trim();
@@ -795,6 +821,7 @@ export function parseResumeLanguages(text: string): string[] {
     const canonical =
       canonicalLanguage(cleaned) ??
       canonicalLanguage(cleaned.split(/[-:]/)[0]) ??
+      canonicalLanguage(firstWord) ??
       LANGUAGE_ALIASES[firstWord] ??
       null;
     if (!canonical) return;
