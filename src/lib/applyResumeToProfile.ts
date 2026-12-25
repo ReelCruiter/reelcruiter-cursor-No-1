@@ -170,6 +170,13 @@ function experienceStartParts(startDate?: string | null): { year: string; month:
 function companyCoresOverlap(a: string, b: string): boolean {
   if (!a || !b) return a === b;
   if (a === b) return true;
+  // Spacing/diacritic extraction variants: "Żabka" vs "Ż abka"
+  // normalise to "zabka" vs "z abka"; compact cores must match.
+  const compactA = a.replace(/\s+/g, "");
+  const compactB = b.replace(/\s+/g, "");
+  if (compactA === compactB) return true;
+  if (compactA.length >= 4 && compactB.length >= 4 &&
+      (compactA.startsWith(compactB) || compactB.startsWith(compactA))) return true;
   const aTokens = a.split(" ").filter(Boolean);
   const bTokens = b.split(" ").filter(Boolean);
   const [shorter, longer] = aTokens.length <= bTokens.length ? [aTokens, bTokens] : [bTokens, aTokens];
@@ -222,6 +229,24 @@ export function experiencesAreDuplicates(
   if (!unknownCompany(companyA) && !unknownCompany(companyB) &&
       !companyCoresOverlap(companyA, companyB))
     return false;
+  // Heading-only entry: AI/parser emitted the employer heading
+  // ("Roni's Cafe") as its own experience beside the real role
+  // ("Manager" at Roni's) with the same dates. A title that is
+  // just the company core is the same job, not a second one.
+  const compact = (s: string) => s.replace(/\s+/g, "");
+  const headingOnly = (title: string, company: string) =>
+    Boolean(title && company) &&
+    (compact(title) === compact(company) ||
+      companyCoresOverlap(title, company));
+  if ((headingOnly(titleA, companyA) || headingOnly(titleA, companyB) ||
+       headingOnly(titleB, companyA) || headingOnly(titleB, companyB)) &&
+      titleA !== titleB) {
+    const endA2 = experienceStartParts(a.endDate);
+    const endB2 = experienceStartParts(b.endDate);
+    const sameEnd2 = (a.isCurrent && b.isCurrent) ||
+      (!endA2.year || !endB2.year || endA2.year === endB2.year);
+    if (sameEnd2) return true;
+  }
   const overlap = shortT.filter((t) => longT.includes(t)).length;
   const titleMatch = titleA === titleB ||
     (shortT.length >= 2 && shortT.every((t) => longT.includes(t))) ||
@@ -248,8 +273,16 @@ export function dedupeResumeExperiences<
     const idx = out.findIndex((e) => experiencesAreDuplicates(e, exp));
     if (idx >= 0) {
       const kept = out[idx].company.trim().toLowerCase();
-      if ((kept === "unknown employer" || kept === "unknown" || !kept) &&
-          exp.company.trim() && exp.company.trim().toLowerCase() !== "unknown employer") {
+      const keptTitle = normalizeExperienceText(out[idx].title);
+      const keptCompany = canonicalCompanyKey(out[idx].company);
+      const keptIsHeading = Boolean(keptTitle && keptCompany) &&
+        companyCoresOverlap(keptTitle, keptCompany);
+      const newTitle = normalizeExperienceText(exp.title);
+      const newIsHeading = Boolean(newTitle) &&
+        companyCoresOverlap(newTitle, canonicalCompanyKey(exp.company));
+      if (((kept === "unknown employer" || kept === "unknown" || !kept) &&
+          exp.company.trim() && exp.company.trim().toLowerCase() !== "unknown employer") ||
+          (keptIsHeading && !newIsHeading)) {
         out[idx] = exp;
       }
       continue;
