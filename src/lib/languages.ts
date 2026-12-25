@@ -243,9 +243,26 @@ export const ALL_LANGUAGES = [
 export const MAX_LANGUAGES = 8;
 export const MAX_LANGUAGE_LENGTH = 40;
 
-const canonicalByLower = new Map<string, string>(
-  ALL_LANGUAGES.map((l) => [l.toLowerCase(), l])
-);
+const LANGUAGE_ALIASES: Record<string, string> = {
+  nederlands: "Dutch", hollands: "Dutch", niderlandzki: "Dutch",
+  holenderski: "Dutch", engels: "English", angielski: "English",
+  duits: "German", niemiecki: "German", frans: "French",
+  francuski: "French", spaans: "Spanish", "hiszpański": "Spanish",
+  hiszpanski: "Spanish", pools: "Polish", polski: "Polish",
+  italiaans: "Italian", "włoski": "Italian", wloski: "Italian",
+  oekrains: "Ukrainian", "ukraiński": "Ukrainian", ukrainski: "Ukrainian",
+  russisch: "Russian", rosyjski: "Russian", turks: "Turkish",
+  turecki: "Turkish", arabisch: "Arabic", portugees: "Portuguese",
+  roemeens: "Romanian", deutsch: "German", français: "French",
+  francais: "French", español: "Spanish", espanol: "Spanish",
+  português: "Portuguese", portugues: "Portuguese", italiano: "Italian",
+  nederlandsch: "Dutch",
+};
+
+const canonicalByLower = new Map<string, string>([
+  ...ALL_LANGUAGES.map((l) => [l.toLowerCase(), l] as [string, string]),
+  ...Object.entries(LANGUAGE_ALIASES),
+]);
 
 /** Canonical spelling for a known language, or null when unknown. */
 export function canonicalLanguage(raw: string): string | null {
@@ -275,9 +292,11 @@ export function normaliseLanguageInput(raw: string): string {
 
 /** True when the language (any casing) is already selected. */
 export function isLanguageSelected(selected: readonly string[], raw: string): boolean {
-  const target = raw.trim().toLowerCase();
+  const target = (canonicalLanguage(raw) ?? raw.trim()).toLowerCase();
   if (!target) return false;
-  return selected.some((l) => l.toLowerCase() === target);
+  return selected.some(
+    (l) => (canonicalLanguage(l) ?? l.trim()).toLowerCase() === target
+  );
 }
 
 /**

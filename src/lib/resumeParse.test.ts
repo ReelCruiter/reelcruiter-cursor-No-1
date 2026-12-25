@@ -175,3 +175,38 @@ describe("parseResumeText Polish and Dutch headings (any-format CVs)", () => {
     expect(parsed.languages).toEqual(["Dutch", "English", "German"]);
   });
 });
+
+describe("Dutch signup location regression (2026-12-25)", () => {
+  it("prefers header Amsterdam, Nederland over employer line", () => {
+    const parsed = parseResumeText([
+      "Sanne Vermeer",
+      "Amsterdam, Nederland",
+      "sanne.vermeer.test@example.com | +31 6 1234 5678",
+      "",
+      "Werkervaring",
+      "Teamleider Bediening - Cafe De Pijp, Amsterdam",
+      "Maart 2022 - Heden",
+      "",
+      "Talen",
+      "Nederlands - Moedertaal",
+      "Engels - Vloeiend",
+      "Pools - Basis",
+    ].join("\n"));
+    expect(parsed.city).toBe("Amsterdam");
+    expect(parsed.country).toBe("Netherlands");
+    expect(parsed.languages).toEqual(["Dutch", "English", "Polish"]);
+  });
+
+  it("never reads an employer line as home city", () => {
+    const parsed = parseResumeText([
+      "Sanne Vermeer",
+      "sanne@example.com",
+      "",
+      "Werkervaring",
+      "Teamleider Bediening - Cafe De Pijp, Amsterdam",
+      "Maart 2022 - Heden",
+    ].join("\n"));
+    expect(parsed.city).not.toBe("- Cafe De Pijp");
+    expect(parsed.city).toBeUndefined();
+  });
+});

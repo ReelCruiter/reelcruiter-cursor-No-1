@@ -396,10 +396,14 @@ function parseHeaderFields(lines: string[]): {
   city?: string;
   country?: string;
 } {
-  const headerLines = lines
-    .slice(0, 12)
-    .map((l) => l.trim())
-    .filter((l) => l && !isContactLine(l) && !isSectionHeaderLine(l));
+  // Header only: stop at the first section heading so employer
+  // lines under Werkervaring/Experience can never be read as the
+  // candidate's home city (2026-12-25 Dutch signup: location
+  // became "- Cafe De Pijp, Netherlands").
+  const rawLines = lines.slice(0, 12).map((l) => l.trim()).filter(Boolean);
+  const firstSection = rawLines.findIndex((l) => isSectionHeaderLine(l));
+  const headerLines = (firstSection === -1 ? rawLines : rawLines.slice(0, firstSection))
+    .filter((l) => !isContactLine(l));
 
   let name: string | undefined;
   let city: string | undefined;
@@ -449,7 +453,7 @@ function parseHeaderFields(lines: string[]): {
   // ("sara@example.com | +31 6 0000 0000 | Amsterdam, Netherlands"),
   // which headerLines excludes. Scan contact-line segments too.
   if (!city || !country) {
-    const rawHeader = lines.slice(0, 12).map((l) => l.trim()).filter(Boolean);
+    const rawHeader = rawLines.slice(0, firstSection === -1 ? undefined : firstSection);
     outer: for (const line of rawHeader) {
       const segments = line.split(/[|•·]/).map((s) => s.trim()).filter(Boolean);
       for (const segment of segments) {
