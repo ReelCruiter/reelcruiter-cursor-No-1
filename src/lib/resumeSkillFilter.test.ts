@@ -31,6 +31,18 @@ describe("sanitizeProfileSkills", () => {
       ])
     ).toEqual(["Customer Service", "Leadership", "Operations Management"]);
   });
+
+  it("collapses near-duplicates within one list to the first wording", () => {
+    expect(
+      sanitizeProfileSkills([
+        "Team Management",
+        "Team Leadership",
+        "Retail Operations",
+        "Retail Operations Management",
+        "Sales",
+      ])
+    ).toEqual(["Team Management", "Retail Operations", "Sales"]);
+  });
 });
 
 describe("bioLooksCopiedFromCv", () => {

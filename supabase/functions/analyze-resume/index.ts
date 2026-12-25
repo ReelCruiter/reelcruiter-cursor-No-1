@@ -58,6 +58,81 @@ function isValidProfileSkill(skill: string): boolean {
   return true;
 }
 
+/**
+ * Canonical skill identity for merging AI skill lists. Mirrors
+ * canonicalSkillKey in src/lib/skillCanonical.ts; keep in sync.
+ * The AI rewords the same competency between attempts and uploads
+ * ("Retail Operations", then "Retail Operations Management"), so
+ * exact-match dedupe kept adding near-duplicates (live: profile
+ * skills grew 8 -> 10 -> 13 over three uploads of one CV).
+ */
+const SKILL_TOKEN_SYNONYMS: Record<string, string> = {
+  leadership: "management",
+  managing: "management",
+  managerial: "management",
+  supervision: "management",
+  supervising: "management",
+  supervisory: "management",
+  operations: "operation",
+  operational: "operation",
+  organization: "organisation",
+  organizational: "organisation",
+  organisational: "organisation",
+};
+
+const SKILL_FILLER_TOKENS = new Set([
+  "excellent",
+  "strong",
+  "good",
+  "advanced",
+  "professional",
+  "effective",
+  "proven",
+]);
+
+const SKILL_GENERIC_TOKENS = new Set(["management", "operation", "skill", "skills"]);
+
+function singularizeSkillToken(token: string): string {
+  if (token.length > 4 && token.endsWith("ies")) return `${token.slice(0, -3)}y`;
+  if (
+    token.length > 3 &&
+    token.endsWith("s") &&
+    !token.endsWith("ss") &&
+    !token.endsWith("us")
+  ) {
+    return token.slice(0, -1);
+  }
+  return token;
+}
+
+function canonicalSkillKey(skill: string): string {
+  const text = skill
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\bfront desk\b/g, "reception")
+    .replace(/\bcustomer care\b/g, "customer service")
+    .replace(/\bteamwork\b/g, "team work");
+  if (!text) return "";
+
+  let tokens = text
+    .split(" ")
+    .filter(Boolean)
+    .map((token) => singularizeSkillToken(SKILL_TOKEN_SYNONYMS[token] ?? token));
+
+  const meaningful = tokens.filter((token) => !SKILL_FILLER_TOKENS.has(token));
+  if (meaningful.length > 0) tokens = meaningful;
+
+  const core = tokens.filter((token) => !SKILL_GENERIC_TOKENS.has(token));
+  if (core.length > 0) tokens = core;
+
+  return tokens.join(" ");
+}
+
 function sanitizeSkills(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   const out: string[] = [];
@@ -66,7 +141,7 @@ function sanitizeSkills(raw: unknown): string[] {
     if (typeof item !== "string") continue;
     const skill = item.trim().replace(/\s+/g, " ");
     if (!isValidProfileSkill(skill)) continue;
-    const key = skill.toLowerCase();
+    const key = canonicalSkillKey(skill) || skill.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(skill);
@@ -206,6 +281,25 @@ function isModelUnavailableError(status: number, bodyText: string): boolean {
     lower.includes("invalid") ||
     lower.includes("no access") ||
     lower.includes("not available")
+  );
+}
+
+/**
+ * Provider JSON-validation generation failure (Groq HTTP 400
+ * "Failed to validate JSON", live 2026-12-25): retryable across the
+ * model chain, never fatal. Mirrors isProviderJsonValidationError
+ * in src/lib/analyzeResumeContract.ts: keep in sync.
+ */
+function isProviderJsonValidationError(status: number, bodyText: string): boolean {
+  if (status !== 400 && status !== 422) return false;
+  const lower = bodyText.toLowerCase();
+  return (
+    lower.includes("failed to validate json") ||
+    lower.includes("json_validate_failed") ||
+    lower.includes("json validation") ||
+    lower.includes("failed to generate json") ||
+    lower.includes("invalid json") ||
+    lower.includes("response_format")
   );
 }
 
@@ -828,11 +922,16 @@ const EMPTY_CV_AI_RESULT: CvAiResult = {
  * Mirrors mergeCvAiResults in src/lib/analyzeResumeContract.ts.
  */
 function mergeCvAiResults(a: CvAiResult, b: CvAiResult): CvAiResult {
-  const union = (xs: string[], ys: string[], cap: number) => {
+  const union = (
+    xs: string[],
+    ys: string[],
+    cap: number,
+    keyOf: (value: string) => string = (value) => value.toLowerCase()
+  ) => {
     const seen = new Set<string>();
     const out: string[] = [];
     for (const v of [...xs, ...ys]) {
-      const key = v.toLowerCase();
+      const key = keyOf(v) || v.toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);
       out.push(v);
@@ -851,7 +950,7 @@ function mergeCvAiResults(a: CvAiResult, b: CvAiResult): CvAiResult {
   }
   return {
     bio: a.bio || b.bio,
-    skills: union(a.skills, b.skills, 8),
+    skills: union(a.skills, b.skills, 8, canonicalSkillKey),
     currentRole: a.currentRole || b.currentRole,
     experienceLevel: a.experienceLevel || b.experienceLevel,
     languages: union(a.languages, b.languages, 8),
@@ -1223,7 +1322,7 @@ function sanitizeCvExperiences(raw: unknown): CvExperience[] {
       EXPERIENCE_CATEGORIES.find((c) => c.toLowerCase() === categoryRaw.toLowerCase()) ??
       null;
 
-    const key = `${title.toLowerCase()}|${company.toLowerCase()}|${startDate}`;
+    const key = `${canonicalExperienceTitleKey(title)}|${canonicalCompanyKey(company)}|${(startDate.match(/\d{4}/) ?? [""])[0]}`;
     if (seen.has(key)) continue;
     seen.add(key);
 
@@ -1240,7 +1339,35 @@ function sanitizeCvExperiences(raw: unknown): CvExperience[] {
   return out;
 }
 
-/** Dedupe key for (user_id, title, company, start_date), case-insensitive. */
+/**
+ * Canonical company/title cores for experience dedupe (2026-12-25:
+ * 3 roles became 6 entries via city/category company variants).
+ * Mirrors src/lib/analyzeResumeContract.ts: keep in sync.
+ */
+function canonicalCompanyKey(company: string): string {
+  return company
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, " ")
+    .split(/[,/\u2013\u2014-]|\s+-\s+/)[0]
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9 ]/g, " ")
+    .replace(/\b(bv|b v|nv|n v|ltd|limited|inc|gmbh|holding|group|the)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function canonicalExperienceTitleKey(title: string): string {
+  return title
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, " ")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9 ]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function experienceDedupeKey(
   userId: string,
   title: string,
@@ -1248,7 +1375,17 @@ function experienceDedupeKey(
   startDate: string
 ): string {
   const norm = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
-  return `${norm(userId)}|${norm(title)}|${norm(company)}|${norm(startDate)}`;
+  return `${norm(userId)}|${canonicalExperienceTitleKey(title)}|${canonicalCompanyKey(company)}|${norm(startDate)}`;
+}
+
+function experienceYearDedupeKey(
+  userId: string,
+  title: string,
+  company: string,
+  startDate: string
+): string {
+  const year = (startDate.match(/\d{4}/) ?? [""])[0];
+  return experienceDedupeKey(userId, title, company, year);
 }
 
 /** Insert row for the verified live `experiences` schema: ONLY
@@ -1281,8 +1418,10 @@ function buildExperienceInsertRows(
   const seen = new Set(existingKeys);
   for (const exp of experiences) {
     const key = experienceDedupeKey(userId, exp.title, exp.company, exp.startDate);
-    if (seen.has(key)) continue;
+    const yearKey = experienceYearDedupeKey(userId, exp.title, exp.company, exp.startDate);
+    if (seen.has(key) || seen.has(yearKey)) continue;
     seen.add(key);
+    seen.add(yearKey);
     const row: ExperienceInsertRow = {
       user_id: userId,
       title: exp.title,
@@ -1507,11 +1646,11 @@ async function saveCvExperiences(
     }
 
     const existingRows = Array.isArray(existing) ? existing : [];
-    const existingKeys = new Set(
-      existingRows.map((r: { title?: string; company?: string; start_date?: string }) =>
-        experienceDedupeKey(userId, r.title ?? "", r.company ?? "", r.start_date ?? "")
-      )
-    );
+    const existingKeys = new Set<string>();
+    for (const r of existingRows as Array<{ title?: string; company?: string; start_date?: string }>) {
+      existingKeys.add(experienceDedupeKey(userId, r.title ?? "", r.company ?? "", r.start_date ?? ""));
+      existingKeys.add(experienceYearDedupeKey(userId, r.title ?? "", r.company ?? "", r.start_date ?? ""));
+    }
     const rows = buildExperienceInsertRows(userId, experiences, existingKeys);
 
     const outcome = await insertExperiencesWithColumnFallback(
@@ -1922,6 +2061,23 @@ Deno.serve(async (req) => {
             return { kind: "model_unavailable", error, providerStatus: res.status };
           }
           if (res.status >= 500) return { kind: "transient", error, providerStatus: res.status };
+          if (isProviderJsonValidationError(res.status, errBody)) {
+            // Generation failed JSON validation on this model
+            // (live 2026-12-25, gpt-oss-120b HTTP 400): retry with
+            // feedback, then the chain moves to the next model.
+            // Quota/auth above stay fatal and are never masked.
+            console.error("[analyze-resume] provider json validation failed, retrying chain", {
+              attempt: ctx.attempt,
+              provider: ai.providerLabel,
+              model,
+              status: res.status,
+            });
+            return {
+              kind: "content_rejected",
+              error: "the previous response was not valid JSON",
+              code: "provider_error",
+            };
+          }
           return { kind: "fatal", error, code, providerStatus: res.status };
         }
 

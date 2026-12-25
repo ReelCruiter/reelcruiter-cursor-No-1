@@ -1,4 +1,5 @@
 import type { ParsedResume } from "@/lib/resumeParse";
+import { canonicalSkillKey } from "@/lib/skillCanonical";
 
 /**
  * Step 1.1 contract fix: the analyze-resume edge function identifies the
@@ -287,6 +288,27 @@ export function isModelUnavailableError(status: number, bodyText: string): boole
     lower.includes("invalid") ||
     lower.includes("no access") ||
     lower.includes("not available")
+  );
+}
+
+/**
+ * True when the provider generated output but rejected it for failing
+ * JSON validation (Groq: HTTP 400 "Failed to validate JSON" /
+ * json_validate_failed, seen live 2026-12-25 on gpt-oss-120b). This
+ * is a generation failure, not quota/auth: retrying with feedback and
+ * then moving to the next model can succeed, so it must never be
+ * fatal. Mirrored in the edge function: keep in sync.
+ */
+export function isProviderJsonValidationError(status: number, bodyText: string): boolean {
+  if (status !== 400 && status !== 422) return false;
+  const lower = bodyText.toLowerCase();
+  return (
+    lower.includes("failed to validate json") ||
+    lower.includes("json_validate_failed") ||
+    lower.includes("json validation") ||
+    lower.includes("failed to generate json") ||
+    lower.includes("invalid json") ||
+    lower.includes("response_format")
   );
 }
 
@@ -702,7 +724,7 @@ export function sanitizeCvExperiences(raw: unknown): CvExperience[] {
       EXPERIENCE_CATEGORIES.find((c) => c.toLowerCase() === categoryRaw.toLowerCase()) ??
       null;
 
-    const key = `${title.toLowerCase()}|${company.toLowerCase()}|${startDate}`;
+    const key = `${canonicalExperienceTitleKey(title)}|${canonicalCompanyKey(company)}|${(startDate.match(/\d{4}/) ?? [""])[0]}`;
     if (seen.has(key)) continue;
     seen.add(key);
 
@@ -719,7 +741,49 @@ export function sanitizeCvExperiences(raw: unknown): CvExperience[] {
   return out;
 }
 
-/** Dedupe key for (user_id, title, company, start_date), case-insensitive. */
+/**
+ * Canonical company core for experience dedupe (2026-12-25 live bug:
+ * one upload created 6 entries for 3 roles because the edge saved AI
+ * experiences with one company string and the client then inserted
+ * parser variants with city/category suffixes, and exact keys never
+ * collided). Strip parentheticals and anything after a comma, dash
+ * or slash (city/category suffixes), punctuation and generic legal
+ * suffixes, so "Hotel New York, Rotterdam", "Hotel New York
+ * (Hospitality)" and "Hotel New York" share one key. Mirrored in
+ * the edge function and src/lib/applyResumeToProfile.ts: keep in sync.
+ */
+export function canonicalCompanyKey(company: string): string {
+  const core = company
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, " ")
+    .split(/[,/–—-]|\s+-\s+/)[0]
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9 ]/g, " ")
+    .replace(/\b(bv|b v|nv|n v|ltd|limited|inc|gmbh|holding|group|the)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return core;
+}
+
+export function canonicalExperienceTitleKey(title: string): string {
+  return title
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, " ")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9 ]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Dedupe key for (user_id, title, company, start_date) on canonical
+ * title/company cores. Start date compares by year only when either
+ * side lacks a month, handled by callers storing both keys; here the
+ * full normalised date is used and buildExperienceInsertRows also
+ * checks the year key.
+ */
 export function experienceDedupeKey(
   userId: string,
   title: string,
@@ -727,7 +791,17 @@ export function experienceDedupeKey(
   startDate: string
 ): string {
   const norm = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
-  return `${norm(userId)}|${norm(title)}|${norm(company)}|${norm(startDate)}`;
+  return `${norm(userId)}|${canonicalExperienceTitleKey(title)}|${canonicalCompanyKey(company)}|${norm(startDate)}`;
+}
+
+export function experienceYearDedupeKey(
+  userId: string,
+  title: string,
+  company: string,
+  startDate: string
+): string {
+  const year = (startDate.match(/\d{4}/) ?? [""])[0];
+  return experienceDedupeKey(userId, title, company, year);
 }
 
 /** Insert row for the verified live `experiences` schema: ONLY
@@ -760,8 +834,10 @@ export function buildExperienceInsertRows(
   const seen = new Set(existingKeys);
   for (const exp of experiences) {
     const key = experienceDedupeKey(userId, exp.title, exp.company, exp.startDate);
-    if (seen.has(key)) continue;
+    const yearKey = experienceYearDedupeKey(userId, exp.title, exp.company, exp.startDate);
+    if (seen.has(key) || seen.has(yearKey)) continue;
     seen.add(key);
+    seen.add(yearKey);
     const row: ExperienceInsertRow = {
       user_id: userId,
       title: exp.title,
@@ -1022,11 +1098,16 @@ export const EMPTY_CV_AI_RESULT: CvAiResult = {
  * attempt already produced. Mirrored in the edge function.
  */
 export function mergeCvAiResults(a: CvAiResult, b: CvAiResult): CvAiResult {
-  const union = (xs: string[], ys: string[], cap: number) => {
+  const union = (
+    xs: string[],
+    ys: string[],
+    cap: number,
+    keyOf: (value: string) => string = (value) => value.toLowerCase()
+  ) => {
     const seen = new Set<string>();
     const out: string[] = [];
     for (const v of [...xs, ...ys]) {
-      const key = v.toLowerCase();
+      const key = keyOf(v) || v.toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);
       out.push(v);
@@ -1045,7 +1126,10 @@ export function mergeCvAiResults(a: CvAiResult, b: CvAiResult): CvAiResult {
   }
   return {
     bio: a.bio || b.bio,
-    skills: union(a.skills, b.skills, 8),
+    // Skills union on canonical keys so a retry that rewords a
+    // skill ("Team Leadership" for "Team Management") does not
+    // spend a second slot on the same competency.
+    skills: union(a.skills, b.skills, 8, canonicalSkillKey),
     currentRole: a.currentRole || b.currentRole,
     experienceLevel: a.experienceLevel || b.experienceLevel,
     languages: union(a.languages, b.languages, 8),

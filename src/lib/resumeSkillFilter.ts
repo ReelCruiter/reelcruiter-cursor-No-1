@@ -1,4 +1,5 @@
 import { isGarbledBio } from "@/lib/resumeParse";
+import { canonicalSkillKey } from "@/lib/skillCanonical";
 
 const MONTH_NAMES =
   /^(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)$/i;
@@ -136,7 +137,9 @@ export function sanitizeProfileSkills(skills: string[], limit = 8, cvText = ""):
     const skill = raw.trim().replace(/\s+/g, " ");
     if (!isValidProfileSkill(skill)) continue;
     if (cvText && skillLooksLikeCvNoise(skill, cvText)) continue;
-    const key = skill.toLowerCase();
+    // Near-duplicates from one analysis ("Team Management" next to
+    // "Team Leadership") collapse to the first wording.
+    const key = canonicalSkillKey(skill) || skill.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(skill);

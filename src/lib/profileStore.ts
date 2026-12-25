@@ -55,6 +55,7 @@ import {
   deleteExperienceDb,
 } from "./experiences";
 import {
+  canonicalExperienceKey,
   newExperiencesFromResume,
   type ApplyResumeResult,
 } from "./applyResumeToProfile";
@@ -1025,7 +1026,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
     }));
     const seenExpKeys = new Set<string>();
     const mergedExperiences = [...aiExperiences, ...parsed.experiences].filter((exp) => {
-      const key = `${exp.title.toLowerCase().trim()}|${exp.company.toLowerCase().trim()}`;
+      const key = canonicalExperienceKey(exp.title, exp.company, exp.startDate);
       if (seenExpKeys.has(key)) return false;
       seenExpKeys.add(key);
       return true;
