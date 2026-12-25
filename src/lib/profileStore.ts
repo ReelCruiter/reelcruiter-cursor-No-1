@@ -59,6 +59,7 @@ import {
   newExperiencesFromResume,
   type ApplyResumeResult,
 } from "./applyResumeToProfile";
+import { resumeFileNameFromPath } from "./resumeFileMeta";
 
 export interface Skill {
   id: string;
@@ -560,6 +561,9 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
     if (pendingSafe && !pendingSafe.resumeUrl) {
       delete pendingSafe.resumeUrl;
     }
+    if (pendingSafe && !pendingSafe.resumeName) {
+      delete pendingSafe.resumeName;
+    }
 
     const { loadCachedResumeText } = await import("./resumeTextCache");
 
@@ -608,10 +612,12 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
           pendingSafe?.resumeBlurredUrl || (data as any)?.resume_blurred_url || "",
         resumeName:
           pendingSafe?.resumeName ||
+          // Filename from storage path suffix, any URL form (bare
+          // path, public or signed URL). Stale in-memory name must
+          // not win over the stored file after a replace + reload.
+          resumeFileNameFromPath(dbResumeUrl) ||
           s.profile.resumeName ||
-          (dbResumeUrl.match(/^[^/]+\/resume-\d+__(.+)$/)
-            ? decodeURIComponent(dbResumeUrl.match(/^[^/]+\/resume-\d+__(.+)$/)![1])
-            : ""),
+          "",
         blurPhoneOnCv: (data as any)?.blur_phone_on_cv !== false,
         languages: Array.isArray((data as any)?.languages) ? (data as any).languages : [],
         availability: (data as any)?.availability || "",

@@ -1411,7 +1411,11 @@ function experiencesAreDuplicates(
   const startB = experienceStartParts(b.startDate);
   if (startA.year && startB.year && startA.year !== startB.year) return false;
   if (startA.month && startB.month && startA.month !== startB.month) return false;
-  return companyCoresOverlap(canonicalCompanyKey(a.company), canonicalCompanyKey(b.company));
+  const companyA = canonicalCompanyKey(a.company);
+  const companyB = canonicalCompanyKey(b.company);
+  const unknownCompany = (c: string) => !c || c === "unknown employer" || c === "unknown";
+  if (unknownCompany(companyA) || unknownCompany(companyB)) return true;
+  return companyCoresOverlap(companyA, companyB);
 }
 
 /**
