@@ -216,6 +216,10 @@ describe("invite copy and wiring", () => {
     expect(dialog).toContain("You have no active jobs yet. Post a job from your profile");
     expect(dialog).toContain("Go to my profile");
     expect(dialog).toContain("Following list on your");
+    // Benefit before the tap (Muhammad, 2026-12-25): save
+    // for later, with the reason shown before following.
+    expect(dialog).toContain("Save ${firstName} for later");
+    expect(dialog).toContain("Follow to find {firstName} anytime in your Following list");
     expect(dialog).not.toContain("Post a job first, then you can invite candidates to apply.");
     expect(dialog).not.toContain('to="/upload"');
     expect(dialog).toContain("Invite sent to");
