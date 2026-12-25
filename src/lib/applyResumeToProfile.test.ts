@@ -207,7 +207,9 @@ describe("CV auto-fill languages and AI location (2026-12-21)", () => {
       { skills: [], experiences: [], languages: ["Spanish"] },
       { aiLanguages: ["Dutch (native)", "english", "German"] }
     );
-    expect(patch.languages).toEqual(["Dutch", "English", "German"]);
+    // AI and parsed languages merge; a partial AI list must not
+    // block parsed languages filling gaps (2026-12-25 Dutch re-signup).
+    expect(patch.languages).toEqual(["Dutch", "English", "German", "Spanish"]);
   });
 
   it("falls back to parsed CV languages and adds missing ones without removing existing", () => {
@@ -224,7 +226,7 @@ describe("CV auto-fill languages and AI location (2026-12-21)", () => {
       { skills: [], experiences: [], languages: ["French"] },
       { aiLanguages: ["Dutch"] }
     );
-    expect(merged.languages).toEqual(["Italian", "Dutch"]);
+    expect(merged.languages).toEqual(["Italian", "Dutch", "French"]);
 
     const unchanged = buildProfilePatchFromResume(
       { ...baseProfile(), languages: ["Italian", "Dutch"] },

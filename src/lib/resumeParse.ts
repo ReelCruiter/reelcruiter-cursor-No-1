@@ -62,13 +62,31 @@ const SECTION_HEADERS: { key: string; re: RegExp }[] = [
   { key: "education", re: /^(education|qualifications|academic background|wykształcenie|wyksztalcenie|edukacja|opleiding|opleidingen|onderwijs)\s*$/i },
   { key: "contact", re: /^(contact(?: information)?|personal details|kontakt|dane osobowe|dane kontaktowe|contactgegevens|persoonlijke gegevens)\s*$/i },
   { key: "languages", re: /^(languages|language skills|spoken languages|języki|jezyki|znajomość języków|znajomosc jezykow|talen|talenkennis|sprachen)\s*$/i },
+  { key: "software", re: /^(software skills|software|it skills|computer skills|umiejętności komputerowe|computerkennis)\s*$/i },
+  { key: "personality", re: /^(personality|personal qualities|traits|osobowość|osobowosc|persoonlijkheid)\s*$/i },
 ];
+
+// Two-column CVs print two headings on one extracted line
+// ("SKILLS PERSONALITY", "SOFTWARE SKILLS LANGUAGES"). Each side
+// owns one column of the lines below it.
+const DUAL_HEADING_RE =
+  /^(skills|software skills|umiejętności|umiejetnosci|vaardigheden)\s+(personality|languages|języki|jezyki|talen|osobowość|osobowosc)$/i;
+
+function dualHeadingKeys(line: string): [string, string] | null {
+  const m = line.trim().match(DUAL_HEADING_RE);
+  if (!m) return null;
+  const keyOf = (label: string) =>
+    SECTION_HEADERS.find((h) => h.re.test(label.trim()))?.key;
+  const left = keyOf(m[1]);
+  const right = keyOf(m[2]);
+  return left && right ? [left, right] : null;
+}
 
 // Month plus year must match as one token ("Aug 2019"), otherwise the
 // range regex matches the bare year and every start month becomes
 // January. Bare month and bare year stay as fallbacks.
 const DATE_TOKEN =
-  "(?:(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\s+\\d{4}|Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?|\\d{1,2}\\/\\d{4}|\\d{4})";
+  "(?:(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\s+\\d{4}|Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?|\\d{1,2}[.\\/-]\\d{4}|\\d{4})";
 
 const DATE_RANGE_RE = new RegExp(
   `(${DATE_TOKEN})\\s*(?:[-–—~]|\\bto\\b)\\s*(Present|Current|Now|${DATE_TOKEN})`,
@@ -76,7 +94,7 @@ const DATE_RANGE_RE = new RegExp(
 );
 
 const JOB_TITLE_HINT =
-  /\b(manager|receptionist|assistant|director|coordinator|specialist|supervisor|agent|clerk|host|server|chef|concierge|housekeeper|waiter|bartender|administrator|officer|associate|engineer|developer|analyst|consultant|lead|head|intern|trainee|executive|representative|technician|operator|driver|nurse|teacher|accountant|designer|marketer|sales|cashier|porter|steward|sommelier|front desk|guest relations|hospitality)\b/i;
+  /\b(manager|receptionist|assistant|director|coordinator|specialist|supervisor|agent|clerk|host|server|chef|concierge|housekeeper|waiter|bartender|administrator|officer|associate|engineer|developer|analyst|consultant|lead|head|intern|trainee|executive|representative|technician|operator|driver|nurse|teacher|accountant|designer|marketer|sales|cashier|secretary|waitress|waiter|porter|steward|sommelier|front desk|guest relations|hospitality)\b/i;
 
 const CATEGORY_KEYWORDS: Record<string, RegExp> = {
   Hospitality: /\bhospitality|hotel|resort|motel|inn\b|front desk|reception|concierge|housekeeping|banquet|guest service|food and beverage|f\s*&\s*b\b|restaurant|barista|sommelier|hostess|bellhop|valet|lodging/i,
@@ -98,6 +116,7 @@ const CATEGORY_KEYWORDS: Record<string, RegExp> = {
 
 function normalizeText(text: string): string {
   return text
+    .replace(/[\uE000-\uF8FF]+/g, "\u0001")
     .replace(/\r\n/g, "\n")
     .replace(/\u00A0/g, " ")
     .replace(/[ \t]+\n/g, "\n")
@@ -165,13 +184,14 @@ export function isGarbledBio(text: string): boolean {
 function pageItemsToLines(items: PdfTextItem[]): string[] {
   const rows = items
     .filter((it) => !!it.str.trim())
-    .map((it) => ({ y: it.transform[5], x: it.transform[4], str: it.str.trim() }));
+    .map((it) => ({ y: it.transform[5], x: it.transform[4], w: it.width ?? 0, str: it.str.trim() }));
 
   rows.sort((a, b) => b.y - a.y || a.x - b.x);
 
   const lines: string[] = [];
   let currentY = Number.POSITIVE_INFINITY;
   let currentLine = "";
+  let prevEndX = 0;
   const yTolerance = 4;
 
   for (const row of rows) {
@@ -180,8 +200,13 @@ function pageItemsToLines(items: PdfTextItem[]): string[] {
       currentLine = row.str;
       currentY = row.y;
     } else {
-      currentLine = currentLine ? `${currentLine} ${row.str}` : row.str;
+      // A wide horizontal gap is a column break in two-column
+      // CVs; mark it so the parser can split left/right columns.
+      const gap = row.x - prevEndX;
+      const sep = currentLine && gap > 45 ? " | " : " ";
+      currentLine = currentLine ? `${currentLine}${sep}${row.str}` : row.str;
     }
+    prevEndX = row.x + row.w;
   }
   if (currentLine.trim()) lines.push(repairFragmentedLine(currentLine.trim()));
   return lines;
@@ -235,28 +260,57 @@ function splitSections(text: string): Map<string, string> {
   const lines = text.split("\n");
   const sections = new Map<string, string>();
   let currentKey = "body";
-  let buffer: string[] = [];
+  let dualKeys: [string, string] | null = null;
+  const buffers = new Map<string, string[]>();
 
-  const flush = () => {
-    const content = buffer.join("\n").trim();
-    if (content) {
-      const existing = sections.get(currentKey);
-      sections.set(currentKey, existing ? `${existing}\n\n${content}` : content);
-    }
-    buffer = [];
+  const push = (key: string, line: string) => {
+    const buf = buffers.get(key) ?? [];
+    buf.push(line);
+    buffers.set(key, buf);
   };
 
   for (const raw of lines) {
     const line = raw.trim();
-    const header = SECTION_HEADERS.find((h) => h.re.test(line));
+    if (!line) continue;
+    const dual = dualHeadingKeys(line.replace(/\u0001/g, " ").replace(/\s+/g, " "));
+    if (dual) {
+      dualKeys = dual;
+      currentKey = dual[0];
+      continue;
+    }
+    const header = SECTION_HEADERS.find((h) => h.re.test(line.replace(/\u0001/g, "").trim()));
     if (header) {
-      flush();
+      dualKeys = null;
       currentKey = header.key;
       continue;
     }
-    if (line) buffer.push(line);
+    if (dualKeys) {
+      // Split the two columns: icon glyphs (\u0001) or the column
+      // gap marker separate left from right. First real segment is
+      // the left column, last real segment the right column; any
+      // rating glyphs between them drop out as empty segments.
+      const segments = line
+        .split(/\u0001|\s\|\s/)
+        .map((x) => x.trim())
+        .filter(Boolean);
+      if (segments.length >= 2) {
+        push(dualKeys[0], segments[0]);
+        push(dualKeys[1], segments[segments.length - 1]);
+        continue;
+      }
+      if (segments.length === 1) {
+        push(dualKeys[0], segments[0]);
+        continue;
+      }
+      continue;
+    }
+    push(currentKey, line);
   }
-  flush();
+
+  for (const [key, buf] of buffers) {
+    const content = buf.join("\n").trim();
+    if (content) sections.set(key, content);
+  }
   return sections;
 }
 
@@ -264,7 +318,7 @@ function parseMonthYear(token: string): string | null {
   const t = token.trim();
   if (/^\d{4}-\d{2}$/.test(t)) return t;
 
-  const slash = t.match(/^(\d{1,2})\/(\d{4})$/);
+  const slash = t.match(/^(\d{1,2})[.\/-](\d{4})$/);
   if (slash) return `${slash[2]}-${slash[1].padStart(2, "0")}`;
 
   const monthYear = t.match(/^([A-Za-z]+)\s+(\d{4})$/);
@@ -391,6 +445,35 @@ function locationOverlapsName(locationCity: string, name?: string): boolean {
   return overlap.length >= 2 || (overlap.length === 1 && cityWords.length > 1);
 }
 
+/**
+ * Postcode + city header with no comma or country
+ * ("NW23TN London", "1011 AB Amsterdam", "00-001 Warszawa").
+ * The postcode format names the country; the city is the word
+ * after it (or before it).
+ */
+function parsePostcodeLocation(line: string): { city?: string; country?: string } {
+  const clean = line.replace(/\u0001/g, " ").replace(/\s+/g, " ").trim();
+  const cityAfter = (rest: string) => {
+    const m = rest.trim().match(/^([A-ZÀ-ÿ][a-zà-ÿ]+(?:\s[A-ZÀ-ÿ][a-zà-ÿ]+)?)\b/);
+    return m?.[1];
+  };
+  let m = clean.match(/\b[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2}\b\s+(.+)$/i);
+  if (m) { const city = cityAfter(m[1]); if (city) return { city, country: "United Kingdom" }; }
+  m = clean.match(/\b\d{4}\s?[A-Z]{2}\b\s+(.+)$/);
+  if (m) { const city = cityAfter(m[1]); if (city) return { city, country: "Netherlands" }; }
+  m = clean.match(/\b\d{2}-\d{3}\b\s+(.+)$/);
+  if (m) { const city = cityAfter(m[1]); if (city) return { city, country: "Poland" }; }
+  m = clean.match(/\b\d{5}\b\s+(.+)$/);
+  if (m) {
+    const city = cityAfter(m[1]);
+    if (city) {
+      const resolved = resolveCityCountrySync(city, city);
+      if (resolved.city && resolved.country) return resolved;
+    }
+  }
+  return {};
+}
+
 function parseHeaderFields(lines: string[]): {
   name?: string;
   city?: string;
@@ -438,6 +521,17 @@ function parseHeaderFields(lines: string[]): {
   }
 
   if (!city || !country) {
+    for (const line of rawLines.slice(0, firstSection === -1 ? undefined : firstSection)) {
+      const parsed = parsePostcodeLocation(line);
+      if (parsed.city && parsed.country && !locationOverlapsName(parsed.city, name)) {
+        city = parsed.city;
+        country = parsed.country;
+        break;
+      }
+    }
+  }
+
+  if (!city || !country) {
     for (const line of headerLines) {
       if (!line.includes(",")) continue;
       const parsed = parseLocationLine(line);
@@ -476,7 +570,7 @@ function parseSkillsSection(section: string): string[] {
   const lines = section.split("\n").map((l) => l.trim()).filter(Boolean);
 
   for (const line of lines) {
-    const cleaned = line.replace(/^[-•*·]\s*/, "").trim();
+    const cleaned = line.replace(/\u0001/g, " ").replace(/^[-•*·]\s*/, "").trim();
     if (!cleaned) continue;
 
     // Long comma-separated skill lines are the common CV form; the
@@ -497,7 +591,7 @@ function parseSkillsSection(section: string): string[] {
 function parseSummarySection(section: string): string {
   const lines = section
     .split("\n")
-    .map((l) => l.trim())
+    .map((l) => l.replace(/\u0001/g, " ").trim())
     .filter((l) => l && !SECTION_HEADERS.some((h) => h.re.test(l)));
 
   const paragraphs: string[] = [];
@@ -601,7 +695,7 @@ function parseExperienceBlock(titleLine: string, detailLine: string): ParsedExpe
 function extractExperiences(text: string): ParsedExperience[] {
   const sections = splitSections(text);
   const source = sections.get("experience") || text;
-  const lines = source.split("\n").map((l) => l.trim()).filter(Boolean);
+  const lines = source.split("\n").map((l) => l.replace(/\u0001/g, " ").trim()).filter(Boolean);
   const found: ParsedExperience[] = [];
   const seen = new Set<string>();
 
@@ -617,6 +711,27 @@ function extractExperiences(text: string): ParsedExperience[] {
     if (DATE_RANGE_RE.test(next) && !/^[-•*·]/.test(line) && looksLikeJobTitle(line)) {
       exp = parseExperienceBlock(line, next);
       i += 1;
+    } else if (
+      DATE_RANGE_RE.test(line) &&
+      next &&
+      !/^[-•*·]/.test(next) &&
+      next.trim().length <= 50 &&
+      looksLikeJobTitle(next.replace(/\u0001/g, "").trim())
+    ) {
+      // Date + company on one line, job title on the next
+      // ("08.2023 - 12.2025  Roni's Bagel Bakery – London" /
+      // "Manager"). The company may wrap with a dash-country
+      // line before the title.
+      exp = parseExperienceBlock(next.replace(/\u0001/g, "").trim(), line);
+      i += 1;
+    } else if (
+      DATE_RANGE_RE.test(line) &&
+      /^[-–—]\s*[A-Z][A-Za-z ]+$/.test(next) &&
+      lines[i + 2] &&
+      looksLikeJobTitle(lines[i + 2].replace(/\u0001/g, "").trim())
+    ) {
+      exp = parseExperienceBlock(lines[i + 2].replace(/\u0001/g, "").trim(), `${line} ${next}`);
+      i += 2;
     } else if (DATE_RANGE_RE.test(line)) {
       const prev = lines[i - 1] || "";
       // A bullet line from the previous job is never this job's
@@ -660,7 +775,12 @@ export function parseResumeLanguages(text: string): string[] {
     italiaans: "Italian", oekrains: "Ukrainian", russisch: "Russian",
   };
   const add = (raw: string) => {
-    const cleaned = raw.replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim();
+    const cleaned = raw
+      .replace(/\u0001/g, " ")
+      .replace(/[●○★☆•·]/g, " ")
+      .replace(/\([^)]*\)/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
     if (!cleaned) return;
     const firstWord = cleaned.split(/[-:\s]/)[0].toLowerCase();
     const canonical =
@@ -677,7 +797,7 @@ export function parseResumeLanguages(text: string): string[] {
 
   const section = sections.get("languages");
   if (section) {
-    for (const part of section.split(/[,;|/\n]/)) {
+    for (const part of section.split(/[,;|/\n\u0001]/)) {
       add(part.replace(/^[-•*·]\s*/, ""));
       if (found.length >= 8) return found;
     }
@@ -709,7 +829,10 @@ export function parseResumeText(text: string): ParsedResume {
 
   const bio = parseSummarySection(sections.get("summary") || "");
 
-  const skills = sections.get("skills") ? parseSkillsSection(sections.get("skills")!) : [];
+  const skills = [
+    ...(sections.get("skills") ? parseSkillsSection(sections.get("skills")!) : []),
+    ...(sections.get("software") ? parseSkillsSection(sections.get("software")!) : []),
+  ].filter((v, i, a) => a.findIndex((x) => x.toLowerCase() === v.toLowerCase()) === i).slice(0, 20);
 
   const experiences = extractExperiences(normalized);
 

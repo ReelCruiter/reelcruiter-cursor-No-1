@@ -210,3 +210,97 @@ describe("Dutch signup location regression (2026-12-25)", () => {
     expect(parsed.city).toBeUndefined();
   });
 });
+
+describe("Gabriella-format CV regression (2026-12-25, synthetic)", () => {
+  // Exact shape of the live failure, fictional details: dot dates,
+  // date+company line with title next line, dual SKILLS PERSONALITY
+  // and SOFTWARE SKILLS LANGUAGES headings, private-use icon
+  // glyphs, rating glyphs, postcode+city header with no country.
+  const glyph = "\uE5D7";
+  const text = [
+    "Anna Maria Kowalska",
+    `${glyph} 01.01.1995 ${glyph} +44 7000 000000`,
+    "NW1 6XE London",
+    "anna.kowalska@example.com",
+    "",
+    "PROFILE",
+    "Motivated and customer-focused hospitality professional with over five years of experience in cafes, bakeries, and retail. Skilled in team leadership, customer service, and daily operations management.",
+    "",
+    "EDUCATION",
+    "06.2018 - 06.2019 Science and Business Center, Radom - Makeup Artist and Stylist",
+    "09.2014 - 03.2018 Technical School of Photography, Pionki",
+    "",
+    "EXPERIENCE",
+    "08.2023 - 12.2025 Sunrise Bagel Bakery and Cafe - London",
+    "Manager",
+    "Managed day-to-day bar and floor operations, including staff training and supervision.",
+    "08.2021 - 08.2023 Sunrise Bagel Bakery and Cafe - London",
+    "Barista",
+    "Prepared and served beverages in a fast-paced environment.",
+    "10.2020 - 08.2021 Sunrise Bagel Bakery and Cafe - London",
+    "Waitress",
+    "Took orders and served food and beverages to guests.",
+    "07.2020 - 09.2020 Zabka Polska - Poland",
+    "Shop Assistant / Barista",
+    "Assisted customers and processed transactions efficiently.",
+    "07.2019 - 03.2020 The Hill Cafe - London",
+    "Barista / Waitress",
+    "Provided customer service and prepared specialty coffees.",
+    "10.2018 - 05.2019 Driving School Example ABC",
+    "- Poland",
+    "Secretary",
+    "Organized meetings and managed schedules and records.",
+    "",
+    "SKILLS PERSONALITY",
+    `${glyph} Customer Service & Communication ${glyph} Friendly and welcoming`,
+    `${glyph} Team Leadership & Training ${glyph} Polite and respectful`,
+    `${glyph} Time Management & Organisation ${glyph} Teamwork`,
+    `${glyph} Stock Control & Ordering ${glyph} Communication skills`,
+    "",
+    "SOFTWARE SKILLS LANGUAGES",
+    `Microsoft Office ${glyph} ${glyph} ${glyph} ${glyph} English ${glyph} ${glyph} ${glyph} ${glyph} ${glyph}`,
+    `Adobe Photoshop ${glyph} ${glyph} ${glyph} Polish ${glyph} ${glyph} ${glyph} ${glyph} ${glyph} ${glyph}`,
+  ].join("\n");
+
+  it("fills bio, location, 6 experiences, skills and 2 languages", () => {
+    const parsed = parseResumeText(text);
+    expect(parsed.bio).toContain("hospitality professional");
+    expect(parsed.city).toBe("London");
+    expect(parsed.country).toBe("United Kingdom");
+    expect(parsed.experiences).toHaveLength(6);
+    expect(parsed.experiences[0]).toMatchObject({
+      title: "Manager",
+      startDate: "2023-08",
+      endDate: "2025-12",
+    });
+    expect(parsed.experiences[0].company).toContain("Sunrise Bagel");
+    expect(parsed.experiences[5]).toMatchObject({
+      title: "Secretary",
+      startDate: "2018-10",
+      endDate: "2019-05",
+    });
+    expect(parsed.skills).toContain("Customer Service & Communication");
+    expect(parsed.skills).toContain("Team Leadership & Training");
+    expect(parsed.skills).toContain("Microsoft Office");
+    expect(parsed.skills.join(" ")).not.toContain("Friendly");
+    expect(parsed.languages).toEqual(["English", "Polish"]);
+  });
+
+  it("parses MM-YYYY dash dates too", () => {
+    const parsed = parseResumeText([
+      "Anna Kowalska",
+      "London, United Kingdom",
+      "",
+      "EXPERIENCE",
+      "01-2022 - 03-2024 Sunrise Bakery - London",
+      "Manager",
+      "Ran the bakery floor and trained the team.",
+    ].join("\n"));
+    expect(parsed.experiences).toHaveLength(1);
+    expect(parsed.experiences[0]).toMatchObject({
+      title: "Manager",
+      startDate: "2022-01",
+      endDate: "2024-03",
+    });
+  });
+});

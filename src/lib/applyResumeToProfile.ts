@@ -291,10 +291,13 @@ export function buildProfilePatchFromResume(
   // languages are the fallback. Names map to the app's canonical
   // spellings, capped at 8 like the picker.
   const existingLanguages = profile.languages ?? [];
-  const languageSource =
-    options?.aiLanguages && options.aiLanguages.length > 0
-      ? options.aiLanguages
-      : (parsed.languages ?? []);
+  // Merge both sources: a partial AI language list must not block
+  // parsed languages filling the gaps (Dutch re-signup filled only
+  // About/skills). Canonical dedupe below handles alias repeats.
+  const languageSource = [
+    ...(options?.aiLanguages ?? []),
+    ...(parsed.languages ?? []),
+  ];
   const mergedLanguages = mapResumeLanguages([
     ...existingLanguages,
     ...languageSource,
