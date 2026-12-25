@@ -36,3 +36,30 @@ describe("findPhoneBoxesInLine", () => {
     expect(boxes.length).toBeGreaterThan(0);
   });
 });
+
+import { findContactBoxesInLine } from "@/lib/resumePhoneRedact";
+
+describe("contact-only redaction (Gabriella CV 2026-12-25)", () => {
+  const seg = (str: string, x: number, start: number) => ({
+    str, x, y: 100, width: str.length * 6, height: 12,
+    charStart: start, charEnd: start + str.length,
+  });
+  it("date ranges are not phones", () => {
+    expect(isLikelyPhone("08.2023 - 12.2025")).toBe(false);
+    expect(isLikelyPhone("01.2020-06.2022")).toBe(false);
+    expect(isLikelyPhone("Jan 2020 - Dec 2022")).toBe(false);
+  });
+  it("experience line gets no box", () => {
+    const text = "08.2023 - 12.2025 Cafe Example";
+    expect(findContactBoxesInLine({ text, segments: [seg(text, 40, 0)] })).toEqual([]);
+  });
+  it("postcode and city stay visible", () => {
+    const text = "NW2 3TN London";
+    expect(findContactBoxesInLine({ text, segments: [seg(text, 40, 0)] })).toEqual([]);
+  });
+  it("email covered only", () => {
+    const text = "Mail: a@example.com Amsterdam";
+    const boxes = findContactBoxesInLine({ text, segments: [seg(text, 40, 0)] });
+    expect(boxes.length).toBeGreaterThan(0);
+  });
+});

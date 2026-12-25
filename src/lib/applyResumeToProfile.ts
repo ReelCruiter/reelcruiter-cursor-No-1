@@ -198,7 +198,17 @@ export function experiencesAreDuplicates(
 ): boolean {
   const titleA = normalizeExperienceText(a.title.replace(/\([^)]*\)/g, " "));
   const titleB = normalizeExperienceText(b.title.replace(/\([^)]*\)/g, " "));
-  if (!titleA || titleA !== titleB) return false;
+  if (!titleA || !titleB) return false;
+  // Title variants of one job ("Team Member" vs "Senior Team
+  // Member", Gabriella re-upload 2026-12-25 added a 7th duplicate):
+  // token-subset titles count when company and year also match.
+  const titleTokensA = titleA.split(" ");
+  const titleTokensB = titleB.split(" ");
+  const [shortT, longT] = titleTokensA.length <= titleTokensB.length
+    ? [titleTokensA, titleTokensB] : [titleTokensB, titleTokensA];
+  const titleMatch = titleA === titleB ||
+    (shortT.length >= 2 && shortT.every((t) => longT.includes(t)));
+  if (!titleMatch) return false;
   const startA = experienceStartParts(a.startDate);
   const startB = experienceStartParts(b.startDate);
   if (startA.year && startB.year && startA.year !== startB.year) return false;

@@ -30,8 +30,9 @@ const LABELED_PHONE_RE =
 
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 
+
 const RENDER_SCALE = 2;
-const BLUR_RADIUS = 8;
+
 
 export function isLikelyPhone(text: string): boolean {
   const trimmed = text.trim();
@@ -43,6 +44,13 @@ export function isLikelyPhone(text: string): boolean {
   // Skip year ranges and short numeric IDs.
   if (/^(19|20)\d{2}$/.test(digits)) return false;
   if (/^\d{4}\s*[-–—]\s*\d{4}$/.test(trimmed)) return false;
+  // CV date ranges are not phone numbers (2026-12-25 Gabriella CV:
+  // "08.2023 - 12.2025" matched the phone pattern, so whole
+  // experience/education lines were blurred). Any match carrying a
+  // month-year token or two bare years is a date, never a phone.
+  if (/\b(0?[1-9]|1[0-2])[.\/-](19|20)\d{2}\b/.test(trimmed)) return false;
+  if (/\b(19|20)\d{2}\b.*\b(19|20)\d{2}\b/.test(trimmed)) return false;
+  if (/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(19|20)\d{2}\b/i.test(trimmed)) return false;
 
   return /(?:\+|\(|0\d|\d{3}[\s.-]\d)/.test(trimmed);
 }
@@ -83,9 +91,21 @@ function groupItemsIntoLines(
 
   const flush = () => {
     if (!current.length) return;
+    // Two-column CVs put unrelated columns on the same baseline.
+    // Split on a wide horizontal gap so a contact detail in one
+    // column can never cover job content in the other.
+    const sorted = [...current].sort((a, b) => a.x - b.x);
+    const groups: (typeof rows)[] = [[sorted[0]]];
+    for (let i = 1; i < sorted.length; i++) {
+      const prev = sorted[i - 1];
+      const gap = sorted[i].x - (prev.x + prev.width);
+      if (gap > 70) groups.push([]);
+      groups[groups.length - 1].push(sorted[i]);
+    }
+    for (const group of groups) {
     let text = "";
     const segments: LineSegment[] = [];
-    for (const row of current) {
+    for (const row of group) {
       const charStart = text.length;
       text += row.str;
       segments.push({
@@ -99,6 +119,7 @@ function groupItemsIntoLines(
       });
     }
     lines.push({ text, segments });
+    }
     current = [];
   };
 
@@ -119,9 +140,17 @@ function bboxForRange(line: TextLine, start: number, end: number): ViewportBox |
   if (!overlapping.length) return null;
 
   const pad = 3;
-  const x = Math.min(...overlapping.map((s) => s.x)) - pad;
+  // Proportional slice inside a segment: one PDF text item often
+  // holds the whole contact line, covering it all hid the city.
+  const slice = (seg: LineSegment) => {
+    const len = Math.max(1, seg.charEnd - seg.charStart);
+    const from = Math.max(0, start - seg.charStart) / len;
+    const to = Math.min(len, end - seg.charStart) / len;
+    return { left: seg.x + seg.width * from, right: seg.x + seg.width * to };
+  };
+  const x = Math.min(...overlapping.map((s) => slice(s).left)) - pad;
   const y = Math.min(...overlapping.map((s) => s.y)) - pad;
-  const right = Math.max(...overlapping.map((s) => s.x + s.width)) + pad;
+  const right = Math.max(...overlapping.map((s) => slice(s).right)) + pad;
   const bottom = Math.max(...overlapping.map((s) => s.y + s.height)) + pad;
 
   return {
@@ -196,19 +225,22 @@ export function lineHasContactDetails(line: TextLine): boolean {
 }
 
 /**
- * Boxes for the pre-application CV preview: any line that carries a
- * phone number or an email address is blurred as a whole line, so an
- * address or other contact detail sitting on the same line is hidden
- * too (Muhammad, 2026-12-20: show the CV, hide only the contact line).
+ * Boxes for the pre-application CV preview: ONLY the contact
+ * details themselves (phone and email only; postcode, city and address stay visible per Muhammad 2026-12-25) are covered, never
+ * the whole line. Whole-line covering blurred education and
+ * employer/date columns on two-column CVs (Muhammad, 2026-12-25).
  */
 export function findContactBoxesInLine(line: TextLine): ViewportBox[] {
-  if (!lineHasContactDetails(line)) return [];
-  if (line.segments.length === 0) return [];
-  const x = Math.min(...line.segments.map((s) => s.x));
-  const y = Math.min(...line.segments.map((s) => s.y));
-  const right = Math.max(...line.segments.map((s) => s.x + s.width));
-  const bottom = Math.max(...line.segments.map((s) => s.y + s.height));
-  return [{ x, y, width: right - x, height: bottom - y }];
+  const boxes: ViewportBox[] = [...findPhoneBoxesInLine(line)];
+  for (const re of [EMAIL_RE]) {
+    re.lastIndex = 0;
+    for (const match of line.text.matchAll(re)) {
+      const start = match.index ?? 0;
+      const box = bboxForRange(line, start, start + match[0].length);
+      if (box) boxes.push(box);
+    }
+  }
+  return boxes;
 }
 
 async function findContactBoxesOnPage(
@@ -272,6 +304,11 @@ async function findPhoneBoxesOnPage(
   return mergeBoxes(boxes);
 }
 
+/**
+ * Opaque clean redaction box: solid fill, nothing readable at any
+ * zoom, professional look. Translucent blur left ghost text legible
+ * at 200% and looked damaged (Muhammad, 2026-12-25).
+ */
 function blurRect(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -279,27 +316,19 @@ function blurRect(
   width: number,
   height: number
 ) {
-  const pad = 4;
+  const pad = 2;
   const sx = Math.max(0, Math.floor(x - pad));
   const sy = Math.max(0, Math.floor(y - pad));
   const sw = Math.min(ctx.canvas.width - sx, Math.ceil(width + pad * 2));
   const sh = Math.min(ctx.canvas.height - sy, Math.ceil(height + pad * 2));
   if (sw <= 0 || sh <= 0) return;
-
-  const patch = document.createElement("canvas");
-  patch.width = sw;
-  patch.height = sh;
-  const patchCtx = patch.getContext("2d");
-  if (!patchCtx) return;
-
-  patchCtx.drawImage(ctx.canvas, sx, sy, sw, sh, 0, 0, sw, sh);
   ctx.save();
-  ctx.filter = `blur(${BLUR_RADIUS}px)`;
-  ctx.drawImage(patch, 0, 0, sw, sh, sx, sy, sw, sh);
+  ctx.fillStyle = "#cbd5e1";
+  const r = Math.min(4, sh / 2);
+  ctx.beginPath();
+  ctx.roundRect(sx, sy, sw, sh, r);
+  ctx.fill();
   ctx.restore();
-
-  ctx.fillStyle = "rgba(235, 235, 235, 0.45)";
-  ctx.fillRect(sx, sy, sw, sh);
 }
 
 /**

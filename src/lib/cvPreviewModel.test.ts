@@ -121,12 +121,12 @@ describe("contact line detection", () => {
     expect(lineHasContactDetails(line("Barista at Cafe Central, 2022 to 2025"))).toBe(false);
   });
 
-  it("blurs the whole line when contact details sit on it", () => {
+  it("covers only phone and email, city stays visible", () => {
     const boxes = findContactBoxesInLine(
       line("Amsterdam | sara@example.com | +31 6 1234 5678")
     );
-    expect(boxes).toHaveLength(1);
-    expect(boxes[0]).toEqual({ x: 10, y: 20, width: 200, height: 12 });
+    expect(boxes.length).toBeGreaterThanOrEqual(2);
+    for (const box of boxes) expect(box.width).toBeLessThan(200);
   });
 
   it("leaves ordinary lines untouched", () => {
