@@ -28,6 +28,7 @@ import BlockReportMenu from "@/components/BlockReportMenu";
 import UserAvatar from "@/components/UserAvatar";
 import SecureVideo from "@/components/SecureVideo";
 import ResumePdfCard from "@/components/ResumePdfCard";
+import UnlockedCvContact from "@/components/UnlockedCvContact";
 import { isHiringProfile } from "@/lib/avatarDisplay";
 import LastActiveLabel from "@/components/LastActiveLabel";
 import { communityPostPublicProfileCopy } from "@/lib/communityPostCopy";
@@ -64,7 +65,7 @@ import {
 import { jobListingStatus } from "@/lib/applications";
 import { shareProfile } from "@/lib/sharePost";
 import { rolesWeHireFor } from "@/lib/companyRoles";
-import { formatExperienceRange, formatMonthYear } from "@/lib/experienceDates";
+import { experienceDisplayTitle, formatExperienceRange, formatMonthYear } from "@/lib/experienceDates";
 import { normalizeWebsiteUrl } from "@/lib/websiteUrl";
 import { fetchUserExperiences } from "@/lib/experiences";
 import {
@@ -550,7 +551,19 @@ const UserProfile = () => {
             preview copy for every other signed-in viewer. Signed-out
             visitors get a sign-in card and never a CV path or link. */}
         {cvView.kind === "full" && (
-          <ResumePdfCard url={cvView.ref} fileName={resumeFileName(cvView.ref)} variant="public" />
+          <>
+            <ResumePdfCard url={cvView.ref} fileName={resumeFileName(cvView.ref)} variant="public" />
+            {/* Pilot unlock: applying makes phone/email visible
+                in the UI for the hiring viewer, not only inside
+                the downloaded file (audit 2026-12-25). */}
+            {viewerIsHiring && !!currentUserId && !isSelf && (
+              <UnlockedCvContact
+                url={cvView.ref}
+                fileName={resumeFileName(cvView.ref)}
+                candidateFirstName={candidateFirstName(profile?.full_name || displayName)}
+              />
+            )}
+          </>
         )}
         {cvView.kind === "blurred" && (
           <>
@@ -780,7 +793,7 @@ const UserProfile = () => {
                   </div>
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-foreground leading-tight">
-                      {exp.title}
+                      {experienceDisplayTitle(exp)}
                     </p>
                     <p className="text-sm text-muted-foreground leading-tight">{exp.company}</p>
                     <p className="text-xs text-muted-foreground mt-0.5">
@@ -1069,7 +1082,7 @@ const ExperienceCard = ({ experience }: { experience: Experience }) => {
           </div>
           <div className="flex-1 min-w-0">
             <h3 className="font-heading text-base font-extrabold text-card-foreground leading-tight truncate">
-              {experience.title}
+              {experienceDisplayTitle(experience)}
             </h3>
             <p className="text-sm text-muted-foreground mt-0.5 truncate">{experience.company}</p>
           </div>

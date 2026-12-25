@@ -31,6 +31,7 @@ import { PROFILE_INTRO_VIDEO_GUIDANCE } from "@/lib/uploadVideoGuidance";
 import ProfileVideosEmptyState from "@/components/ProfileVideosEmptyState";
 import { accountDisplayName } from "@/lib/avatarDisplay";
 import { getCurrentUser } from "@/lib/authCache";
+import { experienceDisplayTitle } from "@/lib/experienceDates";
 
 const normalizeUrl = (u: string) => {
   const v = u.trim();
@@ -722,7 +723,7 @@ const ExperienceCard = ({ experience, onDelete }: { experience: Experience; onDe
           </div>
           <div className="flex-1 min-w-0">
             <h3 className="font-heading text-base font-extrabold text-card-foreground leading-tight truncate">
-              {experience.title}
+              {experienceDisplayTitle(experience)}
             </h3>
             <p className="text-sm text-muted-foreground mt-0.5 truncate">{experience.company}</p>
           </div>
@@ -745,7 +746,7 @@ const ExperienceCard = ({ experience, onDelete }: { experience: Experience; onDe
                 <AlertDialogHeader>
                   <AlertDialogTitle>Delete this experience?</AlertDialogTitle>
                   <AlertDialogDescription>
-                    This will permanently remove "{experience.title}" from your profile.
+                    This will permanently remove "{experienceDisplayTitle(experience)}" from your profile.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>

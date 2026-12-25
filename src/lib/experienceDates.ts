@@ -8,6 +8,18 @@
  * is tolerant so saved values always show in the editor.
  */
 
+/**
+ * Display title for an experience card. CV imports can land a
+ * row with a blank title (heading-only entry); never render an
+ * empty heading: fall back to the company, then "Experience".
+ */
+export function experienceDisplayTitle(exp: {
+  title?: string | null;
+  company?: string | null;
+}): string {
+  return exp.title?.trim() || exp.company?.trim() || "Experience";
+}
+
 const MONTH_NAMES = [
   "january", "february", "march", "april", "may", "june",
   "july", "august", "september", "october", "november", "december",

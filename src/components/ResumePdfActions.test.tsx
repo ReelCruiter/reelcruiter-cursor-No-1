@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import ResumePdfActions from "@/components/ResumePdfActions";
 
@@ -11,6 +11,10 @@ import ResumePdfActions from "@/components/ResumePdfActions";
 
 vi.mock("@/components/ResumePdfViewer", () => ({
   default: () => <div data-testid="pdf-viewer" />,
+}));
+
+vi.mock("@/lib/resumeContact", () => ({
+  loadResumeText: vi.fn(async () => "Lotte Jansen\nFloor Supervisor"),
 }));
 
 vi.mock("@/lib/resumePreview", () => ({
@@ -43,5 +47,20 @@ describe("ResumePdfActions prominent layout", () => {
     expect(button.className).toContain("min-w-0");
     expect(button.className).toContain("whitespace-normal");
     expect(button.className).toContain("min-h-11");
+  });
+});
+
+describe("ResumePdfActions text preview (audit 2026-12-25)", () => {
+  it("DOCX preview renders extracted text instead of pdf.js", async () => {
+    render(
+      <ResumePdfActions
+        url="user1/resume-123__cv.docx"
+        fileName="cv.docx"
+        layout="prominent"
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Preview CV now/ }));
+    expect(await screen.findByText(/Floor Supervisor/)).toBeTruthy();
+    expect(screen.queryByTestId("pdf-viewer")).toBeNull();
   });
 });

@@ -948,7 +948,9 @@ export function buildExperienceInsertRows(
     seen.add(yearKey);
     const row: ExperienceInsertRow = {
       user_id: userId,
-      title: exp.title,
+      // Blank-title guard: heading-only entries keep a readable
+      // title instead of an empty card heading.
+      title: exp.title?.trim() || exp.company?.trim() || "Experience",
       company: exp.company,
       start_date: exp.startDate,
       end_date: exp.isCurrent ? null : exp.endDate,

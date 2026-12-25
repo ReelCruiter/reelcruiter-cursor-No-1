@@ -262,6 +262,15 @@ export async function hasApplied(postId: string): Promise<boolean> {
 
 export async function fetchApplicantCount(postId: string): Promise<number> {
   if (!isUuid(postId)) return 0;
+  // Real count via security-definer RPC (migration
+  // 20261225190000): counting rows directly only sees rows RLS
+  // lets this viewer read, so seekers saw "1 applicant" while
+  // the employer saw 2 (audit 2026-12-25). Before the migration
+  // is applied live, fall back to the row count.
+  const { data, error } = await supabase.rpc("job_applicant_count", {
+    p_post_id: postId,
+  });
+  if (!error && typeof data === "number") return data;
   const { count } = await supabase
     .from("job_applications")
     .select("id", { count: "exact", head: true })

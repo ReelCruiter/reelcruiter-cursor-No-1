@@ -81,3 +81,30 @@ describe("withdrawn lifecycle wiring (2026-12-20)", () => {
     expect(manage).toContain('a.status !== "withdrawn"');
   });
 });
+
+describe("applicant count RPC wiring (audit 2026-12-25)", () => {
+  const source = readFileSync("src/lib/applications.ts", "utf8");
+  const migration = readFileSync(
+    "supabase/migrations/20261225190000_job_applicant_count.sql",
+    "utf8",
+  );
+
+  it("client asks the RPC first and falls back to the row count", () => {
+    const body = source.slice(
+      source.indexOf("export async function fetchApplicantCount"),
+      source.indexOf("export function formatApplicantCount"),
+    );
+    expect(body).toContain('supabase.rpc("job_applicant_count"');
+    expect(body).toContain("p_post_id: postId");
+    expect(body.indexOf("job_applicant_count")).toBeLessThan(
+      body.indexOf('.from("job_applications")'),
+    );
+  });
+
+  it("migration is security definer, count only, excludes withdrawn", () => {
+    expect(migration).toContain("SECURITY DEFINER");
+    expect(migration).toContain("status <> 'withdrawn'");
+    expect(migration).toContain("GRANT EXECUTE");
+    expect(migration).not.toContain("applicant_id");
+  });
+});

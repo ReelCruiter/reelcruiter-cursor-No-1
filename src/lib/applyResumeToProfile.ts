@@ -458,7 +458,13 @@ export function newExperiencesFromResume(
     isCurrent: e.isCurrent,
   }));
   const out: ParsedResume["experiences"] = [];
-  for (const exp of parsed.experiences) {
+  for (const rawExp of parsed.experiences) {
+    // Blank-title guard: a heading-only entry keeps a readable
+    // title (company, else "Experience") instead of landing as
+    // an empty card heading.
+    const exp = rawExp.title?.trim()
+      ? rawExp
+      : { ...rawExp, title: rawExp.company?.trim() || "Experience" };
     if (known.some((e) => experiencesAreDuplicates(e, exp))) continue;
     known.push(exp);
     out.push(exp);
