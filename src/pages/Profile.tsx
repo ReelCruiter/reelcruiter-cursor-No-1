@@ -505,13 +505,15 @@ const Profile = () => {
               {experiences.length === 0 ? (
                 <ProfileVideosEmptyState kind="experience" />
               ) : (
-                experiences.map((exp) => (
-                  <ExperienceCard key={exp.id} experience={exp} onDelete={async () => {
-                    const { error } = await removeExperience(exp.id);
-                    if (error) return toast.error(error);
-                    toast.success("Experience removed");
-                  }} />
-                ))
+                <div className="space-y-6">
+                  {experiences.map((exp) => (
+                    <ExperienceCard key={exp.id} experience={exp} onDelete={async () => {
+                      const { error } = await removeExperience(exp.id);
+                      if (error) return toast.error(error);
+                      toast.success("Experience removed");
+                    }} />
+                  ))}
+                </div>
               )}
             </>
           )}
@@ -680,7 +682,7 @@ const ExperienceCard = ({ experience, onDelete }: { experience: Experience; onDe
   );
 
   return (
-    <article className="bg-card rounded-xl card-shadow overflow-hidden">
+    <article className="bg-background rounded-2xl ring-1 ring-border/70 shadow-[0_4px_20px_rgba(0,0,0,0.10)] overflow-hidden">
       {experience.videoUrl ? (
         <div className="relative aspect-video bg-black">
           <SecureVideo
@@ -719,7 +721,7 @@ const ExperienceCard = ({ experience, onDelete }: { experience: Experience; onDe
             <Briefcase className="w-5 h-5 text-primary" />
           </div>
           <div className="flex-1 min-w-0">
-            <h3 className="font-heading font-bold text-card-foreground leading-tight truncate">
+            <h3 className="font-heading text-base font-extrabold text-card-foreground leading-tight truncate">
               {experience.title}
             </h3>
             <p className="text-sm text-muted-foreground mt-0.5 truncate">{experience.company}</p>
