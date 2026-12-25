@@ -17,6 +17,9 @@ import {
   hasSufficientCvText,
   insertExperiencesWithColumnFallback,
   isModelUnavailableError,
+  isProviderJsonValidationError,
+  canonicalCompanyKey,
+  experienceYearDedupeKey,
   mergeProfileLookupResults,
   normalizeExperienceDate,
   runPostAiSaves,
@@ -939,6 +942,17 @@ describe("CV auto-fill partial acceptance (2026-12-21)", () => {
     expect(merged.city).toBe("Utrecht");
   });
 
+  it("unions skills on canonical keys so a reworded retry adds no duplicate", () => {
+    const merged = mergeCvAiResults(
+      { ...EMPTY_CV_AI_RESULT, skills: ["Team Management", "Retail Operations"] },
+      {
+        ...EMPTY_CV_AI_RESULT,
+        skills: ["Team Leadership", "Retail Operations Management", "Sales"],
+      }
+    );
+    expect(merged.skills).toEqual(["Team Management", "Retail Operations", "Sales"]);
+  });
+
   it("sanitises languages and places", () => {
     expect(sanitizeCvLanguages(["Dutch (native)", "english", "English", "x@y.com", 42, "German"])).toEqual([
       "Dutch",
@@ -986,5 +1000,39 @@ describe("CV auto-fill partial acceptance (2026-12-21)", () => {
       languages: ["Dutch"],
       location: "Utrecht, Netherlands",
     });
+  });
+});
+
+describe("provider JSON-validation failures retry across the chain (2026-12-25)", () => {
+  it("classifies Groq 400 Failed to validate JSON as retryable generation failure", () => {
+    expect(isProviderJsonValidationError(400, '{"error":{"message":"Failed to validate JSON. Please adjust your prompt."}}')).toBe(true);
+    expect(isProviderJsonValidationError(400, "json_validate_failed")).toBe(true);
+  });
+  it("does not mask auth, quota or model errors", () => {
+    expect(isProviderJsonValidationError(401, "Failed to validate JSON")).toBe(false);
+    expect(isProviderJsonValidationError(429, "rate_limit")).toBe(false);
+    expect(isProviderJsonValidationError(404, "model_not_found")).toBe(false);
+    expect(isProviderJsonValidationError(400, "invalid api key")).toBe(false);
+  });
+});
+
+describe("canonical experience dedupe (2026-12-25 duplicate roles)", () => {
+  it("company city/category variants share one core", () => {
+    expect(canonicalCompanyKey("Hotel New York, Rotterdam")).toBe(canonicalCompanyKey("Hotel New York"));
+    expect(canonicalCompanyKey("Hotel New York (Hospitality)")).toBe("hotel new york");
+    expect(canonicalCompanyKey("Jumbo Supermarkten B.V.")).toBe("jumbo supermarkten");
+  });
+  it("insert rows skip variants of existing roles and within-batch duplicates", () => {
+    const existing = new Set([
+      experienceDedupeKey("u1", "Store Supervisor", "Jumbo Supermarkten", "2021-01"),
+      experienceYearDedupeKey("u1", "Store Supervisor", "Jumbo Supermarkten", "2021-01"),
+    ]);
+    const rows = buildExperienceInsertRows("u1", [
+      { title: "Store Supervisor", company: "Jumbo Supermarkten, Rotterdam", startDate: "2021", endDate: null, isCurrent: true, category: null },
+      { title: "Cashier", company: "Albert Heijn, Haarlem", startDate: "2016-09", endDate: "2018-04", isCurrent: false, category: null },
+      { title: "Cashier", company: "Albert Heijn (Retail)", startDate: "2016", endDate: null, isCurrent: false, category: null },
+    ], existing);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].title).toBe("Cashier");
   });
 });

@@ -3,6 +3,16 @@ import { isGarbledBio } from "@/lib/resumeParse";
 import type { ProfileData } from "@/lib/profileStore";
 import type { Experience } from "@/lib/models";
 import { canonicalLanguage, normaliseLanguageInput } from "@/lib/languages";
+import { canonicalSkillKey } from "@/lib/skillCanonical";
+
+/**
+ * Most skills a profile holds from CV uploads. Once the profile
+ * reaches this many, further uploads add none: the skills area is
+ * done, and Muhammad's fill-only-empty-areas rule (2026-12-21)
+ * means uploads must not keep growing it. Existing skills are
+ * never removed by an upload, even above the cap.
+ */
+export const MAX_PROFILE_SKILLS = 12;
 
 export interface ApplyResumeResult {
   bio: boolean;
@@ -78,8 +88,44 @@ function shouldFillBio(current: string, parsed: string): boolean {
   return cur.length < 50 && parsed.length > cur.length + 20;
 }
 
-function experienceKey(title: string, company: string): string {
-  return `${title.toLowerCase().trim()}|${company.toLowerCase().trim()}`;
+/**
+ * Canonical experience key (2026-12-25 live bug: 3 roles became 6
+ * entries because AI and client-parser company strings differed by
+ * city/category suffixes and exact keys never collided). Company
+ * core strips parentheticals and comma/dash/slash suffixes; start
+ * year is part of the key so two stints at one employer stay apart.
+ * Mirrors canonicalCompanyKey in src/lib/analyzeResumeContract.ts
+ * and the edge function: keep in sync.
+ */
+export function canonicalExperienceKey(
+  title: string,
+  company: string,
+  startDate?: string | null
+): string {
+  const titleKey = title
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, " ")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9 ]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const companyKey = company
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, " ")
+    .split(/[,/–—-]|\s+-\s+/)[0]
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9 ]/g, " ")
+    .replace(/\b(bv|b v|nv|n v|ltd|limited|inc|gmbh|holding|group|the)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const year = (String(startDate ?? "").match(/\d{4}/) ?? [""])[0];
+  return `${titleKey}|${companyKey}|${year}`;
+}
+
+function experienceKey(title: string, company: string, startDate?: string | null): string {
+  return canonicalExperienceKey(title, company, startDate);
 }
 
 export function buildProfilePatchFromResume(
@@ -172,18 +218,30 @@ export function mapResumeLanguages(raw: readonly string[]): string[] {
 }
 
 export function newSkillsToAdd(profile: ProfileData, skills: string[]): string[] {
-  const existing = new Set(profile.skills.map((s) => s.name.toLowerCase().trim()));
+  // Cap (2026-12-21): a profile at MAX_PROFILE_SKILLS is done in
+  // this area, so an upload adds nothing. The caller reports
+  // result.skills from this list, so the toast stays honest.
+  const room = MAX_PROFILE_SKILLS - profile.skills.length;
+  if (room <= 0) return [];
+
+  // Canonical keys, not exact text: the AI rewords the same skill
+  // between analyses ("Retail Operations" one upload, "Retail
+  // Operations Management" the next), and exact matching let the
+  // list grow 8 -> 10 -> 13 over three uploads of one CV.
+  const existing = new Set(
+    profile.skills.map((s) => canonicalSkillKey(s.name)).filter(Boolean)
+  );
   const seen = new Set<string>();
   const out: string[] = [];
 
   for (const skill of skills) {
     const trimmed = skill.trim();
-    const key = trimmed.toLowerCase();
-    if (trimmed.length < 2 || trimmed.length > 40) continue;
+    const key = canonicalSkillKey(trimmed);
+    if (trimmed.length < 2 || trimmed.length > 40 || !key) continue;
     if (existing.has(key) || seen.has(key)) continue;
     seen.add(key);
     out.push(trimmed);
-    if (out.length >= 8) break;
+    if (out.length >= Math.min(8, room)) break;
   }
 
   return out;
@@ -197,6 +255,14 @@ export function newExperiencesFromResume(
   experiences: Experience[],
   parsed: ParsedResume
 ): ParsedResume["experiences"] {
-  const existing = new Set(experiences.map((e) => experienceKey(e.title, e.company)));
-  return parsed.experiences.filter((exp) => !existing.has(experienceKey(exp.title, exp.company)));
+  const existing = new Set(
+    experiences.map((e) => experienceKey(e.title, e.company, e.startDate))
+  );
+  const seen = new Set<string>();
+  return parsed.experiences.filter((exp) => {
+    const key = experienceKey(exp.title, exp.company, exp.startDate);
+    if (existing.has(key) || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }

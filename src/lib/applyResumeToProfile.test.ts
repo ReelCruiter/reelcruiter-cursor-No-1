@@ -3,6 +3,10 @@ import {
   buildProfilePatchFromResume,
   isCvReupload,
   mapResumeLanguages,
+  MAX_PROFILE_SKILLS,
+  newSkillsToAdd,
+  newExperiencesFromResume,
+  canonicalExperienceKey,
   trimCvSummary,
 } from "@/lib/applyResumeToProfile";
 import { parseResumeLanguages, parseResumeText } from "@/lib/resumeParse";
@@ -241,5 +245,86 @@ describe("CV auto-fill languages and AI location (2026-12-21)", () => {
     expect(parsed.languages).toEqual(["Dutch", "English", "German"]);
     expect(parsed.city).toBe("Utrecht");
     expect(parsed.country).toBe("Netherlands");
+  });
+});
+
+describe("newSkillsToAdd", () => {
+  const profileWithSkills = (names: string[]): ProfileData => ({
+    ...baseProfile(),
+    skills: names.map((name, index) => ({ id: `s${index}`, name })),
+  });
+
+  it("adds nothing for exact or case-only duplicates", () => {
+    const profile = profileWithSkills(["Customer Service", "Sales"]);
+    expect(newSkillsToAdd(profile, ["Customer Service", "sales"])).toEqual([]);
+  });
+
+  it("treats the live AI rewordings as already present", () => {
+    // One CV uploaded three times grew skills 8 -> 10 -> 13
+    // because each analysis reworded the same competencies.
+    const profile = profileWithSkills([
+      "Retail Operations",
+      "Front Desk Operations",
+      "Team Management",
+    ]);
+    expect(
+      newSkillsToAdd(profile, [
+        "Retail Operations Management",
+        "Front Desk Management",
+        "Team Leadership",
+      ])
+    ).toEqual([]);
+  });
+
+  it("still adds genuinely new skills under the cap", () => {
+    const profile = profileWithSkills(["Customer Service"]);
+    expect(newSkillsToAdd(profile, ["Team Leadership", "Cash Handling"])).toEqual([
+      "Team Leadership",
+      "Cash Handling",
+    ]);
+  });
+
+  it("dedupes near-duplicates inside one upload, keeping the first wording", () => {
+    const profile = profileWithSkills([]);
+    expect(
+      newSkillsToAdd(profile, ["Team Management", "Team Leadership", "Sales"])
+    ).toEqual(["Team Management", "Sales"]);
+  });
+
+  it("adds nothing once the profile holds the maximum skills", () => {
+    const names = Array.from({ length: MAX_PROFILE_SKILLS }, (_, i) => `Skill ${i + 1}`);
+    const profile = profileWithSkills(names);
+    expect(newSkillsToAdd(profile, ["Brand New Skill"])).toEqual([]);
+  });
+
+  it("adds only up to the cap when the profile is nearly full", () => {
+    const names = Array.from(
+      { length: MAX_PROFILE_SKILLS - 2 },
+      (_, i) => `Skill ${i + 1}`
+    );
+    const profile = profileWithSkills(names);
+    expect(
+      newSkillsToAdd(profile, ["Cash Handling", "Stock Control", "Visual Merchandising"])
+    ).toEqual(["Cash Handling", "Stock Control"]);
+  });
+});
+
+describe("newExperiencesFromResume canonical dedupe (2026-12-25)", () => {
+  it("parser variants of AI-saved roles add nothing; re-upload adds zero", () => {
+    const existing = [
+      { id: "1", title: "Store Supervisor", company: "Jumbo Supermarkten", startDate: "2021-01", endDate: null, isCurrent: true, videoUrl: "", category: "Retail" },
+      { id: "2", title: "Receptionist", company: "Hotel New York", startDate: "2018-05", endDate: "2020-12", isCurrent: false, videoUrl: "", category: "Hospitality" },
+    ];
+    const parsed = { skills: [], languages: [], experiences: [
+      { title: "Store Supervisor", company: "Jumbo Supermarkten, Rotterdam", startDate: "2021", endDate: null, isCurrent: true, category: "Retail" },
+      { title: "Receptionist", company: "Hotel New York (Hospitality)", startDate: "2018", endDate: "2020", isCurrent: false, category: "Hospitality" },
+      { title: "Cashier", company: "Albert Heijn, Haarlem", startDate: "2016-09", endDate: "2018-04", isCurrent: false, category: "Retail" },
+      { title: "Cashier", company: "Albert Heijn", startDate: "2016", endDate: null, isCurrent: false, category: "Retail" },
+    ]};
+    const toAdd = newExperiencesFromResume(existing as never, parsed as never);
+    expect(toAdd).toHaveLength(1);
+    expect(toAdd[0].title).toBe("Cashier");
+    expect(canonicalExperienceKey("Cashier", "Albert Heijn, Haarlem", "2016-09"))
+      .toBe(canonicalExperienceKey("Cashier", "Albert Heijn", "2016"));
   });
 });
