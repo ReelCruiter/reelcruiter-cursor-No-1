@@ -147,9 +147,15 @@ export function routeModeRequirement(pathname: string): UserMode | null {
  * yet; the app treats that as the job-seeker side.
  */
 export function notificationVisibleInMode(
-  notification: { role_context?: string | null },
+  notification: { type?: string; role_context?: string | null },
   activeMode: UserMode | null,
 ): boolean {
+  // Message rows carry the conversation's role_context, which
+  // is the sender-side context (a seeker messaging an employer
+  // creates a job_seeker conversation), so mode-filtering them
+  // hides the employer's message alert in hiring view (audit
+  // 2026-12-25). Messages are neutral: show on both sides.
+  if (notification.type === "message") return true;
   const mode = activeMode ?? "job_seeker";
   if (notification.role_context === "hiring") return mode === "hiring";
   if (notification.role_context === "job_seeker") return mode === "job_seeker";
