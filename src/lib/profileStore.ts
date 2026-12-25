@@ -992,9 +992,10 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
         patch.languages.length - (profile.languages ?? []).length;
     }
 
-    // Skills (Muhammad's rule, 2026-12-21): add CV skills that are
-    // not already on the profile, never remove existing ones. AI
-    // skills win, the client parse fills gaps.
+    // Skills (Muhammad's rule, 2026-12-21): fill only when the
+    // profile has no skills yet. If skills already exist, a CV
+    // re-upload adds none and result.skills stays 0 for the toast.
+    // AI skills win, the client parse fills gaps on first fill.
     const { newSkillsToAdd } = await import("./applyResumeToProfile");
     const skillsToAdd = newSkillsToAdd(profile, [
       ...aiProfile.skills,

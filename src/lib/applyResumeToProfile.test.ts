@@ -276,8 +276,23 @@ describe("newSkillsToAdd", () => {
     ).toEqual([]);
   });
 
-  it("still adds genuinely new skills under the cap", () => {
-    const profile = profileWithSkills(["Customer Service"]);
+  it("adds nothing on re-upload when skills already exist, even new AI skills", () => {
+    // Live retest 2026-12-25: first upload filled 4 skills,
+    // re-upload added 3 new AI-inferred skills (4 -> 7).
+    // Fill-only-empty: the skills area was already done.
+    const profile = profileWithSkills([
+      "Customer Service",
+      "Team Leadership",
+      "Cash Handling",
+      "Stock Control",
+    ]);
+    expect(
+      newSkillsToAdd(profile, ["Communication", "Problem Solving", "Scheduling"])
+    ).toEqual([]);
+  });
+
+  it("adds skills on first fill when the profile has none", () => {
+    const profile = profileWithSkills([]);
     expect(newSkillsToAdd(profile, ["Team Leadership", "Cash Handling"])).toEqual([
       "Team Leadership",
       "Cash Handling",
@@ -297,15 +312,18 @@ describe("newSkillsToAdd", () => {
     expect(newSkillsToAdd(profile, ["Brand New Skill"])).toEqual([]);
   });
 
-  it("adds only up to the cap when the profile is nearly full", () => {
-    const names = Array.from(
-      { length: MAX_PROFILE_SKILLS - 2 },
-      (_, i) => `Skill ${i + 1}`
-    );
-    const profile = profileWithSkills(names);
-    expect(
-      newSkillsToAdd(profile, ["Cash Handling", "Stock Control", "Visual Merchandising"])
-    ).toEqual(["Cash Handling", "Stock Control"]);
+  it("caps a first fill from empty and dedupes variants", () => {
+    const profile = profileWithSkills([]);
+    const many = Array.from({ length: 20 }, (_, i) => `Skill ${i + 1}`);
+    const added = newSkillsToAdd(profile, [
+      "Team Management",
+      "Team Leadership",
+      ...many,
+    ]);
+    expect(added[0]).toBe("Team Management");
+    expect(added).not.toContain("Team Leadership");
+    expect(added.length).toBeLessThanOrEqual(MAX_PROFILE_SKILLS);
+    expect(added.length).toBe(8);
   });
 });
 
