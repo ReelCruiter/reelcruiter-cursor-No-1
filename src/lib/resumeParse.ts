@@ -299,7 +299,16 @@ function splitSections(text: string): Map<string, string> {
         continue;
       }
       if (segments.length === 1) {
-        push(dualKeys[0], segments[0]);
+        // No column marker survived extraction: a lone known
+        // language name belongs to the right (languages) column,
+        // not the left skills column (Gabriella signup 2026-12-25:
+        // languages stayed empty until re-upload).
+        const lone = segments[0].replace(/[●○★☆•·]/g, " ").trim();
+        if (dualKeys[1] === "languages" && canonicalLanguage(lone.split(/[-:\s]/)[0])) {
+          push(dualKeys[1], segments[0]);
+        } else {
+          push(dualKeys[0], segments[0]);
+        }
         continue;
       }
       continue;
