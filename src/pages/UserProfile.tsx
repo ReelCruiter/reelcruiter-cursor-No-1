@@ -591,8 +591,8 @@ const UserProfile = () => {
                   {candidateFirstName(profile?.full_name || displayName)} has a CV
                   on Reelcruiter, but the preview copy is not ready yet.{" "}
                   {viewerIsHiring
-                    ? "Invite them to apply to see their full CV, including phone and email."
-                    : "Employers see the full CV, including phone and email, after the candidate applies to their job."}
+                    ? "Invite them to apply to see their CV with phone and email."
+                    : "Signed-in viewers normally read the CV with phone and email hidden. Employers see the contact details after the candidate applies to their job."}
                 </p>
               </div>
             </div>
@@ -668,7 +668,11 @@ const UserProfile = () => {
               >
                 <div className="flex items-start gap-4">
                   <div className="w-12 h-12 rounded-2xl bg-muted flex items-center justify-center shrink-0">
-                    <Lock className="w-6 h-6 text-muted-foreground" />
+                    {cvView.kind === "locked" ? (
+                      <Lock className="w-6 h-6 text-muted-foreground" />
+                    ) : (
+                      <UserPlus className="w-6 h-6 text-muted-foreground" />
+                    )}
                   </div>
                   <div className="min-w-0 flex-1">
                     {inviteState.kind === "sent" ? (
@@ -710,12 +714,16 @@ const UserProfile = () => {
                     ) : (
                       <>
                         <h2 className="font-heading font-bold text-base text-foreground">
-                          See their full CV
+                          {cvView.kind === "none"
+                            ? `Invite ${firstName} to apply`
+                            : "Phone and email hidden"}
                         </h2>
                         <p className="text-sm text-muted-foreground mt-1 leading-relaxed">
                           {cvView.kind === "none"
-                            ? `Invite ${firstName} to apply for one of your jobs. Or message them directly here.`
-                            : `Invite ${firstName} to apply to see their full CV, including phone and email. Or message them directly here.`}
+                            ? `${firstName} has not uploaded a CV yet. Invite them to apply for one of your jobs. Or message them directly here.`
+                            : cvView.kind === "blurred"
+                              ? `You can read ${firstName}'s CV above. Only their phone and email are hidden. Invite them to apply and the contact details become visible. Or message them directly here.`
+                              : `Invite ${firstName} to apply to see their phone and email. Or message them directly here.`}
                         </p>
                         <Button
                           type="button"
