@@ -196,6 +196,13 @@ describe("notificationVisibleInMode (mode-separated Alerts)", () => {
     expect(notificationVisibleInMode({ role_context: undefined }, "job_seeker")).toBe(true);
   });
 
+  it("shows message notifications on both sides regardless of conversation role", () => {
+    // Seeker-initiated conversation: role_context job_seeker,
+    // recipient is the employer in hiring view.
+    expect(notificationVisibleInMode({ type: "message", role_context: "job_seeker" }, "hiring")).toBe(true);
+    expect(notificationVisibleInMode({ type: "message", role_context: "hiring" }, "job_seeker")).toBe(true);
+  });
+
   it("treats an unloaded mode as the job-seeker side", () => {
     expect(notificationVisibleInMode({ role_context: "job_seeker" }, null)).toBe(true);
     expect(notificationVisibleInMode({ role_context: "hiring" }, null)).toBe(false);
