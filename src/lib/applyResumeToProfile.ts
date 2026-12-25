@@ -4,6 +4,7 @@ import type { ProfileData } from "@/lib/profileStore";
 import type { Experience } from "@/lib/models";
 import { canonicalLanguage, normaliseLanguageInput } from "@/lib/languages";
 import { canonicalSkillKey } from "@/lib/skillCanonical";
+import { isPlausibleCityName } from "@/lib/locationResolve";
 
 /**
  * Most skills a profile holds from CV uploads. Once the profile
@@ -268,7 +269,13 @@ export function buildProfilePatchFromResume(
   // The client parse wins; the AI's city/country fill whatever the
   // parse missed (2026-12-21: contact-line locations the parser
   // skipped left the profile blank).
-  const city = parsed.city || options?.aiCity || "";
+  const parsedCity =
+    parsed.city && isPlausibleCityName(parsed.city) ? parsed.city : "";
+  const aiCity =
+    options?.aiCity && isPlausibleCityName(options.aiCity)
+      ? options.aiCity
+      : "";
+  const city = parsedCity || aiCity;
   const country = parsed.country || options?.aiCountry || "";
   if (city && !profile.city.trim()) {
     patch.city = city;
@@ -292,7 +299,10 @@ export function buildProfilePatchFromResume(
     ...existingLanguages,
     ...languageSource,
   ]);
-  if (mergedLanguages.length > existingLanguages.length) {
+  if (
+    mergedLanguages.length > existingLanguages.length ||
+    mergedLanguages.some((l, i) => l !== existingLanguages[i])
+  ) {
     patch.languages = mergedLanguages;
   }
 

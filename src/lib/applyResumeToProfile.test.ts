@@ -245,6 +245,26 @@ describe("CV auto-fill languages and AI location (2026-12-21)", () => {
     expect(patch.languages).toEqual(["Dutch"]);
   });
 
+  it("re-upload adds zero languages for alias names (Nederlands = Dutch)", () => {
+    const patch = buildProfilePatchFromResume(
+      { ...baseProfile(), languages: ["Dutch", "English", "Polish"] },
+      { skills: [], experiences: [], languages: ["Dutch", "English", "Polish"] },
+      { aiLanguages: ["Nederlands", "Engels", "Pools"] }
+    );
+    expect(patch.languages).toBeUndefined();
+    expect(mapResumeLanguages(["Nederlands", "Dutch", "Polski", "Polish", "Angielski"]))
+      .toEqual(["Dutch", "Polish", "English"]);
+  });
+
+  it("rejects employer line as city, uses AI city instead", () => {
+    const patch = buildProfilePatchFromResume(
+      { ...baseProfile(), city: "", country: "", languages: [] },
+      { skills: [], experiences: [], city: "- Cafe De Pijp", country: "Netherlands" },
+      { aiCity: "Amsterdam", aiCountry: "Netherlands" }
+    );
+    expect(patch.city).toBe("Amsterdam");
+  });
+
   it("fills city and country from the AI result when the parse missed them", () => {
     const patch = buildProfilePatchFromResume(
       { ...baseProfile(), city: "", country: "", languages: [] },
