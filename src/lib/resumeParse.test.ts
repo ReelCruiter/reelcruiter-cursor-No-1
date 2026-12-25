@@ -77,6 +77,56 @@ describe("parseResumeText header", () => {
   });
 });
 
+describe("parseResumeText one-line CV format (2026-12-25 live failure)", () => {
+  // Fresh test CV, differently worded: title, company, city and dates
+  // share one line; the summary names a job title; skills are long
+  // comma lines; the location has three comma parts. The client
+  // parser must fill these even when the AI call fails, otherwise a
+  // provider hiccup leaves bio, location, skills and experience empty.
+  const text = [
+    "Lena Fischer",
+    "Utrecht, Amsterdam, Netherlands",
+    "Phone: +31 6 1234 5678 | Email: lena.fischer@example.com",
+    "",
+    "Professional Summary",
+    "Warm and organised Restaurant Manager with six years of experience in busy city venues.",
+    "Known for calm service recovery, clear rotas and training new starters with patience.",
+    "",
+    "Work Experience",
+    "Restaurant Manager – Brasserie Noord, Utrecht | Mar 2022 – Present",
+    "• Lead a team of fourteen across lunch and dinner service",
+    "Shift Supervisor – Café Lumen, Amsterdam | Jun 2019 – Feb 2022",
+    "• Opened and closed the café and reconciled the till",
+    "",
+    "Skills",
+    "Team Leadership and Coaching, Guest Service and Complaint Handling, Rota Planning, Stock Control and Ordering, Cash Handling, Food Safety Checks",
+    "",
+    "Languages",
+    "German (Fluent), English (Fluent), Dutch (Intermediate)",
+  ].join("\n");
+
+  it("fills bio, location, skills and experiences without the AI", () => {
+    const parsed = parseResumeText(text);
+    expect(parsed.name).toBe("Lena Fischer");
+    expect(parsed.city).toBe("Utrecht");
+    expect(parsed.country).toBe("Netherlands");
+    expect(parsed.bio).toContain("Restaurant Manager with six years");
+    expect(parsed.skills.length).toBeGreaterThanOrEqual(5);
+    expect(parsed.experiences).toHaveLength(2);
+    expect(parsed.experiences[0]).toMatchObject({
+      title: "Restaurant Manager",
+      startDate: "2022-03",
+      isCurrent: true,
+    });
+    expect(parsed.experiences[0].company).toContain("Brasserie Noord");
+    expect(parsed.experiences[1]).toMatchObject({
+      title: "Shift Supervisor",
+      startDate: "2019-06",
+      endDate: "2022-02",
+    });
+  });
+});
+
 describe("resolveCityCountry", () => {
   it("maps Zaandam, Amsterdam to Netherlands", async () => {
     await expect(resolveCityCountry("Zaandam", "Amsterdam")).resolves.toEqual({
