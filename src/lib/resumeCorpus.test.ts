@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+vi.mock("@/integrations/supabase/client", () => ({ supabase: { functions: { invoke: vi.fn() }, auth: { getUser: vi.fn(async () => ({ data: { user: { id: "t" } } })), getSession: vi.fn(async () => ({ data: { session: null } })) } } }));
 import { parseResumeText } from "@/lib/resumeParse";
 
 /**
@@ -301,4 +302,37 @@ describe("golden CV corpus 36 variants", () => {
       }
     });
   }
+});
+
+import { dedupeResumeExperiences } from "@/lib/applyResumeToProfile";
+import { resumePreviewKind, resumeFileNameFromPath, resumeStorageFileName } from "@/lib/resumeFileMeta";
+import { wrapPreviewLine } from "@/lib/resumeFormats";
+import { resumeBioMessage } from "@/lib/resumeAnalyze";
+
+describe("double-check failures 2026-12-25", () => {
+  it("DOCX 2-job AI+parser variants dedupe to 2 within one extraction", () => {
+    const merged = dedupeResumeExperiences([
+      { title: "Barista", company: "Cafe De Pijp, Amsterdam", startDate: "2022-03", endDate: null, isCurrent: true },
+      { title: "Sales Assistant", company: "Winkelcentrum Gelderlandplein", startDate: "2019-06", endDate: "2022-02" },
+      { title: "Medewerker Bediening", company: "Café De Pijp", startDate: "2022-03", endDate: null, isCurrent: true },
+      { title: "Verkoopmedewerker", company: "Winkelcentrum Gelderlandplein, Amsterdam", startDate: "2019-06", endDate: "2022-02" },
+    ]);
+    expect(merged).toHaveLength(2);
+  });
+  it("photo CV preview state is image, filename survives storage path", () => {
+    expect(resumePreviewKind("cv-photo.jpg")).toBe("image");
+    expect(resumePreviewKind("Resume.pdf")).toBe("pdf");
+    const stored = `user1/${resumeStorageFileName("Gabriela CV (2).pdf", "pdf", 123)}`;
+    expect(resumeFileNameFromPath(stored)).toBe("Gabriela CV (2).pdf");
+  });
+  it("DOCX preview wraps to readable lines", () => {
+    const lines = wrapPreviewLine("word ".repeat(40));
+    expect(lines.length).toBeGreaterThan(1);
+    expect(Math.max(...lines.map((l) => l.length))).toBeLessThanOrEqual(72);
+  });
+  it("re-upload AI failure with complete profile is success, not could-not-fill", () => {
+    const out = resumeBioMessage({ bioSource: "none", bioFilled: false, hadBioBefore: true, errorCode: "provider", parts: ["contact details hidden in preview"], detailsCouldNotFill: true });
+    expect(out.tone).toBe("success");
+    expect(out.message).toContain("About was kept");
+  });
 });

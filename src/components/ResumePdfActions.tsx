@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Download, Eye, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -8,7 +8,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import ResumePdfViewer from "@/components/ResumePdfViewer";
-import { downloadResumePdf } from "@/lib/resumePreview";
+import { downloadResumePdf, loadResumeImagePreviewSrc } from "@/lib/resumePreview";
+import { resumePreviewKind } from "@/lib/resumeFileMeta";
 import { usePreviewViewportLock } from "@/lib/usePreviewViewportLock";
 import { toast } from "sonner";
 
@@ -32,6 +33,18 @@ const ResumePdfActions = ({
   previewLabel,
 }: ResumePdfActionsProps) => {
   const [previewOpen, setPreviewOpen] = useState(false);
+  const kind = resumePreviewKind(fileName, url);
+  const [imageSrc, setImageSrc] = useState("");
+  const [imageError, setImageError] = useState(false);
+  useEffect(() => {
+    if (!previewOpen || kind !== "image") return;
+    let live = true;
+    setImageError(false);
+    loadResumeImagePreviewSrc(url)
+      .then((src) => { if (live) setImageSrc(src); })
+      .catch(() => { if (live) setImageError(true); });
+    return () => { live = false; };
+  }, [previewOpen, kind, url]);
 
   usePreviewViewportLock(previewOpen);
 
@@ -97,7 +110,19 @@ const ResumePdfActions = ({
             </DialogTitle>
           </DialogHeader>
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-muted/30">
-            {previewOpen ? <ResumePdfViewer url={url} fileName={fileName} /> : null}
+            {previewOpen && kind === "image" ? (
+              imageError ? (
+                <div className="flex flex-1 items-center justify-center px-6 text-center text-sm text-muted-foreground min-h-[40vh]">
+                  Could not load preview. Try downloading the CV instead.
+                </div>
+              ) : imageSrc ? (
+                <div className="flex-1 min-h-0 overflow-auto bg-muted/40 p-4">
+                  <img src={imageSrc} alt={fileName} className="mx-auto max-w-full h-auto bg-white shadow-md" />
+                </div>
+              ) : (
+                <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground min-h-[40vh]">Loading preview…</div>
+              )
+            ) : previewOpen ? <ResumePdfViewer url={url} fileName={fileName} /> : null}
           </div>
           <div className="px-4 sm:px-6 py-3 border-t flex justify-end gap-2 shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
             <Button variant="secondary" onClick={() => setPreviewOpen(false)}>

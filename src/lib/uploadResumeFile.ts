@@ -204,7 +204,7 @@ export async function uploadResumeFile(
         filled.experiences > 0 ||
         (filled.languages ?? 0) > 0;
 
-      if (!filledAny && !filled.aiError) {
+      if (!filledAny && (!filled.aiError || reupload)) {
         // Everything was already done: the upload only replaced
         // the CV file and its preview copy. Say exactly that.
         toast.success(
