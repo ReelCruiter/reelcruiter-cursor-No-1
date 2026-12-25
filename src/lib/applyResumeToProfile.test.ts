@@ -381,3 +381,30 @@ describe("newExperiencesFromResume canonical dedupe (2026-12-25)", () => {
       .toBe(canonicalExperienceKey("Cashier", "Albert Heijn", "2016"));
   });
 });
+
+describe("Polish re-upload dedupe (2026-12-25 live fail)", () => {
+  const existing = [
+    { id: "1", title: "Waitress and Cashier", company: "Restauracja Stare Miasto Kraków", startDate: "2022-03", endDate: null, isCurrent: true, videoUrl: "", category: "Hospitality" },
+    { id: "2", title: "Shop Assistant", company: "Sklep Spożywczy Anna Tarnów", startDate: "2019-06", endDate: "2022-02", isCurrent: false, videoUrl: "", category: "Retail" },
+    { id: "3", title: "Cleaner", company: "Hotel Wisła", startDate: "2017-01", endDate: "2019-05", isCurrent: false, videoUrl: "", category: "Hospitality" },
+  ];
+  it("same CV without trailing city adds zero experiences", () => {
+    const parsed = { skills: [], languages: [], experiences: [
+      { title: "Waitress and Cashier", company: "Restauracja Stare Miasto", startDate: "2022-03", endDate: null, isCurrent: true, category: "Hospitality" },
+      { title: "Shop Assistant", company: "Sklep Spożywczy Anna", startDate: "2019-06", endDate: "2022-02", isCurrent: false, category: "Retail" },
+      { title: "Cleaner", company: "Hotel Wisla", startDate: "2017-01", endDate: "2019-05", isCurrent: false, category: "Hospitality" },
+    ]};
+    expect(newExperiencesFromResume(existing as never, parsed as never)).toHaveLength(0);
+  });
+  it("genuinely different jobs are not blocked", () => {
+    const parsed = { skills: [], languages: [], experiences: [
+      // Same title and dates, different employer.
+      { title: "Shop Assistant", company: "Sklep Spożywczy Maria", startDate: "2019-06", endDate: null, isCurrent: false, category: "Retail" },
+      // Same title and employer core, different start year.
+      { title: "Waitress and Cashier", company: "Restauracja Stare Miasto", startDate: "2015-03", endDate: "2016-02", isCurrent: false, category: "Hospitality" },
+      // Same title, employer and year, different known start month.
+      { title: "Waitress and Cashier", company: "Restauracja Stare Miasto Kraków", startDate: "2022-09", endDate: null, isCurrent: false, category: "Hospitality" },
+    ]};
+    expect(newExperiencesFromResume(existing as never, parsed as never)).toHaveLength(3);
+  });
+});

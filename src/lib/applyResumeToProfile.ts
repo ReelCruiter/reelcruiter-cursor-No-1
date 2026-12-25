@@ -101,43 +101,120 @@ export function isCvReupload(resumeUrl: string | null | undefined): boolean {
 }
 
 /**
- * Canonical experience key (2026-12-25 live bug: 3 roles became 6
- * entries because AI and client-parser company strings differed by
- * city/category suffixes and exact keys never collided). Company
- * core strips parentheticals and comma/dash/slash suffixes; start
- * year is part of the key so two stints at one employer stay apart.
- * Mirrors canonicalCompanyKey in src/lib/analyzeResumeContract.ts
+ * Canonical experience identity (2026-12-25 live bugs: 3 roles
+ * became 6 via city/category company suffixes, then Polish
+ * re-upload added duplicates when the city followed the company
+ * name with no comma: "Restauracja Stare Miasto Kraków" vs
+ * "Restauracja Stare Miasto"). Mirrors analyzeResumeContract.ts
  * and the edge function: keep in sync.
  */
+function canonicalCompanyKey(company: string): string {
+  const core = normalizeExperienceText(
+    company.replace(/\([^)]*\)/g, " ").split(/[,/\u2013\u2014-]|\s+-\s+/)[0]
+  );
+  return core
+    .replace(/\b(bv|b v|nv|n v|ltd|limited|inc|gmbh|holding|group|the)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export function canonicalExperienceKey(
   title: string,
   company: string,
   startDate?: string | null
 ): string {
-  const titleKey = title
-    .toLowerCase()
-    .replace(/\([^)]*\)/g, " ")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9 ]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  const companyKey = company
-    .toLowerCase()
-    .replace(/\([^)]*\)/g, " ")
-    .split(/[,/–—-]|\s+-\s+/)[0]
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9 ]/g, " ")
-    .replace(/\b(bv|b v|nv|n v|ltd|limited|inc|gmbh|holding|group|the)\b/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
   const year = (String(startDate ?? "").match(/\d{4}/) ?? [""])[0];
-  return `${titleKey}|${companyKey}|${year}`;
+  return `${normalizeExperienceText(title.replace(/\([^)]*\)/g, " "))}|${canonicalCompanyKey(company)}|${year}`;
 }
 
-function experienceKey(title: string, company: string, startDate?: string | null): string {
-  return canonicalExperienceKey(title, company, startDate);
+
+const EXPERIENCE_SPECIAL_LETTERS: Record<string, string> = {
+  "ł": "l", "ø": "o", "đ": "d", "ð": "d", "þ": "th", "ß": "ss",
+  "æ": "ae", "œ": "oe", "ı": "i",
+};
+
+/** Lowercase, strip diacritics (incl. Polish ł, which NFD does not
+ * decompose), and keep only [a-z0-9 ] so company/title variants in
+ * any language compare on their core words. */
+function normalizeExperienceText(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[łøđðþßæœı]/g, (c) => EXPERIENCE_SPECIAL_LETTERS[c] ?? c)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9 ]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function experienceStartParts(startDate?: string | null): { year: string; month: string } {
+  const s = String(startDate ?? "");
+  const year = (s.match(/\d{4}/) ?? [""])[0];
+  const monthMatch = s.match(/\d{4}-(\d{2})/);
+  return { year, month: monthMatch ? monthMatch[1] : "" };
+}
+
+/**
+ * Company cores overlap when one is the other plus trailing words
+ * (2026-12-25 Polish live bug: existing "Restauracja Stare Miasto
+ * Kraków" vs re-upload "Restauracja Stare Miasto", and "Sklep
+ * Spożywczy Anna Tarnów" vs "Sklep Spożywczy Anna": the city sat
+ * after the company name with no comma, so exact keys never
+ * collided and re-upload added duplicates). Prefix or token-subset
+ * overlap counts; sharing one generic word does not, so genuinely
+ * different employers ("Hotel Alpha" vs "Hotel Beta", or the same
+ * chain in two cities) stay separate.
+ */
+function companyCoresOverlap(a: string, b: string): boolean {
+  if (!a || !b) return a === b;
+  if (a === b) return true;
+  const aTokens = a.split(" ").filter(Boolean);
+  const bTokens = b.split(" ").filter(Boolean);
+  const [shorter, longer] = aTokens.length <= bTokens.length ? [aTokens, bTokens] : [bTokens, aTokens];
+  const isPrefix = shorter.every((t, i) => longer[i] === t);
+  if (isPrefix) return true;
+  if (shorter.length < 2) return false;
+  const longerSet = new Set(longer);
+  return shorter.every((t) => longerSet.has(t));
+}
+
+export type ExperienceIdentity = {
+  title: string;
+  company: string;
+  startDate?: string | null;
+};
+
+/**
+ * One job, however the CV/AI/parser worded the company: same
+ * canonical title, compatible start year/month (a year-only date
+ * matches any month that year; two known different months or
+ * years are different stints), and overlapping company cores.
+ */
+export function experiencesAreDuplicates(
+  a: ExperienceIdentity,
+  b: ExperienceIdentity
+): boolean {
+  const titleA = normalizeExperienceText(a.title.replace(/\([^)]*\)/g, " "));
+  const titleB = normalizeExperienceText(b.title.replace(/\([^)]*\)/g, " "));
+  if (!titleA || titleA !== titleB) return false;
+  const startA = experienceStartParts(a.startDate);
+  const startB = experienceStartParts(b.startDate);
+  if (startA.year && startB.year && startA.year !== startB.year) return false;
+  if (startA.month && startB.month && startA.month !== startB.month) return false;
+  return companyCoresOverlap(canonicalCompanyKey(a.company), canonicalCompanyKey(b.company));
+}
+
+/** First occurrence wins; later duplicates of a kept entry drop. */
+export function dedupeResumeExperiences<
+  T extends { title: string; company: string; startDate?: string | null },
+>(list: T[]): T[] {
+  const out: T[] = [];
+  for (const exp of list) {
+    if (out.some((e) => experiencesAreDuplicates(e, exp))) continue;
+    out.push(exp);
+  }
+  return out;
 }
 
 export function buildProfilePatchFromResume(
@@ -286,14 +363,23 @@ export function newExperiencesFromResume(
   experiences: Experience[],
   parsed: ParsedResume
 ): ParsedResume["experiences"] {
-  const existing = new Set(
-    experiences.map((e) => experienceKey(e.title, e.company, e.startDate))
-  );
-  const seen = new Set<string>();
-  return parsed.experiences.filter((exp) => {
-    const key = experienceKey(exp.title, exp.company, exp.startDate);
-    if (existing.has(key) || seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  const known: ExperienceIdentity[] = experiences.map((e) => ({
+    title: e.title,
+    company: e.company,
+    startDate: e.startDate,
+  }));
+  const out: ParsedResume["experiences"] = [];
+  for (const exp of parsed.experiences) {
+    if (known.some((e) => experiencesAreDuplicates(e, exp))) continue;
+    known.push(exp);
+    out.push(exp);
+  }
+  return out;
+}
+
+/** Actual experiences gained by one upload, whatever saved them
+ * (edge during analysis, or the client after). Toast counts use
+ * this, never a partial insert count (signup said 2, gained 3). */
+export function actualNewExperienceCount(before: number, after: number): number {
+  return Math.max(0, after - before);
 }

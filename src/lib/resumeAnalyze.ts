@@ -72,6 +72,8 @@ export interface ResumeAiProfile {
   country: string;
   /** Work history from the AI result, newest first. */
   experiences: ResumeAiExperience[];
+  /** Rows the edge function already inserted during analysis. */
+  experiencesInserted?: number;
   source: "ai" | "fallback";
   /** Where the bio came from (Update 10). "composed" is decided by
    * the caller when the CV-summary fallback is actually applied. */
@@ -118,6 +120,7 @@ type InvokeOutcome =
       city: string;
       country: string;
       experiences: ResumeAiExperience[];
+      experiencesInserted: number;
       bioSource: BioSource;
     }
   | { ok: false; errorCode: ResumeAiErrorCode };
@@ -270,6 +273,7 @@ async function invokeAnalyzeResume(
       city?: unknown;
       country?: unknown;
       experiences?: unknown;
+      experiencesInserted?: unknown;
       error?: string;
       code?: string;
       providerStatus?: number;
@@ -321,6 +325,11 @@ async function invokeAnalyzeResume(
       city: normalizeAiPlace(payload.city),
       country: normalizeAiPlace(payload.country),
       experiences,
+      experiencesInserted:
+        typeof payload.experiencesInserted === "number" &&
+        Number.isFinite(payload.experiencesInserted)
+          ? Math.max(0, Math.floor(payload.experiencesInserted))
+          : 0,
       bioSource: bioAccepted ? bioSource : "none",
     };
   } catch (err) {
@@ -351,6 +360,7 @@ export async function analyzeResumeWithAi(
       city: "",
       country: "",
       experiences: [],
+      experiencesInserted: 0,
       source: "fallback",
       bioSource: "none",
       errorCode,
@@ -383,6 +393,7 @@ export async function analyzeResumeWithAi(
     city: outcome.city,
     country: outcome.country,
     experiences: outcome.experiences,
+    experiencesInserted: outcome.experiencesInserted,
     source: "ai",
     bioSource: outcome.bioSource,
   };

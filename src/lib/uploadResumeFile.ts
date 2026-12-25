@@ -1,6 +1,6 @@
 import { toast } from "sonner";
 import { useProfileStore } from "@/lib/profileStore";
-import type { ApplyResumeResult } from "@/lib/applyResumeToProfile";
+import { actualNewExperienceCount, type ApplyResumeResult } from "@/lib/applyResumeToProfile";
 
 const fileToDataUrl = (f: File) =>
   new Promise<string>((res, rej) => {
@@ -146,6 +146,8 @@ export async function uploadResumeFile(
     const { analyzeResumeWithAi, analyzeStoredResumeWithAi } = await import(
       "@/lib/resumeAnalyze"
     );
+    await useProfileStore.getState().loadMyExperiencesFromDb();
+    const experiencesBefore = useProfileStore.getState().experiences.length;
     const ai =
       needsStoredCvAnalysis || text.trim().length < 40
         ? await analyzeStoredResumeWithAi(storedPath)
@@ -154,6 +156,11 @@ export async function uploadResumeFile(
           });
 
     const filled = await useProfileStore.getState().applyAiResumeResult(ai, parsed);
+    await useProfileStore.getState().loadMyExperiencesFromDb();
+    filled.experiences = actualNewExperienceCount(
+      experiencesBefore,
+      useProfileStore.getState().experiences.length
+    );
 
     const secondSave = await useProfileStore.getState().saveProfileToDb();
     if (secondSave.error) {
