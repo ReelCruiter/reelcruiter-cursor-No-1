@@ -88,14 +88,19 @@ describe("InviteToApplyDialog no-jobs state", () => {
       await screen.findByText(/You have no active jobs yet\. Post a job from your profile/),
     ).toBeInTheDocument();
     expect(screen.getByText(/then come back here to invite Ali\./)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Follow Ali" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save Ali for later" })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Follow to find Ali anytime in your Following list, even after you post a job\./,
+      ),
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Go to my profile" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Post a job" })).not.toBeInTheDocument();
   });
 
   it("follows the candidate and shows where to find them again", async () => {
     const { rerender } = renderDialog();
-    fireEvent.click(await screen.findByRole("button", { name: "Follow Ali" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Save Ali for later" }));
     await waitFor(() => expect(followMock).toHaveBeenCalledTimes(1));
 
     mocks.followState = { ...mocks.followState, isFollowing: true };

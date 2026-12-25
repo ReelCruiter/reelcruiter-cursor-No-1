@@ -143,8 +143,14 @@ const InviteToApplyDialog = ({ open, onOpenChange, candidateId, candidateName, o
                   ) : (
                     <UserPlus className="w-4 h-4 mr-1.5" />
                   )}
-                  {isFollowing ? "Following" : `Follow ${firstName}`}
+                  {isFollowing ? "Following" : `Save ${firstName} for later`}
                 </Button>
+                {!isFollowing && (
+                  <p className="text-xs text-muted-foreground">
+                    Follow to find {firstName} anytime in your Following list, even
+                    after you post a job.
+                  </p>
+                )}
                 {isFollowing && (
                   <p className="text-xs text-muted-foreground">
                     You can find {firstName} anytime in your Following list on your
