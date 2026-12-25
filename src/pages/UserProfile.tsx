@@ -897,7 +897,9 @@ const UserProfile = () => {
         <div className="mt-6 space-y-4">
           {tab === "experience" && !isHiring && (
             userExperiences.length > 0 ? (
-              userExperiences.map((exp) => <ExperienceCard key={exp.id} experience={exp} />)
+              <div className="space-y-6">
+                {userExperiences.map((exp) => <ExperienceCard key={exp.id} experience={exp} />)}
+              </div>
             ) : isSelf ? (
               <ProfileVideosEmptyState kind="experience" />
             ) : (
@@ -1037,7 +1039,7 @@ const ExperienceCard = ({ experience }: { experience: Experience }) => {
   );
 
   return (
-    <article className="bg-card rounded-xl card-shadow overflow-hidden">
+    <article className="bg-background rounded-2xl ring-1 ring-border/70 shadow-[0_4px_20px_rgba(0,0,0,0.10)] overflow-hidden">
       {experience.videoUrl ? (
         <div className="relative aspect-video bg-black">
           <SecureVideo
@@ -1063,7 +1065,7 @@ const ExperienceCard = ({ experience }: { experience: Experience }) => {
             <Briefcase className="w-5 h-5 text-primary" />
           </div>
           <div className="flex-1 min-w-0">
-            <h3 className="font-heading font-bold text-card-foreground leading-tight truncate">
+            <h3 className="font-heading text-base font-extrabold text-card-foreground leading-tight truncate">
               {experience.title}
             </h3>
             <p className="text-sm text-muted-foreground mt-0.5 truncate">{experience.company}</p>
