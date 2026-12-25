@@ -218,9 +218,13 @@ export function mapResumeLanguages(raw: readonly string[]): string[] {
 }
 
 export function newSkillsToAdd(profile: ProfileData, skills: string[]): string[] {
-  // Cap (2026-12-21): a profile at MAX_PROFILE_SKILLS is done in
-  // this area, so an upload adds nothing. The caller reports
+  // Fill-only-empty (Muhammad, 2026-12-21; live retest 2026-12-25):
+  // skills are one profile area. Once the profile has any skills,
+  // that area is already done, so a CV re-upload adds none, even
+  // when the AI infers new wordings. The caller reports
   // result.skills from this list, so the toast stays honest.
+  if (profile.skills.length > 0) return [];
+
   const room = MAX_PROFILE_SKILLS - profile.skills.length;
   if (room <= 0) return [];
 
