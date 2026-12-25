@@ -60,8 +60,11 @@ const SECTION_HEADERS: { key: string; re: RegExp }[] = [
   { key: "languages", re: /^(languages|language skills|spoken languages|talen|sprachen)\s*$/i },
 ];
 
+// Month plus year must match as one token ("Aug 2019"), otherwise the
+// range regex matches the bare year and every start month becomes
+// January. Bare month and bare year stay as fallbacks.
 const DATE_TOKEN =
-  "(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?|\\d{1,2}\\/\\d{4}|\\d{4})";
+  "(?:(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\s+\\d{4}|Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?|\\d{1,2}\\/\\d{4}|\\d{4})";
 
 const DATE_RANGE_RE = new RegExp(
   `(${DATE_TOKEN})\\s*(?:[-–—~]|\\bto\\b)\\s*(Present|Current|Now|${DATE_TOKEN})`,
@@ -140,8 +143,14 @@ export function isGarbledBio(text: string): boolean {
   const singleChars = words.filter((w) => w.length === 1).length;
   if (words.length > 8 && singleChars / words.length > 0.35) return true;
   if (/@|mailto:|tel:|mobile\s*:|\+\d{6,}/i.test(trimmed)) return true;
+  // A section header leaking into the bio means garbled extraction,
+  // but the plain word "skills" inside a summary sentence is normal
+  // prose and must not reject the whole bio (2026-12-25 live
+  // failure). Only a header at the start or on its own line counts.
   if (
-    /\b(PROFESSIONAL SUMMARY|WORK HISTORY|SKILLS|CONTACT INFORMATION)\b/i.test(trimmed) &&
+    /(^|\n)\s*(PROFESSIONAL SUMMARY|WORK HISTORY|SKILLS|CONTACT INFORMATION)\s*(\n|:|$)/i.test(
+      trimmed
+    ) &&
     trimmed.length > 100
   ) {
     return true;
@@ -327,17 +336,23 @@ function isSectionHeaderLine(line: string): boolean {
 }
 
 function parseLocationLine(line: string): { city?: string; country?: string } {
-  const trimmed = line.trim();
-  const match = trimmed.match(
-    /^([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ\s.'-]{0,38}[A-Za-zÀ-ÿ])\s*,\s*([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ\s.'()-]{0,38}[A-Za-zÀ-ÿ])\.?$/
-  );
-  if (!match) return {};
+  const trimmed = line.trim().replace(/\.$/, "");
+  const parts = trimmed.split(",").map((p) => p.trim()).filter(Boolean);
+  // "City, Country" and the common three-part form
+  // "City, Region, Country" (2026-12-25 live failure: a real CV
+  // headed "Zaandam, Amsterdam, Netherlands" filled no location).
+  if (parts.length < 2 || parts.length > 3) return {};
+  if (!parts.every((p) => /^[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ\s.'()-]{0,38}[A-Za-zÀ-ÿ]$/.test(p))) {
+    return {};
+  }
+  if (parts[0].split(/\s+/).length > 3) return {};
 
-  const part1 = match[1].trim();
-  const part2 = match[2].trim();
-  if (part1.split(/\s+/).length > 3 || trimmed.split(",").length > 2) return {};
-
-  return resolveCityCountrySync(part1, part2);
+  if (parts.length === 3) {
+    const withCountry = resolveCityCountrySync(parts[0], parts[2]);
+    if (withCountry.city && withCountry.country) return withCountry;
+    return resolveCityCountrySync(parts[0], parts[1]);
+  }
+  return resolveCityCountrySync(parts[0], parts[1]);
 }
 
 function parseMergedNameLocationLine(line: string): {
@@ -454,8 +469,10 @@ function parseSkillsSection(section: string): string[] {
 
   for (const line of lines) {
     const cleaned = line.replace(/^[-•*·]\s*/, "").trim();
-    if (!cleaned || cleaned.length > 60) continue;
+    if (!cleaned) continue;
 
+    // Long comma-separated skill lines are the common CV form; the
+    // old 60-character line cap skipped them whole (2026-12-25).
     if (cleaned.includes(",")) {
       for (const part of cleaned.split(/[,;|/]/)) {
         const skill = part.trim();
@@ -479,7 +496,13 @@ function parseSummarySection(section: string): string {
   let current = "";
 
   for (const line of lines) {
-    if (DATE_RANGE_RE.test(line) || looksLikeJobTitle(line)) break;
+    if (DATE_RANGE_RE.test(line)) break;
+    // A summary sentence naming a job title ("HR and Operations
+    // Manager with 8+ years...") is summary text, not a job line.
+    // Only a short title-like line after some summary text ends it
+    // (2026-12-25 live failure: the first line broke the parse and
+    // the bio stayed empty).
+    if (current && line.length <= 60 && looksLikeJobTitle(line)) break;
     if (/^[-•*·]/.test(line)) break;
     current = current ? `${current} ${line}` : line;
     if (current.length > 80 && /[.!?]$/.test(line)) {
@@ -507,7 +530,16 @@ function parseExperienceBlock(titleLine: string, detailLine: string): ParsedExpe
   if (rangeOnDetail) {
     title = titleLine.trim();
     const parts = rangeOnDetail.remainder.split(/\s*[|@•·–—-]\s*/).map((p) => p.trim()).filter(Boolean);
-    company = parts[0] || rangeOnDetail.remainder || "Unknown employer";
+    if (!title && parts.length >= 2) {
+      // One-line form: "Title – Company, City | Jan 2026 – Present"
+      // carries title, company and dates on a single line, so there
+      // is no separate title line. Split the remainder instead of
+      // dropping the whole entry (2026-12-25 live failure).
+      title = parts[0];
+      company = parts.slice(1).join(", ").replace(/,\s*$/, "").trim();
+    } else {
+      company = parts[0] || rangeOnDetail.remainder || "Unknown employer";
+    }
     startDate = rangeOnDetail.startDate;
     endDate = rangeOnDetail.endDate;
     isCurrent = rangeOnDetail.isCurrent;
@@ -574,12 +606,14 @@ function extractExperiences(text: string): ParsedExperience[] {
 
     let exp: ParsedExperience | null = null;
 
-    if (DATE_RANGE_RE.test(next) && looksLikeJobTitle(line)) {
+    if (DATE_RANGE_RE.test(next) && !/^[-•*·]/.test(line) && looksLikeJobTitle(line)) {
       exp = parseExperienceBlock(line, next);
       i += 1;
     } else if (DATE_RANGE_RE.test(line)) {
       const prev = lines[i - 1] || "";
-      if (looksLikeJobTitle(prev)) {
+      // A bullet line from the previous job is never this job's
+      // title, even when it contains a title word like "Lead".
+      if (!/^[-•*·]/.test(prev) && looksLikeJobTitle(prev)) {
         exp = parseExperienceBlock(prev, line);
       } else {
         exp = parseExperienceBlock("", line);
