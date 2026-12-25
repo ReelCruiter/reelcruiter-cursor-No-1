@@ -354,7 +354,8 @@ export async function ensureIntroVideoUploaded(
 async function ensureResumeUploaded(
   url: string,
   userId: string,
-  kind: "original" | "blurred" = "original"
+  kind: "original" | "blurred" = "original",
+  originalName = ""
 ): Promise<{ url: string; error: string | null }> {
   if (!url || !url.startsWith("data:")) return { url, error: null };
   try {
@@ -377,10 +378,11 @@ async function ensureResumeUploaded(
                 : blob.type.startsWith("image/")
                   ? blob.type.split("/")[1].replace("jpeg", "jpg")
                   : "pdf";
+    const { resumeStorageFileName } = await import("./resumePreview");
     const path =
       kind === "blurred"
         ? `${userId}/resume-blurred-${Date.now()}.pdf`
-        : `${userId}/resume-${Date.now()}.${ext}`;
+        : `${userId}/${resumeStorageFileName(originalName || `Resume.${ext}`, ext)}`;
     const { error } = await supabase.storage
       .from(RESUME_BUCKET)
       .upload(path, blob, { contentType: blob.type || "application/pdf", upsert: true });
@@ -604,7 +606,12 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
         resumeUrl: pendingSafe?.resumeUrl || dbResumeUrl,
         resumeBlurredUrl:
           pendingSafe?.resumeBlurredUrl || (data as any)?.resume_blurred_url || "",
-        resumeName: pendingSafe?.resumeName || s.profile.resumeName,
+        resumeName:
+          pendingSafe?.resumeName ||
+          s.profile.resumeName ||
+          (dbResumeUrl.match(/^[^/]+\/resume-\d+__(.+)$/)
+            ? decodeURIComponent(dbResumeUrl.match(/^[^/]+\/resume-\d+__(.+)$/)![1])
+            : ""),
         blurPhoneOnCv: (data as any)?.blur_phone_on_cv !== false,
         languages: Array.isArray((data as any)?.languages) ? (data as any).languages : [],
         availability: (data as any)?.availability || "",
@@ -694,7 +701,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
     // 1b. Upload resume PDF if it's a fresh data: URL.
     let resumeUrl = profile.resumeUrl;
     if (resumeUrl && resumeUrl.startsWith("data:")) {
-      const res = await ensureResumeUploaded(resumeUrl, userId);
+      const res = await ensureResumeUploaded(resumeUrl, userId, "original", profile.resumeName);
       if (res.error) return { error: `Resume upload failed: ${res.error}` };
       resumeUrl = res.url;
       set((s) => ({ profile: { ...s.profile, resumeUrl } }));

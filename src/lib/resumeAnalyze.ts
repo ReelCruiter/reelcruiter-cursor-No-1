@@ -473,6 +473,12 @@ export function resumeBioMessage(args: {
       message: `${saved}We could not find your saved CV. Upload your CV again, or add your About in Edit Profile.`,
     };
   }
+  if (hadBioBefore && args.detailsCouldNotFill) {
+    // Re-upload, profile already complete, AI failed this time:
+    // nothing needed filling, counts stable is success, not failure
+    // (Gabriella re-upload double-check 2026-12-25).
+    return { tone: "success", message: `${saved}Your About was kept.` };
+  }
   if (args.detailsCouldNotFill) {
     return {
       tone: "warning",

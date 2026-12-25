@@ -198,7 +198,9 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
                     ? "We could not make a public preview from your saved CV. Replace the PDF to enable the preview."
                     : previewFailed
                       ? "We could not prepare the public preview just now. Switch back to My full CV and try again in a moment."
-                      : "Your public preview is not ready yet."}
+                      : /\.(jpe?g|png)$/i.test(profile.resumeName)
+                        ? "Photo CVs have no public preview yet, so your phone and email stay private. Employers see your full CV after you apply. You can download or remove it below."
+                        : "Your public preview is not ready yet."}
               </p>
             )}
           </div>
@@ -214,7 +216,7 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
                 url={previewUrl}
                 fileName={profile.resumeName || "Resume.pdf"}
                 layout="prominent"
-                previewOnly
+                previewOnly={viewMode === "public"}
                 previewLabel={cvPreviewButtonLabel(viewMode)}
               />
             )}

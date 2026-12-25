@@ -138,7 +138,9 @@ export function isRevocablePreviewSrc(src: string): boolean {
 
 export async function downloadResumePdf(url: string, fileName: string): Promise<void> {
   const bytes = await fetchResumePdfBytes(url);
-  const blob = new Blob([bytes], { type: "application/pdf" });
+  const ext = fileName.split(".").pop()?.toLowerCase() ?? "";
+  const mime = ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "png" ? "image/png" : ext === "docx" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : ext === "txt" ? "text/plain" : "application/pdf";
+  const blob = new Blob([bytes as BlobPart], { type: mime });
   const blobUrl = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = blobUrl;
@@ -146,3 +148,5 @@ export async function downloadResumePdf(url: string, fileName: string): Promise<
   a.click();
   URL.revokeObjectURL(blobUrl);
 }
+
+export { resumeStorageFileName, resumeFileNameFromPath, resumePreviewKind, type ResumePreviewKind } from "@/lib/resumeFileMeta";

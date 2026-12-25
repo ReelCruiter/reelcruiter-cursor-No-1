@@ -15,6 +15,7 @@ vi.mock("@/components/ResumePdfViewer", () => ({
 
 vi.mock("@/lib/resumePreview", () => ({
   downloadResumePdf: vi.fn(async () => undefined),
+  loadResumeImagePreviewSrc: vi.fn(async (u: string) => u),
 }));
 
 describe("ResumePdfActions prominent layout", () => {

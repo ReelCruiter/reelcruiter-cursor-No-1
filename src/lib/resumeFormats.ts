@@ -180,25 +180,43 @@ export function redactContactInText(text: string): string {
   );
 }
 
-/** Public preview PDF for non-PDF CVs: text with phone/email hidden only. */
+export function wrapPreviewLine(line: string, maxChars = 72): string[] {
+  const words = line.trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return [""];
+  const out: string[] = [];
+  let cur = "";
+  for (const w of words) {
+    if (cur && (cur + " " + w).length > maxChars) { out.push(cur); cur = w; }
+    else cur = cur ? cur + " " + w : w;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+/** Public preview PDF for non-PDF CVs: readable full page, phone/email hidden only. */
 export async function buildTextPreviewPdf(text: string, name: string): Promise<File> {
-  const { PDFDocument, StandardFonts } = await import("pdf-lib");
+  const { PDFDocument, StandardFonts, rgb } = await import("pdf-lib");
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const lines = redactContactInText(text).split("\n");
   let page = doc.addPage([595, 842]);
-  let y = 800;
+  let y = 792;
+  let first = true;
   for (const raw of lines) {
-    const wrapped = raw.length > 95 ? raw.match(/.{1,95}(\s|$)/g) ?? [raw] : [raw];
-    for (const line of wrapped) {
-      if (y < 50) {
-        page = doc.addPage([595, 842]);
-        y = 800;
-      }
+    const trimmed = raw.trim();
+    const isHeading = trimmed.length > 2 && trimmed.length <= 48 &&
+      trimmed === trimmed.toUpperCase() && /[A-ZÀ-Þ]/.test(trimmed);
+    for (const line of wrapPreviewLine(raw)) {
+      const size = first && line ? 20 : isHeading ? 13 : 12;
+      const leading = first && line ? 28 : isHeading ? 22 : 17;
+      if (y < 56) { page = doc.addPage([595, 842]); y = 792; }
       const safe = line.replace(/[^\x20-\x7EÀ-ÿ]/g, " ").trim();
-      if (safe) page.drawText(safe.slice(0, 110), { x: 42, y, size: 10, font });
-      y -= 14;
+      if (safe) page.drawText(safe, { x: 48, y, size, font: first || isHeading ? bold : font, color: rgb(0.08,0.1,0.16) });
+      y -= leading;
+      if (safe) first = false;
     }
+    if (!trimmed) y -= 6;
   }
   const bytes = await doc.save();
   return new File([bytes as BlobPart], name.replace(/\.[^.]+$/, "") + "-preview.pdf", {

@@ -184,6 +184,8 @@ export type ExperienceIdentity = {
   title: string;
   company: string;
   startDate?: string | null;
+  endDate?: string | null;
+  isCurrent?: boolean;
 };
 
 /**
@@ -206,14 +208,27 @@ export function experiencesAreDuplicates(
   const titleTokensB = titleB.split(" ");
   const [shortT, longT] = titleTokensA.length <= titleTokensB.length
     ? [titleTokensA, titleTokensB] : [titleTokensB, titleTokensA];
-  const titleMatch = titleA === titleB ||
-    (shortT.length >= 2 && shortT.every((t) => longT.includes(t)));
-  if (!titleMatch) return false;
   const startA = experienceStartParts(a.startDate);
   const startB = experienceStartParts(b.startDate);
   if (startA.year && startB.year && startA.year !== startB.year) return false;
   if (startA.month && startB.month && startA.month !== startB.month) return false;
-  return companyCoresOverlap(canonicalCompanyKey(a.company), canonicalCompanyKey(b.company));
+  if (!companyCoresOverlap(canonicalCompanyKey(a.company), canonicalCompanyKey(b.company)))
+    return false;
+  const overlap = shortT.filter((t) => longT.includes(t)).length;
+  const titleMatch = titleA === titleB ||
+    (shortT.length >= 2 && shortT.every((t) => longT.includes(t))) ||
+    (overlap >= 1 && overlap / Math.max(shortT.length, 1) >= 0.5 && shortT.length >= 2);
+  if (titleMatch) return true;
+  // DOCX double-check 2026-12-25: AI translated titles, parser kept
+  // original language, same employer + identical start/end produced
+  // 4 rows from 2 jobs. Identical company and date span is one job
+  // however the title was worded; promotion ladders differ by dates.
+  const endA = experienceStartParts(a.endDate);
+  const endB = experienceStartParts(b.endDate);
+  const sameEnd = (a.isCurrent && b.isCurrent) ||
+    (endA.year && endA.year === endB.year &&
+      (!endA.month || !endB.month || endA.month === endB.month));
+  return Boolean(startA.year && startA.year === startB.year && sameEnd);
 }
 
 /** First occurrence wins; later duplicates of a kept entry drop. */
@@ -390,6 +405,8 @@ export function newExperiencesFromResume(
     title: e.title,
     company: e.company,
     startDate: e.startDate,
+    endDate: e.endDate,
+    isCurrent: e.isCurrent,
   }));
   const out: ParsedResume["experiences"] = [];
   for (const exp of parsed.experiences) {
