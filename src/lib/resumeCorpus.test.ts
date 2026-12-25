@@ -308,6 +308,7 @@ import { dedupeResumeExperiences } from "@/lib/applyResumeToProfile";
 import { resumePreviewKind, resumeFileNameFromPath, resumeStorageFileName } from "@/lib/resumeFileMeta";
 import { wrapPreviewLine } from "@/lib/resumeFormats";
 import { resumeBioMessage } from "@/lib/resumeAnalyze";
+import { loadResumeImagePreviewSrc } from "@/lib/resumePreview";
 
 describe("double-check failures 2026-12-25", () => {
   it("DOCX 2-job AI+parser variants dedupe to 2 within one extraction", () => {
@@ -334,5 +335,24 @@ describe("double-check failures 2026-12-25", () => {
     const out = resumeBioMessage({ bioSource: "none", bioFilled: false, hadBioBefore: true, errorCode: "provider", parts: ["contact details hidden in preview"], detailsCouldNotFill: true });
     expect(out.tone).toBe("success");
     expect(out.message).toContain("About was kept");
+  });
+  it("DOCX named + Unknown employer variants dedupe to 2, named kept (PR95 live fail)", () => {
+    const merged = dedupeResumeExperiences([
+      { title: "Floor Supervisor", company: "Unknown employer", startDate: "2022-03", endDate: null, isCurrent: true },
+      { title: "Barista and Cashier", company: "Unknown employer", startDate: "2019-06", endDate: "2022-02" },
+      { title: "Floor Supervisor", company: "Brasserie Noord", startDate: "2022-03", endDate: null, isCurrent: true },
+      { title: "Barista and Cashier", company: "Koffiehuis Oost", startDate: "2019-06", endDate: "2022-02" },
+    ]);
+    expect(merged).toHaveLength(2);
+    expect(merged.map((e) => e.company)).toEqual(["Brasserie Noord", "Koffiehuis Oost"]);
+  });
+  it("filename survives reload from bare, public and signed URL forms", () => {
+    const stored = resumeStorageFileName("test-cv-photo-20261225.jpg", "jpg", 456);
+    expect(resumeFileNameFromPath(`user1/${stored}`)).toBe("test-cv-photo-20261225.jpg");
+    expect(resumeFileNameFromPath(`https://x.supabase.co/storage/v1/object/public/resumes/user1/${stored}`)).toBe("test-cv-photo-20261225.jpg");
+    expect(resumeFileNameFromPath(`https://x.supabase.co/storage/v1/object/sign/resumes/user1/${stored}?token=abc`)).toBe("test-cv-photo-20261225.jpg");
+  });
+  it("owner image preview loader is exported and passes data URLs through", async () => {
+    await expect(loadResumeImagePreviewSrc("data:image/jpeg;base64,AAAA")).resolves.toContain("data:image/jpeg");
   });
 });

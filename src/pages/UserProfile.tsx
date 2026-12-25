@@ -1,3 +1,4 @@
+import { resumeFileNameFromPath } from "@/lib/resumeFileMeta";
 import Layout from "@/components/Layout";
 import type { Experience, VideoPost } from "@/lib/models";
 import { useParams, useNavigate, Link } from "react-router-dom";
@@ -119,9 +120,11 @@ const whatsappLink = (raw: string) => {
 };
 
 const resumeFileName = (url: string) => {
+  const fromPath = resumeFileNameFromPath(url);
+  if (fromPath) return fromPath;
   try {
     const part = decodeURIComponent(url.split("/").pop()?.split("?")[0] || "");
-    return part && part.includes(".") ? part : "Resume.pdf";
+    return part && part.includes(".") && !part.startsWith("resume-") ? part : "Resume.pdf";
   } catch {
     return "Resume.pdf";
   }

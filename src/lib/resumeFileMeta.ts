@@ -18,10 +18,3 @@ export function resumePreviewKind(fileName: string, url = ""): ResumePreviewKind
   return "other";
 }
 
-export async function loadResumeImagePreviewSrc(url: string): Promise<string> {
-  if (url.startsWith("data:") || url.startsWith("blob:")) return url;
-  const signed = await getSignedResumeUrlIfAllowed(url, true);
-  if (signed) return signed;
-  if (resumeStoragePath(url)) throw new Error("Could not load image");
-  return url;
-}

@@ -212,7 +212,15 @@ export function experiencesAreDuplicates(
   const startB = experienceStartParts(b.startDate);
   if (startA.year && startB.year && startA.year !== startB.year) return false;
   if (startA.month && startB.month && startA.month !== startB.month) return false;
-  if (!companyCoresOverlap(canonicalCompanyKey(a.company), canonicalCompanyKey(b.company)))
+  const companyA = canonicalCompanyKey(a.company);
+  const companyB = canonicalCompanyKey(b.company);
+  // DOCX live fail 2026-12-25: same 2 jobs arrived once with the
+  // named employer and once as "Unknown employer" (parser could not
+  // attach the company line), making 4 rows. Unknown/empty employer
+  // is a wildcard when title and dates already match below.
+  const unknownCompany = (c: string) => !c || c === "unknown employer" || c === "unknown";
+  if (!unknownCompany(companyA) && !unknownCompany(companyB) &&
+      !companyCoresOverlap(companyA, companyB))
     return false;
   const overlap = shortT.filter((t) => longT.includes(t)).length;
   const titleMatch = titleA === titleB ||
@@ -237,7 +245,15 @@ export function dedupeResumeExperiences<
 >(list: T[]): T[] {
   const out: T[] = [];
   for (const exp of list) {
-    if (out.some((e) => experiencesAreDuplicates(e, exp))) continue;
+    const idx = out.findIndex((e) => experiencesAreDuplicates(e, exp));
+    if (idx >= 0) {
+      const kept = out[idx].company.trim().toLowerCase();
+      if ((kept === "unknown employer" || kept === "unknown" || !kept) &&
+          exp.company.trim() && exp.company.trim().toLowerCase() !== "unknown employer") {
+        out[idx] = exp;
+      }
+      continue;
+    }
     out.push(exp);
   }
   return out;
