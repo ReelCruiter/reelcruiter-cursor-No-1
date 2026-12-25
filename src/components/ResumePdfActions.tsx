@@ -10,6 +10,7 @@ import {
 import ResumePdfViewer from "@/components/ResumePdfViewer";
 import { downloadResumePdf, loadResumeImagePreviewSrc } from "@/lib/resumePreview";
 import { resumePreviewKind } from "@/lib/resumeFileMeta";
+import { loadResumeText } from "@/lib/resumeContact";
 import { usePreviewViewportLock } from "@/lib/usePreviewViewportLock";
 import { toast } from "sonner";
 
@@ -36,6 +37,8 @@ const ResumePdfActions = ({
   const kind = resumePreviewKind(fileName, url);
   const [imageSrc, setImageSrc] = useState("");
   const [imageError, setImageError] = useState(false);
+  const [textPreview, setTextPreview] = useState("");
+  const [textError, setTextError] = useState(false);
   useEffect(() => {
     if (!previewOpen || kind !== "image") return;
     let live = true;
@@ -45,6 +48,21 @@ const ResumePdfActions = ({
       .catch(() => { if (live) setImageError(true); });
     return () => { live = false; };
   }, [previewOpen, kind, url]);
+
+  // DOCX/TXT/HTML originals: pdf.js cannot parse them, so the
+  // preview renders the extracted text instead (audit
+  // 2026-12-25). The blurred public copy is a generated PDF
+  // and never reaches this branch.
+  useEffect(() => {
+    if (!previewOpen || kind !== "text") return;
+    let live = true;
+    setTextError(false);
+    setTextPreview("");
+    loadResumeText(url, fileName)
+      .then((text) => { if (live) setTextPreview(text); })
+      .catch(() => { if (live) setTextError(true); });
+    return () => { live = false; };
+  }, [previewOpen, kind, url, fileName]);
 
   usePreviewViewportLock(previewOpen);
 
@@ -118,6 +136,20 @@ const ResumePdfActions = ({
               ) : imageSrc ? (
                 <div className="flex-1 min-h-0 overflow-auto bg-muted/40 p-4">
                   <img src={imageSrc} alt={fileName} className="mx-auto max-w-full h-auto bg-white shadow-md" />
+                </div>
+              ) : (
+                <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground min-h-[40vh]">Loading preview…</div>
+              )
+            ) : previewOpen && kind === "text" ? (
+              textError ? (
+                <div className="flex flex-1 items-center justify-center px-6 text-center text-sm text-muted-foreground min-h-[40vh]">
+                  Could not load preview. Try downloading the CV instead.
+                </div>
+              ) : textPreview ? (
+                <div className="flex-1 min-h-0 overflow-auto bg-muted/40 p-4">
+                  <pre className="mx-auto max-w-3xl whitespace-pre-wrap break-words bg-white text-neutral-900 shadow-md p-6 sm:p-10 font-sans text-sm leading-relaxed">
+                    {textPreview}
+                  </pre>
                 </div>
               ) : (
                 <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground min-h-[40vh]">Loading preview…</div>

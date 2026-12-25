@@ -139,7 +139,7 @@ const Notifications = () => {
   // this page runs the same marking for the new side.
   const markVisibleRead = (loaded: NotificationRow[], mode: UserMode | null) => {
     const visibleUnread = loaded.filter(
-      (r) => r.type !== "message" && !r.read && notificationVisibleInMode(r, mode),
+      (r) => !r.read && notificationVisibleInMode(r, mode),
     );
     setArrivedUnread(new Set(visibleUnread.map((r) => r.id)));
     if (visibleUnread.length === 0) return;
@@ -238,9 +238,7 @@ const Notifications = () => {
           // Mode-separated Alerts: only arrivals visible on the
           // current side are marked; other-side arrivals stay
           // unread for their own side.
-          const isMessage = row.type === "message";
-          const visibleHere =
-            !isMessage && notificationVisibleInMode(row, activeModeRef.current);
+          const visibleHere = notificationVisibleInMode(row, activeModeRef.current);
           if (visibleHere) {
             setArrivedUnread((prev) => new Set(prev).add(row.id));
           }
@@ -307,7 +305,7 @@ const Notifications = () => {
     // the current side's visible notifications.
     const visibleIds = new Set(
       items
-        .filter((n) => n.type !== "message" && notificationVisibleInMode(n, activeMode))
+        .filter((n) => notificationVisibleInMode(n, activeMode))
         .map((n) => n.id),
     );
     setItems((prev) => {
@@ -328,11 +326,12 @@ const Notifications = () => {
     });
   };
 
-  // Notifications tab excludes messages (handled in Messages tab).
-  // Mode-separated Alerts: only the current side's
+  // Alerts includes message notifications (audit 2026-12-25:
+  // a new message only showed as a Messages badge, never in
+  // Alerts). Mode-separated Alerts: only the current side's
   // notifications show; neutral events show on both sides.
   const visible = dedupeNotifications(
-    items.filter((n) => n.type !== "message" && notificationVisibleInMode(n, activeMode)),
+    items.filter((n) => notificationVisibleInMode(n, activeMode)),
   );
   const unread = countUnreadNotifications(visible);
   const newThisVisit = visible.filter((n) => arrivedUnread.has(n.id) && !n.read).length;

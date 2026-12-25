@@ -155,20 +155,21 @@ export function countUnseenNotifications(rows: NotificationSeenRow[]): number {
 }
 
 /**
- * Opening Alerts (Step 4.2b): mark every non-message row read and
+ * Opening Alerts (Step 4.2b): mark every visible row read and
  * seen, so the badge and the page header agree. Pure so the
  * behaviour is unit-testable: after this, both
  * countUnseenNotifications and countUnreadNotifications are 0.
- * Message rows are untouched (Messages has its own badge, and its
- * read state only changes when a conversation is opened).
+ * Message rows are included (audit 2026-12-25: messages show in
+ * Alerts too); the Alerts badge itself still excludes them
+ * because Messages has its own badge.
  */
 export function markReadLocally<T extends NotificationSeenRow>(rows: T[]): T[] {
-  return rows.map((r) => (r.type === "message" ? r : { ...r, read: true, seen: true }));
+  return rows.map((r) => ({ ...r, read: true, seen: true }));
 }
 
 /** Header count on the Alerts screen: everything not yet read. Opening the screen marks all read (Step 4.2b), so this is 0 after load. */
 export function countUnreadNotifications(rows: NotificationSeenRow[]): number {
-  return rows.filter((r) => r.type !== "message" && !r.read).length;
+  return rows.filter((r) => !r.read).length;
 }
 
 export type DecisionStatus =

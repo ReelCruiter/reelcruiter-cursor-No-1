@@ -45,8 +45,10 @@ describe("unseen vs unread counting", () => {
     expect(countUnseenNotifications(rows)).toBe(1);
   });
 
-  it("highlight count keeps seen-but-unread items", () => {
-    expect(countUnreadNotifications(rows)).toBe(2);
+  it("highlight count keeps seen-but-unread items and includes messages", () => {
+    // Messages show in Alerts since the 2026-12-25 audit, so the
+    // header unread count includes them; the badge still does not.
+    expect(countUnreadNotifications(rows)).toBe(3);
   });
 
   it("rows without a seen value (pre-migration) count as unseen until read", () => {
@@ -92,7 +94,7 @@ describe("unseen vs unread counting", () => {
       { type: "message", read: false, seen: false },
     ];
     expect(countUnseenNotifications(emmaRows)).toBe(2);
-    expect(countUnreadNotifications(emmaRows)).toBe(2);
+    expect(countUnreadNotifications(emmaRows)).toBe(3);
     const afterOpen = markReadLocally(emmaRows);
     expect(countUnseenNotifications(afterOpen)).toBe(0);
     // The header uses countUnreadNotifications: it must reach 0 too,
@@ -100,10 +102,10 @@ describe("unseen vs unread counting", () => {
     expect(countUnreadNotifications(afterOpen)).toBe(0);
     expect(afterOpen[0].read).toBe(true);
     expect(afterOpen[0].seen).toBe(true);
-    // Message rows are untouched (Messages badge is separate, and
-    // message read state changes only when a conversation opens).
-    expect(afterOpen[2].read).toBe(false);
-    expect(afterOpen[2].seen).toBe(false);
+    // Message rows are marked too: they show in Alerts since the
+    // 2026-12-25 audit (the Alerts badge still excludes them).
+    expect(afterOpen[2].read).toBe(true);
+    expect(afterOpen[2].seen).toBe(true);
     // Original rows are not mutated.
     expect(emmaRows[0].read).toBe(false);
     expect(emmaRows[0].seen).toBe(false);
