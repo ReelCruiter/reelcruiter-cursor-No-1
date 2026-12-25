@@ -723,7 +723,7 @@ export function sanitizeCvExperiences(raw: unknown): CvExperience[] {
       EXPERIENCE_CATEGORIES.find((c) => c.toLowerCase() === categoryRaw.toLowerCase()) ??
       null;
 
-    if (out.some((e) => experiencesAreDuplicates(e, { title, company, startDate }))) continue;
+    if (out.some((e) => experiencesAreDuplicates(e, { title, company, startDate, endDate, isCurrent }))) continue;
 
     out.push({
       title,
@@ -780,6 +780,13 @@ function experienceStartParts(startDate?: string | null): { year: string; month:
 function companyCoresOverlap(a: string, b: string): boolean {
   if (!a || !b) return a === b;
   if (a === b) return true;
+  // Spacing/diacritic extraction variants: "Żabka" vs "Ż abka"
+  // normalise to "zabka" vs "z abka"; compact cores must match.
+  const compactA = a.replace(/\s+/g, "");
+  const compactB = b.replace(/\s+/g, "");
+  if (compactA === compactB) return true;
+  if (compactA.length >= 4 && compactB.length >= 4 &&
+      (compactA.startsWith(compactB) || compactB.startsWith(compactA))) return true;
   const aTokens = a.split(" ").filter(Boolean);
   const bTokens = b.split(" ").filter(Boolean);
   const [shorter, longer] = aTokens.length <= bTokens.length ? [aTokens, bTokens] : [bTokens, aTokens];
@@ -794,6 +801,8 @@ export type ExperienceIdentity = {
   title: string;
   company: string;
   startDate?: string | null;
+  endDate?: string | null;
+  isCurrent?: boolean;
 };
 
 /**
@@ -818,7 +827,6 @@ export function experiencesAreDuplicates(
     ? [titleTokensA, titleTokensB] : [titleTokensB, titleTokensA];
   const titleMatch = titleA === titleB ||
     (shortT.length >= 2 && shortT.every((t) => longT.includes(t)));
-  if (!titleMatch) return false;
   const startA = experienceStartParts(a.startDate);
   const startB = experienceStartParts(b.startDate);
   if (startA.year && startB.year && startA.year !== startB.year) return false;
@@ -826,8 +834,26 @@ export function experiencesAreDuplicates(
   const companyA = canonicalCompanyKey(a.company);
   const companyB = canonicalCompanyKey(b.company);
   const unknownCompany = (c: string) => !c || c === "unknown employer" || c === "unknown";
-  if (unknownCompany(companyA) || unknownCompany(companyB)) return true;
-  return companyCoresOverlap(companyA, companyB);
+  if (!unknownCompany(companyA) && !unknownCompany(companyB) &&
+      !companyCoresOverlap(companyA, companyB)) return false;
+  if (titleMatch) return true;
+  // Heading-only entry ("Roni's Cafe") beside real role ("Manager"
+  // at Roni's), same dates: one job. Also identical company+span
+  // with translated titles.
+  const compact = (s: string) => s.replace(/\s+/g, "");
+  const headingOnly = (title: string, company: string) =>
+    Boolean(title && company) &&
+    (compact(title) === compact(company) || companyCoresOverlap(title, company));
+  const endA = experienceStartParts(a.endDate);
+  const endB = experienceStartParts(b.endDate);
+  const sameEnd = (a.isCurrent && b.isCurrent) ||
+    (endA.year && endA.year === endB.year &&
+      (!endA.month || !endB.month || endA.month === endB.month));
+  if (headingOnly(titleA, companyA) || headingOnly(titleA, companyB) ||
+      headingOnly(titleB, companyA) || headingOnly(titleB, companyB)) {
+    return Boolean(!endA.year || !endB.year || sameEnd);
+  }
+  return Boolean(startA.year && startA.year === startB.year && sameEnd);
 }
 
 /**

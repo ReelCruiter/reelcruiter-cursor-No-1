@@ -356,3 +356,29 @@ describe("double-check failures 2026-12-25", () => {
     await expect(loadResumeImagePreviewSrc("data:image/jpeg;base64,AAAA")).resolves.toContain("data:image/jpeg");
   });
 });
+
+describe("Gabriella first-import internal duplicates (2026-12-25)", () => {
+  it("8 entries with spacing variant and heading entry dedupe to 6 distinct", () => {
+    const merged = dedupeResumeExperiences([
+      { title: "Manager", company: "Roni's Bagel Bakery and Cafe", startDate: "2023-08", endDate: "2025-12" },
+      { title: "Roni's Cafe", company: "Roni's Bagel Bakery and Cafe", startDate: "2023-08", endDate: "2025-12" },
+      { title: "Barista", company: "Roni's Bagel Bakery and Cafe", startDate: "2021-08", endDate: "2023-08" },
+      { title: "Waitress", company: "Roni's Bagel Bakery and Cafe", startDate: "2020-10", endDate: "2021-08" },
+      { title: "Shop Assistant", company: "Żabka", startDate: "2020-07", endDate: "2020-09" },
+      { title: "Shop Assistant", company: "Ż abka", startDate: "2020-07", endDate: "2020-09" },
+      { title: "Barista / Waitress", company: "The Hill Cafe", startDate: "2019-07", endDate: "2020-03" },
+      { title: "Secretary", company: "Driving School ABC", startDate: "2018-10", endDate: "2019-05" },
+    ]);
+    expect(merged).toHaveLength(6);
+    expect(merged.map((e) => e.title)).toContain("Manager");
+    expect(merged.map((e) => e.title)).not.toContain("Roni's Cafe");
+  });
+  it("heading entry first still yields real role", () => {
+    const merged = dedupeResumeExperiences([
+      { title: "Roni's Cafe", company: "Roni's Cafe", startDate: "2023-08", endDate: "2025-12" },
+      { title: "Manager", company: "Roni's Bagel Bakery and Cafe", startDate: "2023-08", endDate: "2025-12" },
+    ]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0].title).toBe("Manager");
+  });
+});

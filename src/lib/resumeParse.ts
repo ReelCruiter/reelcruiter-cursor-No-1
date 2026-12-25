@@ -779,7 +779,9 @@ function extractExperiences(text: string): ParsedExperience[] {
     }
 
     if (!exp) continue;
-    const key = `${exp.title.toLowerCase()}|${exp.company.toLowerCase()}`;
+    const key = `${exp.title}|${exp.company}|${exp.startDate}`
+      .toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9|]/g, "");
     if (seen.has(key)) continue;
     seen.add(key);
     found.push(exp);
