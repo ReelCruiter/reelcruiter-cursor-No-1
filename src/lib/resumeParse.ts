@@ -51,13 +51,17 @@ const MONTH_NAMES: Record<string, number> = {
   december: 12,
 };
 
+// Headings in English, Polish and Dutch (Muhammad, 2026-12-25: CVs
+// come in many formats and languages; the parser backup must not
+// depend on English headings). Diacritic-free variants included
+// because some PDFs extract Polish letters without accents.
 const SECTION_HEADERS: { key: string; re: RegExp }[] = [
-  { key: "summary", re: /^(profile|summary|about(?: me)?|professional summary|personal statement|objective|career objective)\s*$/i },
-  { key: "experience", re: /^(experience|work experience|employment(?: history)?|professional experience|work history|career history|relevant experience)\s*$/i },
-  { key: "skills", re: /^(skills|technical skills|core competencies|key skills|areas of expertise|competencies)\s*$/i },
-  { key: "education", re: /^(education|qualifications|academic background)\s*$/i },
-  { key: "contact", re: /^(contact(?: information)?|personal details)\s*$/i },
-  { key: "languages", re: /^(languages|language skills|spoken languages|talen|sprachen)\s*$/i },
+  { key: "summary", re: /^(profile|summary|about(?: me)?|professional summary|personal statement|objective|career objective|profil(?: zawodowy)?|podsumowanie(?: zawodowe)?|o mnie|profiel|profielschets|samenvatting|over mij)\s*$/i },
+  { key: "experience", re: /^(experience|work experience|employment(?: history)?|professional experience|work history|career history|relevant experience|doświadczenie(?: zawodowe)?|doswiadczenie(?: zawodowe)?|historia zatrudnienia|przebieg pracy|ervaring|werkervaring|loopbaan|arbeidsverleden)\s*$/i },
+  { key: "skills", re: /^(skills|technical skills|core competencies|key skills|areas of expertise|competencies|umiejętności|umiejetnosci|kompetencje|kwalifikacje|vaardigheden|competenties|kennis en vaardigheden)\s*$/i },
+  { key: "education", re: /^(education|qualifications|academic background|wykształcenie|wyksztalcenie|edukacja|opleiding|opleidingen|onderwijs)\s*$/i },
+  { key: "contact", re: /^(contact(?: information)?|personal details|kontakt|dane osobowe|dane kontaktowe|contactgegevens|persoonlijke gegevens)\s*$/i },
+  { key: "languages", re: /^(languages|language skills|spoken languages|języki|jezyki|znajomość języków|znajomosc jezykow|talen|talenkennis|sprachen)\s*$/i },
 ];
 
 // Month plus year must match as one token ("Aug 2019"), otherwise the
@@ -642,10 +646,24 @@ export function parseResumeLanguages(text: string): string[] {
   const sections = splitSections(normalizeText(text));
   const found: string[] = [];
   const seen = new Set<string>();
+  const LANGUAGE_ALIASES: Record<string, string> = {
+    polski: "Polish", angielski: "English", niemiecki: "German",
+    niderlandzki: "Dutch", holenderski: "Dutch", francuski: "French",
+    "hiszpański": "Spanish", hiszpanski: "Spanish", "włoski": "Italian",
+    wloski: "Italian", "ukraiński": "Ukrainian", ukrainski: "Ukrainian",
+    rosyjski: "Russian", nederlands: "Dutch", engels: "English",
+    duits: "German", frans: "French", spaans: "Spanish", pools: "Polish",
+    italiaans: "Italian", oekrains: "Ukrainian", russisch: "Russian",
+  };
   const add = (raw: string) => {
     const cleaned = raw.replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim();
     if (!cleaned) return;
-    const canonical = canonicalLanguage(cleaned) ?? canonicalLanguage(cleaned.split(/[-:]/)[0]);
+    const firstWord = cleaned.split(/[-:\s]/)[0].toLowerCase();
+    const canonical =
+      canonicalLanguage(cleaned) ??
+      canonicalLanguage(cleaned.split(/[-:]/)[0]) ??
+      LANGUAGE_ALIASES[firstWord] ??
+      null;
     if (!canonical) return;
     const key = canonical.toLowerCase();
     if (seen.has(key)) return;
@@ -664,7 +682,7 @@ export function parseResumeLanguages(text: string): string[] {
   if (found.length === 0) {
     // Fallback scan: known language names mentioned with a
     // proficiency marker ("Dutch (native)", "English: fluent").
-    const proficiency = /(native|fluent|advanced|intermediate|basic|mother tongue|proficient|conversational|bilingual|vloeiend|moedertaal)/i;
+    const proficiency = /(native|fluent|advanced|intermediate|basic|mother tongue|proficient|conversational|bilingual|vloeiend|moedertaal|ojczysty|biegły|biegly|zaawansowany|komunikatywny|podstawowy)/i;
     for (const line of normalizeText(text).split("\n")) {
       if (!proficiency.test(line)) continue;
       for (const lang of ALL_LANGUAGES) {

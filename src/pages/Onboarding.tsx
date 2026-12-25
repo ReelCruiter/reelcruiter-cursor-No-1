@@ -20,6 +20,7 @@ export default function Onboarding() {
   const [bio, setBio] = useState("");
   const [location, setLocation] = useState("");
   const [cvUploaded, setCvUploaded] = useState(false);
+  const [cvUploading, setCvUploading] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const profile = useProfileStore((s) => s.profile);
@@ -80,6 +81,7 @@ export default function Onboarding() {
   );
 
   const finish = async (skipVideo = false) => {
+    if (cvUploading) return;
     setLoading(true);
     try {
       const userId = await awaitCurrentUserId();
@@ -97,7 +99,11 @@ export default function Onboarding() {
           // Never blank a bio the CV analysis already saved just
           // because the local field was not synced yet.
           bio: bio.trim() || profile.bio.trim() || null,
-          [locationField]: location.trim() || null,
+          // Never wipe a CV-filled location with an empty local field.
+          [locationField]:
+            location.trim() ||
+            [profile.city, profile.country].filter(Boolean).join(", ") ||
+            null,
         };
         if (bioChangedByUser) payload.bio_user_edited = true;
         let { error } = await supabase.from("profiles").update(payload).eq("user_id", userId);
@@ -180,7 +186,9 @@ export default function Onboarding() {
             <ResumeUploadBlock
               compact
               showToasts
+              onUploadStart={() => setCvUploading(true)}
               onUploaded={(outcome) => {
+                setCvUploading(false);
                 if (!outcome.error) {
                   setCvUploaded(true);
                   if (outcome.filled.location || outcome.filled.bio || outcome.filled.experiences) {
@@ -200,11 +208,11 @@ export default function Onboarding() {
             )}
 
             <div className="flex gap-3 pt-2">
-              <Button variant="outline" className="flex-1 rounded-full" onClick={() => setStep(1)}>
+              <Button variant="outline" className="flex-1 rounded-full" disabled={cvUploading} onClick={() => setStep(1)}>
                 Back
               </Button>
-              <Button className="flex-1 rounded-full" onClick={() => setStep(aboutStep)}>
-                {cvUploaded ? "Continue" : "Skip for now"}
+              <Button className="flex-1 rounded-full" disabled={cvUploading} onClick={() => setStep(aboutStep)}>
+                {cvUploading ? "Reading your CV…" : cvUploaded ? "Continue" : "Skip for now"}
               </Button>
             </div>
           </div>
@@ -248,10 +256,10 @@ export default function Onboarding() {
               />
             </div>
             <div className="flex gap-3 pt-2">
-              <Button variant="outline" className="flex-1 rounded-full" onClick={() => setStep(step - 1)}>
+              <Button variant="outline" className="flex-1 rounded-full" disabled={cvUploading} onClick={() => setStep(step - 1)}>
                 Back
               </Button>
-              <Button className="flex-1 rounded-full" onClick={() => setStep(videoStep)}>
+              <Button className="flex-1 rounded-full" disabled={cvUploading} onClick={() => setStep(videoStep)}>
                 Continue
               </Button>
             </div>
@@ -272,12 +280,12 @@ export default function Onboarding() {
             </div>
             <Button
               className="w-full h-12 rounded-full"
-              disabled={loading}
+              disabled={loading || cvUploading}
               onClick={() => finish(false)}
             >
               {loading ? "Saving…" : "Create my first video"}
             </Button>
-            <Button variant="ghost" className="w-full" disabled={loading} onClick={() => finish(true)}>
+            <Button variant="ghost" className="w-full" disabled={loading || cvUploading} onClick={() => finish(true)}>
               Skip for now
             </Button>
           </div>

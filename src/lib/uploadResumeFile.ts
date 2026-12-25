@@ -206,13 +206,20 @@ export async function uploadResumeFile(
         // (auth / missing CV).
         const bioSource =
           filled.bioSource ??
-          (filled.bio ? (filled.aiSource === "ai" ? "ai" : "cv_summary") : "none");
+          (filled.bio ? (filled.aiSource === "ai" ? "ai" : "composed") : "none");
         const outcome = resumeBioMessage({
           bioSource,
           bioFilled: filled.bio,
           hadBioBefore,
           errorCode: filled.aiError,
           parts,
+          detailsCouldNotFill: Boolean(
+            filled.aiError &&
+              !filled.experiences &&
+              !filled.skills &&
+              !filled.location &&
+              !(filled.languages ?? 0)
+          ),
         });
         const message =
           !filled.bio && !hadBioBefore && !filled.aiError && parts.length === 0

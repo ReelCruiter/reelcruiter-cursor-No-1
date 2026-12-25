@@ -135,3 +135,43 @@ describe("resolveCityCountry", () => {
     });
   });
 });
+
+describe("parseResumeText Polish and Dutch headings (any-format CVs)", () => {
+  it("fills skills and languages from Polish headings and language names", () => {
+    const parsed = parseResumeText([
+      "Katarzyna Nowak",
+      "Gdańsk, Poland",
+      "",
+      "Doświadczenie zawodowe",
+      "Shift Leader – Hotel Bursztyn, Gdańsk | Mar 2022 – Present",
+      "Barista – Kawiarnia Fala, Gdańsk | Jun 2019 – Feb 2022",
+      "",
+      "Umiejętności",
+      "Obsługa klienta, Praca zespołowa, Zarządzanie zapasami, Szkolenie pracowników",
+      "",
+      "Języki",
+      "Polski (ojczysty), Angielski (biegły), Niemiecki (komunikatywny)",
+    ].join("\n"));
+    expect(parsed.skills.length).toBeGreaterThanOrEqual(3);
+    expect(parsed.languages).toEqual(["Polish", "English", "German"]);
+    expect(parsed.experiences.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("fills skills and languages from Dutch headings and language names", () => {
+    const parsed = parseResumeText([
+      "Sanne Jansen",
+      "Utrecht, Netherlands",
+      "",
+      "Werkervaring",
+      "Shift Leader – Bakkerij Zon, Utrecht | Mar 2022 – Present",
+      "",
+      "Vaardigheden",
+      "Klantenservice, Teamleiding, Voorraadbeheer, Kassawerk",
+      "",
+      "Talen",
+      "Nederlands (moedertaal), Engels (vloeiend), Duits (basis)",
+    ].join("\n"));
+    expect(parsed.skills.length).toBeGreaterThanOrEqual(3);
+    expect(parsed.languages).toEqual(["Dutch", "English", "German"]);
+  });
+});

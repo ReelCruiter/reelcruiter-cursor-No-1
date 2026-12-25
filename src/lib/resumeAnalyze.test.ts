@@ -202,7 +202,7 @@ describe("Step 1.1 reliable AI bio generation", () => {
     expect(result.skills.length).toBeGreaterThanOrEqual(1);
   });
 
-  it("fallback order: CV summary used only after AI truly fails, else empty", async () => {
+  it("fallback order: summary is never pasted after AI fails, composed or empty", async () => {
     invokeMock.mockResolvedValue({ data: null, error: { message: "down" } });
     const ai = await analyzeResumeWithAi(CV_TEXT, { skills: [], experiences: [] });
     expect(ai.source).toBe("fallback");
@@ -211,11 +211,12 @@ describe("Step 1.1 reliable AI bio generation", () => {
     const summary =
       "Experienced barista with three years in busy Amsterdam cafes. Known for friendly service and fast, accurate orders during peak hours.";
     const withSummary = buildProfilePatchFromResume(baseProfile(), {
-      skills: [],
-      experiences: [],
+      skills: ["Customer Service", "Cash Handling"],
+      experiences: [{ title: "Barista", company: "Cafe Lumen", startDate: "2021-01", endDate: null, isCurrent: true, category: "Hospitality" }],
       bio: summary,
     });
-    expect(withSummary.bio).toContain("Experienced barista");
+    expect(withSummary.bio).toBeTruthy();
+    expect(withSummary.bio).not.toContain("Experienced barista");
 
     const withoutSummary = buildProfilePatchFromResume(baseProfile(), {
       skills: [],
@@ -597,7 +598,7 @@ describe("Update 10 honest bio messaging", () => {
 
   it("CV-summary fallback filled is neutral, not an error", () => {
     const out = resumeBioMessage({
-      bioSource: "cv_summary",
+      bioSource: "composed",
       bioFilled: true,
       errorCode: "provider",
       parts: ["About", "8 skills"],
@@ -605,9 +606,30 @@ describe("Update 10 honest bio messaging", () => {
     expect(out).toEqual({
       tone: "success",
       message:
-        "CV saved (About, 8 skills). We used your CV summary for your About. Tap Edit Profile to make it your own.",
+        "CV saved (About, 8 skills). We wrote your About from your CV. Tap Edit Profile to make it your own.",
     });
     expect(out.message).not.toMatch(/unavailable/i);
+  });
+
+  it("AI failure with little filled is honest and points to Replace PDF", () => {
+    const out = resumeBioMessage({
+      bioSource: "none",
+      bioFilled: false,
+      errorCode: "provider",
+      parts: ["contact details hidden in preview"],
+      detailsCouldNotFill: true,
+    });
+    expect(out.tone).toBe("warning");
+    expect(out.message).toContain("could not fill your details automatically");
+    expect(out.message).toContain("Replace PDF");
+  });
+
+  it("onboarding locks navigation while the CV is reading", () => {
+    const onboarding = readFileSync("src/pages/Onboarding.tsx", "utf8");
+    expect(onboarding).toContain("onUploadStart={() => setCvUploading(true)}");
+    expect(onboarding).toContain("Reading your CV");
+    expect(onboarding).toContain("disabled={cvUploading}");
+    expect(onboarding).toContain("Never wipe a CV-filled location");
   });
 
   it("no bio produced points to Edit Profile without error framing", () => {
