@@ -204,10 +204,8 @@ describe("UserProfile public candidate profile", () => {
   it("renders a candidate profile for a hiring viewer", async () => {
     render(<UserProfile />);
     expect(await screen.findByText("Ali Hassan")).toBeInTheDocument();
-    expect(await screen.findByText("See their full CV")).toBeInTheDocument();
-    expect(
-      screen.getAllByText(/to apply to see their full CV, including/).length,
-    ).toBeGreaterThan(0);
+    expect(await screen.findByText("Phone and email hidden")).toBeInTheDocument();
+    expect(screen.queryByText("See their full CV")).not.toBeInTheDocument();
   });
 
   it("shows availability in the header and languages in their own card", async () => {
@@ -231,12 +229,33 @@ describe("UserProfile public candidate profile", () => {
     expect(
       screen.getByText(/has a CV on Reelcruiter, but the preview copy is not ready yet/),
     ).toBeInTheDocument();
-    expect(screen.getByText("See their full CV")).toBeInTheDocument();
+    expect(screen.getByText("Phone and email hidden")).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Invite to apply" }),
     ).toBeInTheDocument();
     expect(screen.queryByText(/right for your team/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Save to talent/)).not.toBeInTheDocument();
+  });
+
+  it("blurred CV is visible to signed-in viewers, only contact hidden", async () => {
+    mocks.cvView = { kind: "blurred", ref: "cand-1/resume-blurred-1.pdf" };
+    render(<UserProfile />);
+    expect(await screen.findByText("resume")).toBeInTheDocument();
+    expect(screen.getByText("Phone and email hidden")).toBeInTheDocument();
+    expect(
+      screen.getByText(/You can read Ali's CV above\. Only their phone and email are hidden/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("CV preview not available yet")).not.toBeInTheDocument();
+  });
+
+  it("no CV uploaded shows a plain invite, not a locked CV", async () => {
+    mocks.hasResume = false;
+    mocks.cvView = { kind: "none" };
+    render(<UserProfile />);
+    expect(await screen.findByText("Invite Ali to apply")).toBeInTheDocument();
+    expect(screen.getByText(/has not uploaded a CV yet/)).toBeInTheDocument();
+    expect(screen.queryByText("Phone and email hidden")).not.toBeInTheDocument();
+    expect(screen.queryByText(/CV locked/)).not.toBeInTheDocument();
   });
 
   it("renders when the resume RPC throws", async () => {

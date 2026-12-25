@@ -192,9 +192,10 @@ describe("candidateFirstName", () => {
 describe("invite copy and wiring", () => {
   it("profile card uses the approved plain wording, dash-free", () => {
     const page = readFileSync("src/pages/UserProfile.tsx", "utf8");
-    expect(page).toContain("See their full CV");
+    expect(page).toContain("Phone and email hidden");
+    expect(page).not.toContain("See their full CV");
     expect(page).toContain(
-      "to apply to see their full CV, including",
+      "Only their phone and email are hidden.",
     );
     expect(page).toContain("Or message them directly here.");
     expect(page).toContain("Invite to apply");
@@ -203,7 +204,7 @@ describe("invite copy and wiring", () => {
     expect(page).toContain("canInviteAnother");
     expect(page).toContain("Invite declined");
     expect(page).toContain("Waiting for");
-    expect(page).not.toMatch(/See their full CV[^<]*[—–]/);
+    expect(page).not.toMatch(/Phone and email hidden[^<]*[—–]/);
   });
 
   it("dialog offers multi-select, already-applied and the no-jobs state", () => {

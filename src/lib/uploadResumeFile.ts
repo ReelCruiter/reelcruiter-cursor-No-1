@@ -62,10 +62,19 @@ export async function uploadResumeFile(
     let blurredFile: File | null = null;
     let phoneBlurred = false;
     try {
-      const { resumeFileKind, buildTextPreviewPdf } = await import("@/lib/resumeFormats");
+      const { resumeFileKind, buildTextPreviewPdf, extractTextFromResumeFile } =
+        await import("@/lib/resumeFormats");
       if (resumeFileKind(file) !== "pdf") {
-        const text = useProfileStore.getState().resumeText;
-        if (text.trim().length >= 40) {
+        // Muhammad's rule (2026-12-25): signed-in viewers must see
+        // the CV, only phone/email hidden. Extract from the file
+        // itself (not only the cached parse text, which is empty
+        // for short CVs) and build the preview from any readable
+        // text, so a DOCX/text CV never ends up whole-locked.
+        let text = useProfileStore.getState().resumeText;
+        if (!text.trim()) {
+          text = await extractTextFromResumeFile(file).catch(() => "");
+        }
+        if (text.trim().length > 0) {
           blurredFile = await buildTextPreviewPdf(text, file.name);
           phoneBlurred = true;
         }
@@ -288,7 +297,33 @@ export async function ensureBlurredCvCopy(): Promise<EnsureBlurredCvResult> {
   try {
     const { fetchResumePdfBytes } = await import("@/lib/resumePreview");
     const bytes = await fetchResumePdfBytes(profile.resumeUrl);
-    const stored = new File([bytes], profile.resumeName || "Resume.pdf", {
+    const storedName = profile.resumeName || "Resume.pdf";
+    const { resumeFileKind, buildTextPreviewPdf, extractTextFromResumeFile } =
+      await import("@/lib/resumeFormats");
+
+    // Non-PDF originals (DOCX/text/HTML) get a readable text
+    // preview with only phone/email hidden, built from the
+    // stored file or the cached CV text. Without this they
+    // stayed whole-locked for signed-in viewers.
+    if (resumeFileKind({ name: storedName, type: "" }) !== "pdf") {
+      const stored = new File([bytes as BlobPart], storedName);
+      let text = useProfileStore.getState().resumeText;
+      if (!text?.trim()) {
+        text = await extractTextFromResumeFile(stored).catch(() => "");
+      }
+      if (!text?.trim()) return "needs_reupload";
+      const preview = await buildTextPreviewPdf(text, storedName);
+      const url = await fileToDataUrl(preview);
+      updateProfile({ resumeBlurredUrl: url });
+      const save = await saveProfileToDb();
+      if (save.error) {
+        await useProfileStore.getState().loadProfileFromDb();
+        return "failed";
+      }
+      return "created";
+    }
+
+    const stored = new File([bytes as BlobPart], storedName, {
       type: "application/pdf",
     });
 
