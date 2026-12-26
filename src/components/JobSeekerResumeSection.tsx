@@ -87,11 +87,11 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
     if (!f) return;
     const isPdf = /\.(pdf|docx|txt|html?|jpe?g|png)$/i.test(f.name) || f.type === "application/pdf" || f.type.startsWith("image/");
     if (!isPdf) {
-      toast.error("Please choose a PDF file");
+      toast.error("Choose a PDF, Word, text or photo CV.");
       return;
     }
     if (f.size > 10 * 1024 * 1024) {
-      toast.error("Resume must be under 10MB");
+      toast.error("Your CV must be smaller than 10 MB.");
       return;
     }
 
@@ -153,7 +153,7 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
                 ) : (
                   <>
                     <CheckCircle2 className="w-3 h-3 text-primary shrink-0" />
-                    Live on your profile
+                    On your profile
                   </>
                 )}
               </p>

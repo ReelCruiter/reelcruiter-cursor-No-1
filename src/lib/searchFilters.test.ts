@@ -152,7 +152,7 @@ describe("filter chips", () => {
       "Hospitality",
       "Zaandam",
       "Within 25 km",
-      "Has video",
+      "With video",
     ]);
     expect(countActiveFilters(filters)).toBe(4);
     expect(countActiveFilters(EMPTY_FILTERS)).toBe(0);
@@ -172,7 +172,7 @@ describe("availability start date", () => {
 
   it("names the exact day for a future from_date", () => {
     expect(availabilityDisplayLabel("from_date", "2027-01-05", now)).toBe(
-      "Available from 5 January 2027"
+      "Can start from 5 January 2027"
     );
   });
 
@@ -188,7 +188,7 @@ describe("availability start date", () => {
 
   it("offers exactly the simplified picker options", () => {
     expect(AVAILABILITY_PICKER_OPTIONS.map((o) => o.label)).toEqual([
-      "Can start immediately",
+      "Can start now",
       "Choose a date",
       "Flexible",
     ]);
@@ -209,7 +209,7 @@ describe("availability start date", () => {
   });
 
   it("treats the removed values as unset", () => {
-    expect(availabilityDisplayLabel("immediate", null, now)).toBe("Can start immediately");
+    expect(availabilityDisplayLabel("immediate", null, now)).toBe("Can start now");
     expect(availabilityDisplayLabel("two_weeks", null, now)).toBe("");
     expect(availabilityDisplayLabel("one_month", null, now)).toBe("");
     expect(availabilityDisplayLabel("flexible", null, now)).toBe("Flexible");

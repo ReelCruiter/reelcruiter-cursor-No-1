@@ -20,7 +20,7 @@ describe("candidateApplyState (Step 3.3b)", () => {
     for (const status of ["new", "viewed", "shortlisted"] as const) {
       expect(candidateApplyState(status)).toEqual({
         kind: "active",
-        buttonLabel: "Applied",
+        buttonLabel: "Applied · Withdraw",
         action: "withdraw",
       });
     }
@@ -30,15 +30,15 @@ describe("candidateApplyState (Step 3.3b)", () => {
     const state = candidateApplyState("rejected");
     expect(state.kind).toBe("rejected");
     expect(state.buttonLabel).toBe("Not selected · Apply again");
-    expect(state.buttonLabel).not.toBe("Applied");
+    expect(state.buttonLabel).not.toBe("Applied · Withdraw");
     expect(state.action).toBe("reapply");
   });
 
   it("a withdrawn application shows Withdrawn with Apply again, never Applied", () => {
     const state = candidateApplyState("withdrawn");
     expect(state.kind).toBe("withdrawn");
-    expect(state.buttonLabel).toBe("Withdrawn · Apply again");
-    expect(state.buttonLabel).not.toBe("Applied");
+    expect(state.buttonLabel).toBe("You withdrew · Apply again");
+    expect(state.buttonLabel).not.toBe("Applied · Withdraw");
     expect(state.action).toBe("reapply");
   });
 });
@@ -58,7 +58,7 @@ describe("withApplicationStatus", () => {
     statuses = withApplicationStatus(statuses, "job-1", "new");
     expect(candidateApplyState(statuses["job-1"])).toEqual({
       kind: "active",
-      buttonLabel: "Applied",
+      buttonLabel: "Applied · Withdraw",
       action: "withdraw",
     });
   });
@@ -69,7 +69,7 @@ describe("withApplicationStatus", () => {
     statuses = withApplicationStatus(statuses, "job-1", "withdrawn");
     expect(candidateApplyState(statuses["job-1"])).toEqual({
       kind: "withdrawn",
-      buttonLabel: "Withdrawn · Apply again",
+      buttonLabel: "You withdrew · Apply again",
       action: "reapply",
     });
     statuses = withApplicationStatus(statuses, "job-1", "new");

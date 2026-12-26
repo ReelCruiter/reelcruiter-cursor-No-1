@@ -1,7 +1,7 @@
 /**
  * Alerts display rules.
  *
- * Header: "You're all caught up" appears ONLY when the
+ * Header: "No alerts yet" appears ONLY when the
  * notification list is empty. While this visit still has
  * unread arrivals, the header says how many are new. When
  * everything listed is read but the list is not empty, there
@@ -34,7 +34,7 @@ export const notificationsHeaderText = (input: {
   newCount: number;
   unreadCount: number;
 }): string => {
-  if (input.visibleCount === 0) return "You're all caught up";
+  if (input.visibleCount === 0) return "No alerts yet";
   if (input.newCount > 0) return `${input.newCount} new`;
   if (input.unreadCount > 0) return `${input.unreadCount} unread`;
   return "";

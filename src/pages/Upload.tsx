@@ -237,7 +237,7 @@ const VideoPicker = ({ file, onChange, existingVideoUrl, kind, disabled = false 
             </div>
             <div>
               <p className="font-semibold text-sm text-card-foreground">Upload Video</p>
-              <p className="text-xs text-muted-foreground mt-0.5">MP4, MOV or WebM. Large videos are optimised for you.</p>
+              <p className="text-xs text-muted-foreground mt-0.5">MP4, MOV or WebM.</p>
             </div>
           </button>
         </div>
@@ -878,7 +878,7 @@ const HiringForm = ({ editId }: { editId?: string }) => {
         title="Description"
         optional
         optionalLabel="(optional)"
-        description="Your job video already explains the role. Add text here only if you want extra details."
+        description="Your video explains the job. Add text only if you want."
       >
           <Textarea
             value={fields.description}
@@ -1059,7 +1059,7 @@ const HiringForm = ({ editId }: { editId?: string }) => {
       <FormSection>
         <OptionalDatePicker
           id="job-deadline"
-          label="Application deadline (optional, otherwise the job expires after 30 days)"
+          label="Last day to apply (optional). If empty, the job ends after 30 days."
           value={fields.deadline}
           onChange={(deadline) => setField("deadline", deadline)}
           minToday

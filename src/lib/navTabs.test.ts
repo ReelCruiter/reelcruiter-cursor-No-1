@@ -94,8 +94,8 @@ describe("top bar targets and wording", () => {
   });
 
   it("keeps the role-aware search placeholder wording", () => {
-    expect(searchPlaceholderForMode(true)).toBe("Search job seeker profiles by name or location…");
-    expect(searchPlaceholderForMode(false)).toBe("Search jobs, companies, location…");
+    expect(searchPlaceholderForMode(true)).toBe("Search candidates…");
+    expect(searchPlaceholderForMode(false)).toBe("Search jobs…");
   });
 });
 

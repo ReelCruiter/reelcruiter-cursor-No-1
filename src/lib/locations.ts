@@ -1,4 +1,4 @@
-// Worldwide country + city data for ReelCruiter.
+// Worldwide country + city data for Reelcruiter.
 // Cities are loaded on demand so the main app bundle stays small on mobile.
 
 export const countries: string[] = [

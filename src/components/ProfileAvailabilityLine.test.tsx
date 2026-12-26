@@ -5,7 +5,7 @@ import ProfileAvailabilityLine from "@/components/ProfileAvailabilityLine";
 describe("ProfileAvailabilityLine", () => {
   it("shows the immediate label", () => {
     render(<ProfileAvailabilityLine availability="immediate" />);
-    expect(screen.getByText("Can start immediately")).toBeInTheDocument();
+    expect(screen.getByText("Can start now")).toBeInTheDocument();
   });
 
   it("shows the flexible label", () => {
@@ -17,7 +17,7 @@ describe("ProfileAvailabilityLine", () => {
     render(
       <ProfileAvailabilityLine availability="from_date" availabilityDate="2099-01-05" />,
     );
-    expect(screen.getByText("Available from 5 January 2099")).toBeInTheDocument();
+    expect(screen.getByText("Can start from 5 January 2099")).toBeInTheDocument();
   });
 
   it("shows Available now once the chosen date has arrived", () => {

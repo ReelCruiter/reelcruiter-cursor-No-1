@@ -3,7 +3,7 @@ import VideoPostCard from "@/components/VideoPostCard";
 import EmptyState from "@/components/EmptyState";
 import { FeedSkeleton } from "@/components/skeletons/FeedSkeleton";
 import { jobTypes, jobTypeLabels } from "@/lib/models";
-import { withoutPosts, countByKind, feedCountLabelFromCounts, feedLoadingLabel } from "@/lib/feedCards";
+import { withoutPosts } from "@/lib/feedCards";
 import { countries } from "@/lib/locations";
 import { useCitiesForCountry } from "@/lib/useCitiesForCountry";
 import { jobCategories } from "@/lib/categories";
@@ -12,7 +12,6 @@ import { useProfileStore } from "@/lib/profileStore";
 import {
   CANDIDATE_PAGE_SIZE,
   browseHasMore,
-  candidateShowingLabel,
   candidateSignature,
   isCandidateBrowseMode,
   type CandidateProfile,
@@ -72,7 +71,6 @@ const Feed = () => {
   const feedLoading = useProfileStore((s) => s.feedLoading);
   const feedLoaded = useProfileStore((s) => s.feedLoaded);
   const feedMode = useProfileStore((s) => s.feedMode);
-  const feedTotals = useProfileStore((s) => s.feedTotals);
   const feedTruncated = useProfileStore((s) => s.feedTruncated);
   const feedVisibleCount = useProfileStore((s) => s.feedVisibleCount);
   const feedHasMore = useProfileStore((s) => s.feedHasMore);
@@ -337,25 +335,6 @@ const Feed = () => {
     [filtered, feedMode, feedVisibleCount]
   );
 
-  // Honest counts: exact server totals in browse mode; matched
-  // counts in search mode, marked with "+" when the scan cap
-  // stopped early.
-  const countLabel = useMemo(
-    () =>
-      // Until the first load completes the totals are still
-      // zero, so a count label would falsely claim "0 jobs
-      // found". Show a neutral loading label instead.
-      !feedLoaded
-        ? feedLoadingLabel({ segment, isHiring })
-        : feedMode === "search"
-          ? feedCountLabelFromCounts(countByKind(filtered), {
-              segment,
-              isHiring,
-              truncated: feedTruncated,
-            })
-          : feedCountLabelFromCounts(feedTotals, { segment, isHiring }),
-    [feedLoaded, feedMode, filtered, feedTotals, feedTruncated, segment, isHiring]
-  );
 
   // feedLoaded starts false before the first fetch even begins,
   // so treat that as loading too: no empty state may flash.
@@ -513,13 +492,13 @@ const Feed = () => {
         <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pl-1 pr-2 pb-1 flex-1 min-w-0 scroll-smooth snap-x scroll-px-1">
           {(isHiring
             ? ([
-                { id: "all", label: "All Posts" },
-                { id: "open_to_work", label: "Open to Work" },
+                { id: "all", label: "All" },
+                { id: "open_to_work", label: "Candidates" },
                 { id: "community", label: "Community" },
               ] as const)
             : ([
-                { id: "all", label: "All Posts" },
-                { id: "jobs", label: "Jobs Only" },
+                { id: "all", label: "All" },
+                { id: "jobs", label: "Jobs" },
                 { id: "community", label: "Community" },
               ] as const)
           ).map((opt) => {
@@ -720,14 +699,14 @@ const Feed = () => {
               {isHiring && (
                 <div>
                   <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground mb-1.5">
-                    <Sparkles className="w-3 h-3" /> Availability
+                    <Sparkles className="w-3 h-3" /> Can start
                   </label>
                   <select
                     value={filters.availability}
                     onChange={(e) => patchFilters({ availability: e.target.value })}
                     className="w-full bg-background border border-input rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring h-10"
                   >
-                    <option value="">Any availability</option>
+                    <option value="">Any time</option>
                     {AVAILABILITY_FILTER_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                   </select>
                 </div>
@@ -744,7 +723,7 @@ const Feed = () => {
                       : "bg-card text-foreground border-border hover:bg-muted"
                   }`}
                 >
-                  Has video
+                  With video
                 </button>
               </div>
             </div>
@@ -754,9 +733,6 @@ const Feed = () => {
         {isHiring ? (
           <>
             {/* Employer feed: Open to Work first, then Hiring + Community */}
-            <p className="text-xs text-muted-foreground mb-3 sm:max-w-[640px] sm:mx-auto">
-              {countLabel}
-            </p>
             {postsLoading ? (
               <FeedSkeleton />
             ) : (
@@ -798,13 +774,7 @@ const Feed = () => {
                 <Users className="w-4 h-4 text-primary" /> Candidates
               </h2>
               <p className="text-xs text-muted-foreground mb-3">
-                {seekersLoading
-                  ? "Loading candidates…"
-                  : candidateShowingLabel(
-                      visibleSeekers.length,
-                      candidateTotal,
-                      !candidateBrowseMode && scanTruncated,
-                    )}
+{seekersLoading ? "Loading candidates…" : ""}
               </p>
               {(seekersLoading || modeLoading) && filteredSeekers.length === 0 ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" aria-hidden>
@@ -833,7 +803,7 @@ const Feed = () => {
                       <p className="font-heading font-bold text-sm text-card-foreground truncate" title={titleCaseName(s.full_name) || "Member"}>
                         {titleCaseName(s.full_name) || "Member"}
                       </p>
-                      <p className="text-[11px] text-muted-foreground mt-0.5">Job seeker profile</p>
+                      
                       {s.user_id !== userId && (
                         <LastActiveLabel at={s.last_active_at} className="mt-0.5" />
                       )}
@@ -885,11 +855,11 @@ const Feed = () => {
           <>
             {/* Step 3.1 (Claude A): white cards on the #E8ECF2 band */}
             <div className="max-w-[640px] mx-auto bg-[#E8ECF2] dark:bg-muted/30 rounded-3xl px-3 py-4 sm:px-4">
-            {/* Recommended for you */}
+            {/* Jobs near you */}
             {recommended.length > 0 && (
               <section className="mb-6">
                 <h2 className="text-sm font-heading font-bold text-foreground mb-3 flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-primary" /> Recommended for you
+                  <Sparkles className="w-4 h-4 text-primary" /> Jobs near you
                 </h2>
                 <div className="flex flex-col gap-4">
                   {recommended.map((post) => (
@@ -903,10 +873,6 @@ const Feed = () => {
                 </div>
               </section>
             )}
-
-            <p className="text-xs text-muted-foreground mb-3">
-              {countLabel}
-            </p>
 
             {postsLoading ? (
               <FeedSkeleton />

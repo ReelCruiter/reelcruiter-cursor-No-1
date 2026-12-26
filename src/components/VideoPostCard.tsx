@@ -302,7 +302,7 @@ const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPos
     }
     // Step 3.4: expired jobs can't be applied to (withdraw stays possible).
     if (isExpired && applyState.action !== "withdraw") {
-      toast.error("This job has expired and is no longer accepting applications");
+      toast.error("This job ended. You cannot apply.");
       return;
     }
     // Mode guard: never run the apply flow from a hiring-mode
@@ -833,7 +833,7 @@ const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPos
                   : applyState.kind === "rejected"
                   ? `Not selected. Apply again to ${post.jobTitle || "this job"}`
                   : applyState.kind === "withdrawn"
-                  ? `Withdrawn. Apply again to ${post.jobTitle || "this job"}`
+                  ? `You withdrew. Apply again to ${post.jobTitle || "this job"}`
                   : applyState.buttonLabel
               }
               className={`basis-full flex items-center justify-center gap-1.5 text-sm font-semibold px-4 py-2 rounded-lg transition-colors ${

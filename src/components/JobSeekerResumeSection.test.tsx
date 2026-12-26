@@ -73,7 +73,7 @@ describe("JobSeekerResumeSection profile variant", () => {
     setResume("https://example.com/cv.pdf");
     render(<JobSeekerResumeSection variant="profile" />);
     expect(screen.getByRole("button", { name: /Replace CV/ })).toBeInTheDocument();
-    expect(screen.getByText("Live on your profile")).toBeInTheDocument();
+    expect(screen.getByText("On your profile")).toBeInTheDocument();
   });
 
   it("defaults to the candidate's full CV and toggles to the public view", () => {

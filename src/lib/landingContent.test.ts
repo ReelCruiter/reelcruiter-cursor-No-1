@@ -92,7 +92,7 @@ describe("landing content (Step 3.5)", () => {
   it("employer demo carries the shortlist benefit line", () => {
     const employer = LANDING_DEMOS.find((d) => d.id === "employer");
     expect(employer?.caption).toBe(
-      "See personality before the first interview, and waste less time on the wrong shortlist.",
+      "See who they are before the interview. Spend less time on wrong choices.",
     );
   });
 

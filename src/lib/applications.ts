@@ -163,10 +163,10 @@ export const JOB_STATUS_LABEL: Record<JobStatus, string> = {
 };
 
 export const JOB_STATUS_HINT: Record<JobStatus, string> = {
-  active: "Live in the feed. Candidates can discover this job and apply.",
+  active: "Job seekers can see this job and apply.",
   paused: "Hidden from the feed. You can still review existing applicants.",
   closed: "Marked as filled. Not accepting new applications.",
-  expired: "This job's 30 days are up. Extend it to accept applications again.",
+  expired: "This job ended after 30 days. Add 30 days to take applications again.",
 };
 
 export const JOB_STATUS_CLASS: Record<JobStatus, string> = {
@@ -474,7 +474,7 @@ export async function fetchApplicationsForPost(postId: string): Promise<{
     return { post: null, applications: [], error: postError.message };
   }
   if (!post || post.user_id !== uid) {
-    return { post: null, applications: [], error: "not-owner" };
+    return { post: null, applications: [], error: "This job is not yours." };
   }
 
   const { data: apps, error: appsError } = await supabase
@@ -689,7 +689,7 @@ export async function extendJob(
     .select("*")
     .eq("id", postId)
     .maybeSingle();
-  if (!post) return { ok: false, error: "post-not-found" };
+  if (!post) return { ok: false, error: "This job does not exist." };
 
   const expiresAt = freshExpiryIso();
   const updates: Record<string, unknown> = { expires_at: expiresAt };
@@ -722,8 +722,8 @@ export async function repostJob(
     .select("*")
     .eq("id", postId)
     .maybeSingle();
-  if (!original) return { ok: false, newId: null, error: "post-not-found" };
-  if (original.user_id !== uid) return { ok: false, newId: null, error: "not-owner" };
+  if (!original) return { ok: false, newId: null, error: "This job does not exist." };
+  if (original.user_id !== uid) return { ok: false, newId: null, error: "This job is not yours." };
 
   // Fresh listing: never inherit a past deadline from a closed/filled post.
   const insertPayload: Record<string, unknown> = {

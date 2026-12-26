@@ -66,7 +66,7 @@ export function getUploadVideoGuidance(kind: UploadVideoKind): VideoGuidance {
 export const PROFILE_INTRO_VIDEO_GUIDANCE = {
   sectionTitle: "Intro Video",
   description:
-    "This is a short video on your profile so recruiters can meet you before reading your resume. Show your personality, not just your job titles.",
+    "This short video is on your profile. Employers see you before they read your CV. Say who you are and what work you did.",
   emptyCta: "Record or upload your intro",
   tips: [
     "Start with your name and the kind of role you want",
@@ -76,5 +76,5 @@ export const PROFILE_INTRO_VIDEO_GUIDANCE = {
     "Keep it natural and confident. 15 to 60 seconds is plenty",
   ],
   fileHint: () =>
-    "Aim for 15 to 60 seconds. MP4, MOV or WebM. Large videos are optimised for you.",
+    "Aim for 15 to 60 seconds. MP4, MOV or WebM.",
 };

@@ -106,7 +106,7 @@ function pushCopy(
       return {
         title: "You were shortlisted",
         body: preview
-          ? `You were shortlisted for ${preview}`
+          ? `You are on the short list for ${preview}`
           : `${actorName} shortlisted you`,
         url: "/applications",
       };
@@ -114,8 +114,8 @@ function pushCopy(
       return {
         title: "Application update",
         body: preview
-          ? `${actorName} decided not to move forward for ${preview} this time`
-          : `${actorName} decided not to move forward this time`,
+          ? `${actorName} did not select you for ${preview} this time`
+          : `${actorName} did not select you this time`,
         url: "/applications",
       };
     // A candidate withdrew: the employer hears about it in-app

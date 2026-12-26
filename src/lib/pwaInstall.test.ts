@@ -209,7 +209,7 @@ describe("manualInstallSteps", () => {
   it("gives the desktop install icon route", () => {
     const steps = manualInstallSteps("desktop");
     expect(steps[0]).toContain("install icon in the address bar");
-    expect(steps.join(" ")).toContain("Install ReelCruiter");
+    expect(steps.join(" ")).toContain("Install Reelcruiter");
   });
 
   it("falls back to generic menu steps and never uses em-dashes", () => {

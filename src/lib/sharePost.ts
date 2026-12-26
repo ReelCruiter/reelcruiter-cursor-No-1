@@ -1,7 +1,7 @@
 import { toast } from "sonner";
 import type { VideoPost } from "@/lib/models";
 
-const APP_NAME = "ReelCruiter";
+const APP_NAME = "Reelcruiter";
 
 export function postShareUrl(postId: string): string {
   return `${window.location.origin}/post/${postId}`;

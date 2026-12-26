@@ -65,7 +65,7 @@ async function sendSupportEmail(input: {
   }
 
   const from =
-    Deno.env.get("SUPPORT_FROM_EMAIL") ?? "ReelCruiter Support <notifications@reelcruiter.com>";
+    Deno.env.get("SUPPORT_FROM_EMAIL") ?? "Reelcruiter Support <notifications@reelcruiter.com>";
 
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
@@ -220,9 +220,9 @@ Deno.serve(async (req) => {
     let emailText: string;
 
     if (type === "block") {
-      emailSubject = "[ReelCruiter Safety] User blocked";
+      emailSubject = "[Reelcruiter Safety] User blocked";
       emailText = [
-        "ReelCruiter user block notification",
+        "Reelcruiter user block notification",
         "",
         formatUserSection("User who blocked:", actorInfo),
         "",
@@ -231,9 +231,9 @@ Deno.serve(async (req) => {
         `Time (UTC): ${timestamp}`,
       ].join("\n");
     } else {
-      emailSubject = `[ReelCruiter Safety] User report: ${REASON_LABELS[reportReason!]}`;
+      emailSubject = `[Reelcruiter Safety] User report: ${REASON_LABELS[reportReason!]}`;
       emailText = [
-        "ReelCruiter user report notification",
+        "Reelcruiter user report notification",
         "",
         formatUserSection("Reporter:", actorInfo),
         "",

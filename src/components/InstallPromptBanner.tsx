@@ -50,7 +50,7 @@ function recordShownAt(at: number): void {
 }
 
 /**
- * "Add ReelCruiter to your home screen" banner. Pops up once
+ * "Add Reelcruiter to your home screen" banner. Pops up once
  * a day for signed-in users, after a minute of use in the
  * session (see shouldShowInstallPrompt), floats above the
  * bottom nav with safe-area spacing, and stops for good once
@@ -168,7 +168,7 @@ const InstallPromptBanner = () => {
       >
         <div className="rounded-2xl border border-border bg-card p-4 shadow-lg">
           <p className="text-xs leading-relaxed text-card-foreground">
-            No problem. You can add ReelCruiter to your home screen anytime
+            No problem. You can add Reelcruiter to your home screen anytime
             from Settings, under Install app.
           </p>
         </div>
@@ -179,7 +179,7 @@ const InstallPromptBanner = () => {
   return (
     <div
       role="region"
-      aria-label="Install ReelCruiter"
+      aria-label="Install Reelcruiter"
       className="fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-40 animate-in fade-in slide-in-from-bottom-4 duration-300 sm:left-auto sm:right-4 sm:w-full sm:max-w-sm lg:bottom-4"
     >
       <div className="relative flex gap-3 rounded-2xl border border-border bg-card p-4 pr-10 shadow-lg">
@@ -190,10 +190,10 @@ const InstallPromptBanner = () => {
         />
         <div className="min-w-0 flex-1">
           <p className="font-heading text-sm font-bold text-card-foreground">
-            Add ReelCruiter to your home screen
+            Add Reelcruiter to your home screen
           </p>
           <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-            Open ReelCruiter with one tap, just like an app.
+            Open Reelcruiter with one tap, just like an app.
           </p>
           {iosSafari && !deferredPrompt ? (
             <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-card-foreground">

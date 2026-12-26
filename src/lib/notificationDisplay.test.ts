@@ -8,7 +8,7 @@ describe("notificationsHeaderText", () => {
   });
 
   it("shows caught up only when the list is empty", () => {
-    expect(notificationsHeaderText({ visibleCount: 0, newCount: 0, unreadCount: 0 })).toBe("You're all caught up");
+    expect(notificationsHeaderText({ visibleCount: 0, newCount: 0, unreadCount: 0 })).toBe("No alerts yet");
   });
 
   it("shows no subheader when everything is read but the list is not empty", () => {

@@ -3,7 +3,7 @@ import { availabilityDisplayLabel } from "@/lib/searchFilters";
 import type { ExportFileLink } from "@/lib/dataExportShape";
 
 /**
- * Plain-English "Your ReelCruiter data" document.
+ * Plain-English "Your Reelcruiter data" document.
  *
  * Pure formatter: takes already-fetched, already-named data (no IDs, no
  * enum values, no storage paths) and returns one self-contained HTML
@@ -160,14 +160,14 @@ export function applicationStatusText(status: string | null | undefined): {
     case "rejected":
       return {
         label: "Not selected",
-        explanation: "The employer decided not to move forward this time.",
+        explanation: "The employer did not select you this time.",
       };
     case "withdrawn":
       return { label: "Withdrawn", explanation: "You withdrew this application." };
     case "new":
     case "pending":
     default:
-      return { label: "Submitted", explanation: "The employer has your application." };
+      return { label: "Applied", explanation: "The employer has your application." };
   }
 }
 
@@ -407,7 +407,7 @@ function filesSection(input: ReadableExportInput): string {
 function aboutDataSection(): string {
   return section(
     "What we store and why",
-    `<p>ReelCruiter stores the information in this file so employers and job seekers can find each other, apply, and talk. Others see your CV without phone and email. Only an employer you apply to sees your full CV with contact details. We never sell your data.</p>
+    `<p>Reelcruiter stores the information in this file so employers and job seekers can find each other, apply, and talk. Others see your CV without phone and email. Only an employer you apply to sees your full CV with contact details. We never sell your data.</p>
      <p>Questions about your data, or want something corrected or deleted? Email us at <a href="mailto:support@reelcruiter.com">support@reelcruiter.com</a>.</p>`
   );
 }
@@ -446,15 +446,15 @@ export function buildReadableExportHtml(input: ReadableExportInput): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Your ReelCruiter data</title>
+<title>Your Reelcruiter data</title>
 <style>${STYLES}</style>
 </head>
 <body>
 <div class="wrap">
 <header>
   <div class="brand">Reel<span>Cruiter</span></div>
-  <h1>Your ReelCruiter data</h1>
-  <p>Downloaded on ${escapeHtml(exported)}. This file contains your own data only.</p>
+  <h1>Your Reelcruiter data</h1>
+  <p>Downloaded on ${escapeHtml(exported)}. This file has your account information.</p>
 </header>
 ${profileSection(input)}
 ${jobsPostedSection(input)}
@@ -466,7 +466,7 @@ ${messagesSection(input)}
 ${notificationsSection(input)}
 ${filesSection(input)}
 ${aboutDataSection()}
-<footer>ReelCruiter, your data in plain words. Questions: support@reelcruiter.com</footer>
+<footer>Reelcruiter, your data in plain words. Questions: support@reelcruiter.com</footer>
 </div>
 </body>
 </html>`;

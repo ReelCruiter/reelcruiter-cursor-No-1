@@ -80,12 +80,12 @@ export function notificationHeadline(
       return `${actorName} applied to your job`;
     case "application_shortlisted":
       return jobTitle
-        ? `You were shortlisted for ${jobTitle}`
+        ? `You are on the short list for ${jobTitle}`
         : `${actorName} shortlisted you`;
     case "application_rejected":
       return jobTitle
-        ? `${actorName} decided not to move forward for ${jobTitle} this time`
-        : `${actorName} decided not to move forward this time`;
+        ? `${actorName} did not select you for ${jobTitle} this time`
+        : `${actorName} did not select you this time`;
     case "application_withdrawn":
       return jobTitle
         ? `${actorName} withdrew their application for ${jobTitle}`

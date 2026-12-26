@@ -34,7 +34,7 @@ const InviteDialog = ({ open, onOpenChange }: InviteDialogProps) => {
     })();
   }, [open]);
 
-  const message = `Join me on ReelCruiter, the video first hiring app. Sign up here: ${link}`;
+  const message = `Join me on Reelcruiter, the video first hiring app. Sign up here: ${link}`;
 
   const handleCopy = async () => {
     try {
@@ -54,8 +54,8 @@ const InviteDialog = ({ open, onOpenChange }: InviteDialogProps) => {
     if (navigator.share) {
       try {
         await navigator.share({
-          title: "Join me on ReelCruiter",
-          text: "Join me on ReelCruiter, the video first hiring app.",
+          title: "Join me on Reelcruiter",
+          text: "Join me on Reelcruiter, the video first hiring app.",
           url: link,
         });
       } catch {
@@ -70,7 +70,7 @@ const InviteDialog = ({ open, onOpenChange }: InviteDialogProps) => {
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Invite friends to ReelCruiter</DialogTitle>
+          <DialogTitle>Invite friends to Reelcruiter</DialogTitle>
           <DialogDescription>
             Share your unique invite link. Friends who sign up land straight on the app.
           </DialogDescription>

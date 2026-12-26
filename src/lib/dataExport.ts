@@ -78,9 +78,9 @@ function notificationText(
     case "application":
       return `${actorName} applied to your job ${job}.`;
     case "application_shortlisted":
-      return `You were shortlisted for ${job}.`;
+      return `You are on the short list for ${job}.`;
     case "application_rejected":
-      return `The employer decided not to move forward for ${job} this time.`;
+      return `The employer did not select you for ${job} this time.`;
     case "application_withdrawn":
       return `${actorName} withdrew their application for ${job}.`;
     case "message":

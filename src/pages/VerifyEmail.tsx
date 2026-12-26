@@ -7,7 +7,7 @@ export default function VerifyEmail() {
   return (
     <AuthLayout
       title="Verify your email"
-      subtitle="We sent a confirmation link to your inbox. Click it to activate your account."
+      subtitle="We sent a link to your email. Tap the link to finish signing up."
       footer={
         <p className="text-center text-sm text-muted-foreground">
           Already verified?{" "}
@@ -22,7 +22,7 @@ export default function VerifyEmail() {
           <Mail className="w-7 h-7 text-primary" />
         </div>
         <p className="text-sm text-muted-foreground leading-relaxed">
-          Check your spam folder if you don&apos;t see the email within a few minutes. The link expires after 24 hours.
+          No email? Check spam. The link stops working after 24 hours.
         </p>
         <Button variant="outline" asChild className="rounded-full">
           <Link to="/signin">Back to sign in</Link>

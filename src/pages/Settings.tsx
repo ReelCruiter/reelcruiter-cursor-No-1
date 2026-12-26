@@ -69,14 +69,12 @@ const Settings = () => {
 
   // Support
   const [supportOpen, setSupportOpen] = useState(false);
-  const [subject, setSubject] = useState("");
-  const [message, setMessage] = useState("");
+    const [message, setMessage] = useState("");
   const [supportFiles, setSupportFiles] = useState<File[]>([]);
   const [supportLoading, setSupportLoading] = useState(false);
 
   const resetSupportForm = () => {
-    setSubject("");
-    setMessage("");
+        setMessage("");
     setSupportFiles([]);
   };
 
@@ -137,7 +135,7 @@ const Settings = () => {
     }
     const outcome = await promptInstall();
     if (outcome === "accepted") {
-      toast.success("ReelCruiter added to your home screen");
+      toast.success("Reelcruiter added to your home screen");
     } else if (outcome === "unavailable") {
       setShowInstallSteps(true);
     }
@@ -218,11 +216,7 @@ const Settings = () => {
   };
 
   const handleSupport = async () => {
-    if (!subject.trim()) {
-      toast.error("Please add a subject");
-      return;
-    }
-    if (!message.trim() && supportFiles.length === 0) {
+        if (!message.trim() && supportFiles.length === 0) {
       toast.error("Please add a message or attach a file");
       return;
     }
@@ -247,7 +241,7 @@ const Settings = () => {
     }
 
     const { error } = await submitSupportMessage({
-      subject: subject.trim(),
+      subject: "Help",
       message: message.trim(),
       attachments,
     });
@@ -256,7 +250,7 @@ const Settings = () => {
       toast.error(error);
       return;
     }
-    toast.success("Your message has been sent to our support team");
+    toast.success("Message sent. We will reply to your email.");
     setSupportOpen(false);
     resetSupportForm();
   };
@@ -334,7 +328,7 @@ const Settings = () => {
           <Row
             icon={<UserPlus className="w-4 h-4" />}
             label="Invite Friends"
-            description="Share ReelCruiter with your network"
+            description="Share Reelcruiter with your network"
             onClick={() => setInviteOpen(true)}
           />
         </Section>
@@ -347,11 +341,9 @@ const Settings = () => {
                 <Bell className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <p className="font-medium text-card-foreground">Activity notifications</p>
+                <p className="font-medium text-card-foreground">Notifications</p>
                 <p className="text-xs text-muted-foreground leading-relaxed">
-                  Push alerts for messages, followers, applications, likes, and comments. Email is
-                  used only for job invites, new applications, and unread messages. Enabled by
-                  default when you join.{" "}
+                  Phone alerts for messages, new followers, applications, likes and comments. Email only for job invites, new applications and unread messages. Turn this off to stop both.{" "}
                   <Link to="/privacy" className="text-primary hover:underline">
                     Privacy Policy
                   </Link>
@@ -362,7 +354,7 @@ const Settings = () => {
               checked={notificationsEnabled}
               disabled={notifPrefsLoading || notifBusy}
               onCheckedChange={saveNotificationsPref}
-              aria-label="Activity notifications"
+              aria-label="Notifications"
             />
           </div>
         </Section>
@@ -378,7 +370,7 @@ const Settings = () => {
                 <div className="min-w-0">
                   <p className="font-medium text-card-foreground">Install app</p>
                   <p className="text-xs text-muted-foreground leading-relaxed">
-                    Add ReelCruiter to your home screen for one tap access.
+                    Open Reelcruiter with one tap.
                   </p>
                 </div>
               </div>
@@ -389,7 +381,7 @@ const Settings = () => {
             {!deferredPrompt && showInstallSteps && (
               <div className="px-4 pb-4">
                 <p className="text-sm font-medium text-card-foreground">
-                  Add ReelCruiter to your home screen
+                  Add Reelcruiter to your home screen
                 </p>
                 <ol className="mt-2 list-decimal space-y-1 pl-5 text-xs leading-relaxed text-muted-foreground">
                   {manualInstallSteps(installPlatform).map((step) => (
@@ -397,8 +389,7 @@ const Settings = () => {
                   ))}
                 </ol>
                 <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                  Once it is added, ReelCruiter opens with one tap, just like
-                  an app.
+                  
                 </p>
               </div>
             )}
@@ -410,13 +401,13 @@ const Settings = () => {
           <Row
             icon={<LifeBuoy className="w-4 h-4" />}
             label="Contact Support"
-            description="Get help from the ReelCruiter team"
+            description="Get help from the Reelcruiter team"
             onClick={() => setSupportOpen(true)}
           />
           <Row
             icon={<Download className="w-4 h-4" />}
             label={exporting === "readable" ? "Preparing your download…" : "Download my data"}
-            description="Get a copy of your profile, applications, jobs and messages in a file you can open and read"
+            description="Your profile, jobs, applications and messages in one file."
             onClick={exporting ? undefined : () => handleDownloadData("readable")}
           />
           <Row
@@ -428,7 +419,7 @@ const Settings = () => {
           <Row
             icon={<Trash2 className="w-4 h-4" />}
             label="Delete account"
-            description="Permanently remove your account and data"
+            description="Delete your account and all your data. You cannot get them back."
             onClick={() => setDeleteOpen(true)}
           />
         </Section>
@@ -436,7 +427,7 @@ const Settings = () => {
         {/* Session */}
         <Section title="Session">
           <div className="p-4">
-            <p className="text-sm font-medium text-card-foreground mb-1">How you're using ReelCruiter</p>
+            <p className="text-sm font-medium text-card-foreground mb-1">How you're using Reelcruiter</p>
             <p className="text-xs text-muted-foreground mb-4">
               Choose the experience that fits what you're here to do. You can switch anytime.
             </p>
@@ -484,7 +475,7 @@ const Settings = () => {
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="confirm-pw">Confirm password</Label>
+              <Label htmlFor="confirm-pw">Write the new password again</Label>
               <Input
                 id="confirm-pw"
                 type="password"
@@ -516,27 +507,17 @@ const Settings = () => {
           <DialogHeader>
             <DialogTitle>Contact Support</DialogTitle>
             <DialogDescription>
-              Tell us how we can help. We read every message and will get back to you.
+              What happened?
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="subject">Subject</Label>
-              <Input
-                id="subject"
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-                placeholder="Brief summary"
-                maxLength={120}
-              />
-            </div>
             <div className="space-y-1.5">
               <Label htmlFor="message">Message</Label>
               <Textarea
                 id="message"
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
-                placeholder="Describe your issue..."
+                placeholder="What happened?"
                 rows={5}
                 maxLength={2000}
               />
@@ -557,7 +538,7 @@ const Settings = () => {
             </Button>
             <Button onClick={handleSupport} disabled={supportLoading}>
               <Mail className="w-4 h-4 mr-1.5" />
-              {supportLoading ? "Sending..." : "Send Message"}
+              {supportLoading ? "Sending..." : "Send"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -594,7 +575,7 @@ const Settings = () => {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete your account?</AlertDialogTitle>
             <AlertDialogDescription>
-              This permanently removes your profile, posts, and data. Type{" "}
+              Delete your account, profile, videos, jobs, applications and messages. You cannot get them back. If you want a copy, download your data first. Type{" "}
               <strong>DELETE</strong> to confirm.
             </AlertDialogDescription>
           </AlertDialogHeader>

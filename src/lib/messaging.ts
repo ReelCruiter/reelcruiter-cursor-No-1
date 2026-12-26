@@ -626,7 +626,7 @@ export function useConversationMessages(
       const blockStatus = await getBlockStatus(otherUserId);
       if (blockStatus !== "none") {
         setBlocked(blockStatus);
-        return { error: "Messaging is disabled for this conversation" };
+        return { error: "You cannot send messages here." };
       }
 
       const gateError = replyGateError();
@@ -685,7 +685,7 @@ export function useConversationMessages(
       const blockStatus = await getBlockStatus(otherUserId);
       if (blockStatus !== "none") {
         setBlocked(blockStatus);
-        return { error: "Messaging is disabled for this conversation" };
+        return { error: "You cannot send messages here." };
       }
 
       const gateError = replyGateError();

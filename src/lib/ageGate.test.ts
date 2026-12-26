@@ -37,10 +37,10 @@ describe("AGE_GATE_COPY (reason-giving 18+ wording)", () => {
   it("uses the agreed label and helper lines", () => {
     expect(AGE_GATE_COPY.dobLabel).toBe("Your date of birth");
     expect(AGE_GATE_COPY.signupHelper).toBe(
-      "You must be 18 or older to create an account. Reelcruiter connects people directly with employers, so accounts are for adults. We only use this to check your age and do not store your date of birth."
+      "You must be 18 or older. Reelcruiter connects people directly with employers. We check your age only. We do not store your date of birth."
     );
-    expect(AGE_GATE_COPY.confirmHelper).toContain("accounts are for adults");
-    expect(AGE_GATE_COPY.confirmHelper).toContain("do not store it");
+    expect(AGE_GATE_COPY.confirmHelper).toContain("18 or older");
+    expect(AGE_GATE_COPY.confirmHelper).toContain("do not store your date of birth");
   });
 
   it("gives the reason in both under-18 messages", () => {

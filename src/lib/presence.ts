@@ -24,8 +24,8 @@ export function formatLastActive(iso: string | null | undefined): string | null 
 
   const diff = (Date.now() - new Date(iso).getTime()) / 1000;
   if (diff < 60) return "Active now";
-  if (diff < 3600) return `Active ${Math.floor(diff / 60)}m ago`;
-  if (diff < 86400) return `Active ${Math.floor(diff / 3600)}h ago`;
-  if (diff < 86400 * 7) return `Active ${Math.floor(diff / 86400)}d ago`;
+  if (diff < 3600) return `Last message ${Math.floor(diff / 60)} min ago`;
+  if (diff < 86400) return `Last message ${Math.floor(diff / 3600)} hours ago`;
+  if (diff < 86400 * 7) return `Last message ${Math.floor(diff / 86400)} days ago`;
   return `Last active on ${new Date(iso).toLocaleDateString()}`;
 }

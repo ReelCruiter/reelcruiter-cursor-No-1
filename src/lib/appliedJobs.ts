@@ -67,10 +67,10 @@ export function candidateApplyState(
     return { kind: "rejected", buttonLabel: "Not selected · Apply again", action: "reapply" };
   }
   if (status === "withdrawn") {
-    return { kind: "withdrawn", buttonLabel: "Withdrawn · Apply again", action: "reapply" };
+    return { kind: "withdrawn", buttonLabel: "You withdrew · Apply again", action: "reapply" };
   }
   if (status) {
-    return { kind: "active", buttonLabel: "Applied", action: "withdraw" };
+    return { kind: "active", buttonLabel: "Applied · Withdraw", action: "withdraw" };
   }
   return { kind: "none", buttonLabel: "Apply Now", action: "apply" };
 }

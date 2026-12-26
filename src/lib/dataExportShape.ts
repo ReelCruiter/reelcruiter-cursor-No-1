@@ -72,7 +72,7 @@ export function assembleExportData(parts: ExportParts): ReelcruiterDataExport {
     files: parts.files,
     notes: [
       "File links are signed and stop working about one hour after export. Download the files themselves if you want to keep them.",
-      "This export contains your own data only.",
+      "This file has your account information.",
     ],
   };
 }

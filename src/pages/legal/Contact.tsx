@@ -13,8 +13,7 @@ import { toast } from "sonner";
 export default function Contact() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [subject, setSubject] = useState("");
-  const [message, setMessage] = useState("");
+    const [message, setMessage] = useState("");
   const [honeypot, setHoneypot] = useState("");
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
@@ -33,7 +32,7 @@ export default function Contact() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !email.trim() || !subject.trim() || !message.trim()) {
+    if (!name.trim() || !email.trim() || !message.trim()) {
       toast.error("Please fill in all fields");
       return;
     }
@@ -42,7 +41,7 @@ export default function Contact() {
     const { error } = await submitContactInquiry({
       name,
       email,
-      subject,
+      subject: "Contact",
       message,
       website: honeypot,
     });
@@ -54,23 +53,20 @@ export default function Contact() {
     }
 
     setSent(true);
-    toast.success("Message sent. We will get back to you soon.");
-    setSubject("");
-    setMessage("");
+            setMessage("");
   };
 
   return (
     <LegalLayout title="Contact us">
       <p>
-        Questions about ReelCruiter? Send us a message below. We read every inquiry and reply as
-        soon as we can.
+        Questions? Send us a message. We reply to your email.
       </p>
 
       {sent ? (
         <div className="mt-8 rounded-2xl border border-border bg-card p-6 space-y-3">
-          <p className="font-semibold text-foreground">Thanks for reaching out.</p>
+          <p className="font-semibold text-foreground">Message sent. We will reply to your email.</p>
           <p className="text-sm">
-            Your message was received. If you need help with your account, you can also use{" "}
+            If you need help with your account, you can also use{" "}
             <Link to="/settings" className="text-primary font-semibold hover:underline">
               Contact support
             </Link>{" "}
@@ -116,18 +112,6 @@ export default function Contact() {
               maxLength={200}
               required
               autoComplete="email"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="contact-subject">Subject</Label>
-            <Input
-              id="contact-subject"
-              value={subject}
-              onChange={(e) => setSubject(e.target.value)}
-              maxLength={120}
-              required
-              placeholder="What is this about?"
             />
           </div>
 

@@ -131,7 +131,7 @@ const Notifications = () => {
   // badge and the "N unread" header agree. Before this, opening only
   // marked seen: the badge cleared while the header still said unread.
   // If the update fails, local state reverts so the header and the
-  // "Mark all as read" button stay honest.
+  // "Mark all read" button stay honest.
   //
   // Mode-separated Alerts: only notifications visible on the
   // current side are marked. The other side's unread items
@@ -301,7 +301,7 @@ const Notifications = () => {
     if (!userId || markingAll) return;
     setMarkingAll(true);
     const previous = items;
-    // Mode-separated Alerts: "Mark all as read" covers only
+    // Mode-separated Alerts: "Mark all read" covers only
     // the current side's visible notifications.
     const visibleIds = new Set(
       items
@@ -347,7 +347,7 @@ const Notifications = () => {
         <div className="mb-6 flex items-start justify-between gap-3">
           <div>
             <h1 className="text-3xl font-heading font-bold text-foreground flex items-center gap-2">
-              <Bell className="w-7 h-7" /> Notifications
+              <Bell className="w-7 h-7" /> Alerts
             </h1>
             {headerText && (
               <p className="text-muted-foreground mt-1 text-sm">
@@ -364,7 +364,7 @@ const Notifications = () => {
               disabled={markingAll}
               className="flex-shrink-0 mt-1"
             >
-              {markingAll ? "Marking…" : "Mark all as read"}
+              {markingAll ? "Marking…" : "Mark all read"}
             </Button>
           )}
         </div>

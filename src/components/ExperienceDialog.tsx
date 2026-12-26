@@ -361,7 +361,7 @@ const ExperienceDialog = ({ trigger, initial }: Props) => {
                     </div>
                     <div>
                       <p className="font-semibold text-sm text-card-foreground">Upload from Gallery</p>
-                      <p className="text-xs text-muted-foreground mt-0.5">MP4, MOV or WebM. Large videos are optimised for you.</p>
+                      <p className="text-xs text-muted-foreground mt-0.5">MP4, MOV or WebM.</p>
                     </div>
                   </button>
                 </div>

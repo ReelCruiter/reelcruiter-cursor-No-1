@@ -24,10 +24,10 @@ async function sendContactEmail(payload: {
   }
 
   const from =
-    Deno.env.get("SUPPORT_FROM_EMAIL") ?? "ReelCruiter <notifications@reelcruiter.com>";
+    Deno.env.get("SUPPORT_FROM_EMAIL") ?? "Reelcruiter <notifications@reelcruiter.com>";
 
   const lines = [
-    "New ReelCruiter contact form message",
+    "New Reelcruiter contact form message",
     "",
     `Name: ${payload.name}`,
     `Email: ${payload.email}`,
@@ -47,7 +47,7 @@ async function sendContactEmail(payload: {
       from,
       to: [INBOX_EMAIL],
       reply_to: payload.email,
-      subject: `[ReelCruiter Contact] ${payload.subject}`,
+      subject: `[Reelcruiter Contact] ${payload.subject}`,
       text: lines.join("\n"),
     }),
   });

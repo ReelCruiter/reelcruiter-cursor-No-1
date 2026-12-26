@@ -81,7 +81,7 @@ export function listUnsubscribeHeader(siteUrl: string): string {
  */
 export function resolveFromAddress(configured: string | undefined | null): string {
   const value = configured?.trim();
-  return value ? value : "ReelCruiter <notifications@reelcruiter.com>";
+  return value ? value : "Reelcruiter <notifications@reelcruiter.com>";
 }
 
 /**
@@ -218,7 +218,7 @@ function emailHtmlTemplate(parts: EmailHtmlParts): string {
     `<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;">${parts.preheader}</div>`,
     `<div role="presentation" style="background:#F4F6FA;padding:24px 12px;font-family:Arial,Helvetica,sans-serif;">`,
     `<div style="max-width:560px;margin:0 auto;background:#FFFFFF;border:1px solid #E5E9F2;border-radius:16px;overflow:hidden;">`,
-    `<div style="background:#1A2744;padding:16px 24px;"><img src="${site}/reelcruiter-logo.png" width="40" height="40" alt="ReelCruiter" style="border:0;border-radius:9px;vertical-align:middle;"><span style="font-size:21px;font-weight:bold;color:#FFFFFF;vertical-align:middle;margin-left:10px;">Reel<span style="color:#FB923C;">Cruiter</span></span></div>`,
+    `<div style="background:#1A2744;padding:16px 24px;"><img src="${site}/reelcruiter-logo.png" width="40" height="40" alt="Reelcruiter" style="border:0;border-radius:9px;vertical-align:middle;"><span style="font-size:21px;font-weight:bold;color:#FFFFFF;vertical-align:middle;margin-left:10px;">Reel<span style="color:#FB923C;">Cruiter</span></span></div>`,
     `<div style="padding:24px;">`,
     `<div style="font-size:12px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:#F97316;margin:0 0 8px;">${parts.eyebrow}</div>`,
     `<h1 style="margin:0 0 14px;font-size:23px;line-height:1.25;color:#1A2744;">${parts.heading}</h1>`,
@@ -269,19 +269,19 @@ export function notificationEmailCopy(
   switch (type) {
     case "message":
       return {
-        subject: `${actorName} sent you a message on ReelCruiter`,
+        subject: `${actorName} sent you a message on Reelcruiter`,
         body: withFooter(siteUrl, [
-          `${actorName} sent you a message on ReelCruiter.`,
+          `${actorName} sent you a message on Reelcruiter.`,
           preview ? `Preview: "${preview}"` : "",
           `Open your inbox: ${siteUrl}/messages`,
         ]),
         html: emailHtmlTemplate({
           siteUrl,
-          preheader: `${actor} sent you a message on ReelCruiter.`,
+          preheader: `${actor} sent you a message on Reelcruiter.`,
           eyebrow: "New message",
           heading: `${actor} sent you a message`,
           recipientName: ctx.recipientName,
-          paragraphs: [`${actor} sent you a message on ReelCruiter.`],
+          paragraphs: [`${actor} sent you a message on Reelcruiter.`],
           quote: preview ? escapeHtml(preview) : null,
           ctaLabel: "Open your inbox",
           ctaUrl: `${siteUrl}/messages`,
@@ -289,7 +289,7 @@ export function notificationEmailCopy(
       };
     case "application":
       return {
-        subject: `${actorName} applied to your job on ReelCruiter`,
+        subject: `${actorName} applied to your job on Reelcruiter`,
         body: withFooter(siteUrl, [
           `${actorName} applied to your job${jobTitle ? `: ${jobTitle}` : ""}.`,
           preview ? `Note: "${preview}"` : "",
@@ -314,22 +314,22 @@ export function notificationEmailCopy(
       };
     case "invite": {
       // Name the person and their company: "Abbas from
-      // reelcruiter.com invited you to apply on ReelCruiter".
+      // reelcruiter.com invited you to apply on Reelcruiter".
       const label =
         inviterLabel(ctx.inviterPersonName, ctx.inviterCompanyName) ??
         inviterLabel(actorName, null);
       const opening = label
         ? jobTitle
-          ? `${label} invited you to apply for ${jobTitle} on ReelCruiter.`
-          : `${label} invited you to apply for a job on ReelCruiter.`
+          ? `${label} invited you to apply for ${jobTitle} on Reelcruiter.`
+          : `${label} invited you to apply for a job on Reelcruiter.`
         : jobTitle
-          ? `You were invited to apply for ${jobTitle} on ReelCruiter.`
-          : "You were invited to apply for a job on ReelCruiter.";
+          ? `You were invited to apply for ${jobTitle} on Reelcruiter.`
+          : "You were invited to apply for a job on Reelcruiter.";
       const labelHtml = label ? escapeHtml(label) : null;
       return {
         subject: label
-          ? `${label} invited you to apply on ReelCruiter`
-          : "You were invited to apply on ReelCruiter",
+          ? `${label} invited you to apply on Reelcruiter`
+          : "You were invited to apply on Reelcruiter",
         body: withFooter(siteUrl, [
           `${opening} They saw your profile and would like you to apply. Your phone number and email address stay private until you choose to apply. If you apply, they can see them on your full CV.`,
           ctx.postId

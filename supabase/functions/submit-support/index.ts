@@ -49,10 +49,10 @@ async function notifySupportInbox(payload: {
   }
 
   const from =
-    Deno.env.get("SUPPORT_FROM_EMAIL") ?? "ReelCruiter Support <notifications@reelcruiter.com>";
+    Deno.env.get("SUPPORT_FROM_EMAIL") ?? "Reelcruiter Support <notifications@reelcruiter.com>";
 
   const lines = [
-    "New ReelCruiter support message",
+    "New Reelcruiter support message",
     "",
     `From: ${payload.userEmail || "(no email on account)"}`,
     `User ID: ${payload.userId}`,
@@ -76,7 +76,7 @@ async function notifySupportInbox(payload: {
       from,
       to: [SUPPORT_TEAM_EMAIL],
       reply_to: payload.userEmail || undefined,
-      subject: `[ReelCruiter Support] ${payload.subject}`,
+      subject: `[Reelcruiter Support] ${payload.subject}`,
       text: lines.join("\n"),
     }),
   });

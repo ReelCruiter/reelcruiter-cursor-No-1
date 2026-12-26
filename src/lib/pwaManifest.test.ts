@@ -26,8 +26,8 @@ describe("manifest.webmanifest", () => {
   };
 
   it("names the app and starts at the root in standalone mode", () => {
-    expect(manifest.name).toBe("ReelCruiter");
-    expect(manifest.short_name).toBe("ReelCruiter");
+    expect(manifest.name).toBe("Reelcruiter");
+    expect(manifest.short_name).toBe("Reelcruiter");
     expect(manifest.start_url).toBe("/");
     expect(manifest.display).toBe("standalone");
   });

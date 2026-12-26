@@ -84,7 +84,7 @@ const baseInput: ReadableExportInput = {
     },
   ],
   notifications: [
-    { text: "You were shortlisted for Barista.", at: "2026-12-18T12:00:00.000Z" },
+    { text: "You are on the short list for Barista.", at: "2026-12-18T12:00:00.000Z" },
   ],
   files: [{ kind: "cv", label: "Your CV (PDF)", url: "https://example.com/signed-cv" }],
 };
@@ -92,7 +92,7 @@ const baseInput: ReadableExportInput = {
 describe("buildReadableExportHtml", () => {
   it("renders every plain-English section with friendly dates", () => {
     const html = buildReadableExportHtml(baseInput);
-    expect(html).toContain("Your ReelCruiter data");
+    expect(html).toContain("Your Reelcruiter data");
     expect(html).toContain("Your profile");
     expect(html).toContain("Emma Johnson");
     expect(html).toContain("2 November 2026");
@@ -153,12 +153,12 @@ describe("buildReadableExportHtml", () => {
 
 describe("status and date helpers", () => {
   it("translates every application status into plain words", () => {
-    expect(applicationStatusText("new").label).toBe("Submitted");
+    expect(applicationStatusText("new").label).toBe("Applied");
     expect(applicationStatusText("viewed").label).toBe("Seen");
     expect(applicationStatusText("shortlisted").label).toBe("Shortlisted");
     expect(applicationStatusText("rejected").label).toBe("Not selected");
     expect(applicationStatusText("withdrawn").label).toBe("Withdrawn");
-    expect(applicationStatusText(null).label).toBe("Submitted");
+    expect(applicationStatusText(null).label).toBe("Applied");
   });
 
   it("translates invite statuses", () => {

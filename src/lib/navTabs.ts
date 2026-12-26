@@ -118,8 +118,8 @@ export function bottomTabs(isHiring: boolean): BottomTab[] {
 /** Role-aware search placeholder, shared by the top bar and the Feed. */
 export function searchPlaceholderForMode(isHiring: boolean): string {
   return isHiring
-    ? "Search job seeker profiles by name or location…"
-    : "Search jobs, companies, location…";
+    ? "Search candidates…"
+    : "Search jobs…";
 }
 
 /** The Feed tab is active on /feed while the "all" segment is showing. */

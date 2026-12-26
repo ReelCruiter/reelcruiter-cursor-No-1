@@ -159,9 +159,6 @@ const MyJobs = () => {
             <h1 className="text-2xl sm:text-3xl font-heading font-bold text-foreground flex items-center gap-2">
               <Briefcase className="w-6 h-6 sm:w-7 sm:h-7" /> My jobs
             </h1>
-            <p className="text-muted-foreground mt-1 text-sm">
-              Manage your posts and review applicants.
-            </p>
           </div>
           <Button asChild size="sm" className="flex-shrink-0">
             <Link to="/upload"><Plus className="w-4 h-4" /> Post job</Link>
@@ -277,12 +274,12 @@ const MyJobs = () => {
                       </DropdownMenuItem>
                       {j.status === "active" && (
                         <DropdownMenuItem onClick={() => handleTogglePause(j)}>
-                          <PauseCircle className="w-4 h-4 mr-2" /> Pause hiring
+                          <PauseCircle className="w-4 h-4 mr-2" /> Hide job
                         </DropdownMenuItem>
                       )}
                       {j.status === "paused" && (
                         <DropdownMenuItem onClick={() => handleTogglePause(j)}>
-                          <PlayCircle className="w-4 h-4 mr-2" /> Resume hiring
+                          <PlayCircle className="w-4 h-4 mr-2" /> Show job again
                         </DropdownMenuItem>
                       )}
                       {j.status === "closed" && (
@@ -296,11 +293,11 @@ const MyJobs = () => {
                         </DropdownMenuItem>
                       )}
                       <DropdownMenuItem onClick={() => setRepostTarget(j)}>
-                        <Copy className="w-4 h-4 mr-2" /> Repost as new
+                        <Copy className="w-4 h-4 mr-2" /> Post again as new
                       </DropdownMenuItem>
                       {(j.status === "active" || j.status === "paused") && (
                         <DropdownMenuItem onClick={() => handleMarkAsFilled(j)}>
-                          <CheckCircle2 className="w-4 h-4 mr-2" /> Mark as filled
+                          <CheckCircle2 className="w-4 h-4 mr-2" /> Job is filled
                         </DropdownMenuItem>
                       )}
                       <DropdownMenuItem
@@ -321,7 +318,7 @@ const MyJobs = () => {
         <AlertDialog open={!!repostTarget} onOpenChange={(open) => !open && setRepostTarget(null)}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Repost as new?</AlertDialogTitle>
+              <AlertDialogTitle>Post again as new?</AlertDialogTitle>
               <AlertDialogDescription>
                 {repostTarget?.status === "active" ? (
                   <>

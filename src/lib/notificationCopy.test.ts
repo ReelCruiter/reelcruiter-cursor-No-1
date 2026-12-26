@@ -98,7 +98,7 @@ describe("unseen vs unread counting", () => {
     const afterOpen = markReadLocally(emmaRows);
     expect(countUnseenNotifications(afterOpen)).toBe(0);
     // The header uses countUnreadNotifications: it must reach 0 too,
-    // so the page says "You're all caught up", not "2 unread".
+    // so the page says "No alerts yet", not "2 unread".
     expect(countUnreadNotifications(afterOpen)).toBe(0);
     expect(afterOpen[0].read).toBe(true);
     expect(afterOpen[0].seen).toBe(true);
@@ -165,7 +165,7 @@ describe("decision copy and deep-links", () => {
   it("shortlisted headline names the job", () => {
     expect(
       notificationHeadline("application_shortlisted", "Cafe Central", { jobTitle: "Barista" }),
-    ).toBe("You were shortlisted for Barista");
+    ).toBe("You are on the short list for Barista");
     expect(notificationHeadline("application_shortlisted", "Cafe Central")).toBe(
       "Cafe Central shortlisted you",
     );
@@ -174,9 +174,9 @@ describe("decision copy and deep-links", () => {
   it("rejected headline is kind and clear", () => {
     expect(
       notificationHeadline("application_rejected", "Cafe Central", { jobTitle: "Barista" }),
-    ).toBe("Cafe Central decided not to move forward for Barista this time");
+    ).toBe("Cafe Central did not select you for Barista this time");
     expect(notificationHeadline("application_rejected", "Cafe Central")).toBe(
-      "Cafe Central decided not to move forward this time",
+      "Cafe Central did not select you this time",
     );
   });
 
@@ -358,7 +358,7 @@ describe("Notifications page wiring (Step 4.2b)", () => {
   it("header shows the caught-up copy only when nothing is unread", () => {
     expect(page).toContain("notificationsHeaderText({");
     expect(page).toContain("{headerText}");
-    // "Mark all as read" only appears while something is unread.
+    // "Mark all read" only appears while something is unread.
     expect(page).toContain("{unread > 0 && (");
   });
 

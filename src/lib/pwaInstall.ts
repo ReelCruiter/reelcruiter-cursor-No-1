@@ -1,5 +1,5 @@
 /**
- * Pure decisions behind the "Add ReelCruiter to your home
+ * Pure decisions behind the "Add Reelcruiter to your home
  * screen" prompt. Kept free of DOM and storage access so the
  * timing rules are unit-testable; the component layer reads
  * the real values and passes them in.
@@ -128,14 +128,14 @@ export function manualInstallSteps(platform: InstallPlatform): string[] {
     case "desktop":
       return [
         "Click the install icon in the address bar, or open the browser menu.",
-        "Choose Install ReelCruiter (or Add to Home screen).",
+        "Choose Install Reelcruiter (or Add to Home screen).",
         "Click Install to confirm.",
       ];
     default:
       return [
         "Open your browser menu.",
         "Choose Add to Home screen or Install app.",
-        "Confirm to add ReelCruiter.",
+        "Confirm to add Reelcruiter.",
       ];
   }
 }

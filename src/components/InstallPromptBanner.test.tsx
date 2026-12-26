@@ -50,7 +50,7 @@ describe("InstallPromptBanner", () => {
       vi.advanceTimersByTime(INSTALL_PROMPT_DELAY_MS - 1000);
     });
     expect(
-      screen.queryByText("Add ReelCruiter to your home screen"),
+      screen.queryByText("Add Reelcruiter to your home screen"),
     ).not.toBeInTheDocument();
   });
 
@@ -61,10 +61,10 @@ describe("InstallPromptBanner", () => {
 
     passAMinute();
     expect(
-      screen.getByText("Add ReelCruiter to your home screen"),
+      screen.getByText("Add Reelcruiter to your home screen"),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("Open ReelCruiter with one tap, just like an app."),
+      screen.getByText("Open Reelcruiter with one tap, just like an app."),
     ).toBeInTheDocument();
     // Being shown starts today's quiet period straight away.
     expect(localStorage.getItem(INSTALL_LAST_SHOWN_KEY)).not.toBeNull();
@@ -82,11 +82,11 @@ describe("InstallPromptBanner", () => {
     passAMinute();
     fireEvent.click(screen.getByRole("button", { name: "Not now" }));
     expect(
-      screen.queryByText("Add ReelCruiter to your home screen"),
+      screen.queryByText("Add Reelcruiter to your home screen"),
     ).not.toBeInTheDocument();
     expect(
       screen.getByText(
-        "No problem. You can add ReelCruiter to your home screen anytime from Settings, under Install app.",
+        "No problem. You can add Reelcruiter to your home screen anytime from Settings, under Install app.",
       ),
     ).toBeInTheDocument();
     // Still counts as today's showing.
@@ -96,7 +96,7 @@ describe("InstallPromptBanner", () => {
       vi.advanceTimersByTime(4000);
     });
     expect(
-      screen.queryByText(/No problem\. You can add ReelCruiter/),
+      screen.queryByText(/No problem\. You can add Reelcruiter/),
     ).not.toBeInTheDocument();
   });
 
@@ -124,7 +124,7 @@ describe("InstallPromptBanner", () => {
 
     passAMinute();
     expect(
-      screen.queryByText("Add ReelCruiter to your home screen"),
+      screen.queryByText("Add Reelcruiter to your home screen"),
     ).not.toBeInTheDocument();
   });
 
@@ -138,7 +138,7 @@ describe("InstallPromptBanner", () => {
 
     passAMinute();
     expect(
-      screen.getByText("Add ReelCruiter to your home screen"),
+      screen.getByText("Add Reelcruiter to your home screen"),
     ).toBeInTheDocument();
   });
 
@@ -152,7 +152,7 @@ describe("InstallPromptBanner", () => {
 
     passAMinute();
     expect(
-      screen.queryByText("Add ReelCruiter to your home screen"),
+      screen.queryByText("Add Reelcruiter to your home screen"),
     ).not.toBeInTheDocument();
   });
 
@@ -163,7 +163,7 @@ describe("InstallPromptBanner", () => {
 
     passAMinute();
     expect(
-      screen.queryByText("Add ReelCruiter to your home screen"),
+      screen.queryByText("Add Reelcruiter to your home screen"),
     ).not.toBeInTheDocument();
   });
 
@@ -172,7 +172,7 @@ describe("InstallPromptBanner", () => {
     render(<InstallPromptBanner />);
     passAMinute();
     expect(
-      screen.queryByText("Add ReelCruiter to your home screen"),
+      screen.queryByText("Add Reelcruiter to your home screen"),
     ).not.toBeInTheDocument();
 
     // Chrome fires beforeinstallprompt late; the banner must
@@ -181,7 +181,7 @@ describe("InstallPromptBanner", () => {
       usePwaInstallStore.setState({ deferredPrompt: fakePromptEvent() });
     });
     expect(
-      screen.getByText("Add ReelCruiter to your home screen"),
+      screen.getByText("Add Reelcruiter to your home screen"),
     ).toBeInTheDocument();
     expect(localStorage.getItem(INSTALL_LAST_SHOWN_KEY)).not.toBeNull();
   });
@@ -195,7 +195,7 @@ describe("InstallPromptBanner", () => {
 
     passAMinute();
     expect(
-      screen.queryByText("Add ReelCruiter to your home screen"),
+      screen.queryByText("Add Reelcruiter to your home screen"),
     ).not.toBeInTheDocument();
   });
 });

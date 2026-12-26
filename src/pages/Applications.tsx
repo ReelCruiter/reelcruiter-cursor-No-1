@@ -15,10 +15,10 @@ const statusStyles: Record<string, string> = {
   withdrawn: "bg-muted text-muted-foreground",
 };
 const statusLabel: Record<string, string> = {
-  new: "Submitted",
+  new: "Applied",
   // Step 3.2: "viewed" is now set only by the employer's explicit
-  // Mark reviewed action, so candidates see "Reviewed".
-  viewed: "Reviewed",
+  // Mark reviewed action, so candidates see "Viewed".
+  viewed: "Viewed",
   shortlisted: "Shortlisted",
   rejected: "Not selected",
   withdrawn: "Withdrawn",
@@ -52,9 +52,6 @@ const Applications = () => {
           <h1 className="text-3xl font-heading font-bold text-foreground flex items-center gap-2">
             <Briefcase className="w-7 h-7" /> My Applications
           </h1>
-          <p className="text-muted-foreground mt-1 text-sm">
-            All the jobs you've applied to.
-          </p>
         </div>
 
         {loading ? (
