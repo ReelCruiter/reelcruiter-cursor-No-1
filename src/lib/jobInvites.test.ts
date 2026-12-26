@@ -195,7 +195,7 @@ describe("invite copy and wiring", () => {
     expect(page).toContain("Phone and email hidden");
     expect(page).not.toContain("See their full CV");
     expect(page).toContain(
-      "Only their phone and email are hidden.",
+      "without phone and email.",
     );
     expect(page).toContain("Or message them directly here.");
     expect(page).toContain("Invite to apply");

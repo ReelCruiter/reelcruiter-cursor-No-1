@@ -199,7 +199,7 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
                     : previewFailed
                       ? "We could not prepare the public preview just now. Switch back to My full CV and try again in a moment."
                       : /\.(jpe?g|png)$/i.test(profile.resumeName)
-                        ? "Photo CVs have no public preview yet, so your phone and email stay private. Employers see your full CV after you apply. You can download or remove it below."
+                        ? "Photo CVs have no public preview yet, so others cannot see this CV. Only an employer you apply to sees your full CV with contact details. You can download or remove it below."
                         : "Your public preview is not ready yet."}
               </p>
             )}

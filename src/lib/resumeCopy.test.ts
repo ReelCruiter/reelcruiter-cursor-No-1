@@ -68,13 +68,13 @@ describe("Sign-up CV encouragement copy", () => {
 describe("CV visibility copy follows the paywall switch", () => {
   it("pilot wording uses the approved simple public-view copy", () => {
     expect(cvIntroCopy(false)).toBe(
-      "People can read your CV. Your phone and email stay hidden."
+      "Others see your CV without phone and email."
     );
     expect(publicCvPreviewCopy(false)).toBe(
-      "This is how others see your CV. Your phone and email are hidden. Only an employer you apply to can see them."
+      "Others see your CV without phone and email. Only an employer you apply to sees your full CV with contact details."
     );
     expect(fullCvPreviewCopy(false)).toBe(
-      "This is your full CV. Only you see it like this."
+      "This is your full CV with contact details. Only an employer you apply to sees it like this."
     );
     expect(cvPreviewButtonLabel("public")).toBe("Preview public view");
     expect(cvPreviewButtonLabel("full")).toBe("Preview my full CV");
@@ -89,9 +89,9 @@ describe("CV visibility copy follows the paywall switch", () => {
       expect(copy).not.toMatch(/when you apply|after you apply|employer you apply/i);
       expect(copy).not.toContain("—");
     }
-    expect(cvIntroCopy(true)).toContain("until an employer unlocks them");
-    expect(publicCvPreviewCopy(true)).toContain("after unlocking your contact details");
-    expect(fullCvPreviewCopy(true)).toContain("only after unlocking your contact details");
+    expect(cvIntroCopy(true)).toBe("Others see your CV without phone and email.");
+    expect(publicCvPreviewCopy(true)).toContain("only after unlocking them");
+    expect(fullCvPreviewCopy(true)).toContain("only after unlocking them");
   });
 
   it("pilot wording uses no em-dashes", () => {

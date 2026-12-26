@@ -243,7 +243,7 @@ describe("UserProfile public candidate profile", () => {
     expect(await screen.findByText("resume")).toBeInTheDocument();
     expect(screen.getByText("Phone and email hidden")).toBeInTheDocument();
     expect(
-      screen.getByText(/You can read Ali's CV above\. Only their phone and email are hidden/),
+      screen.getByText(/You see Ali's CV above without phone and email/),
     ).toBeInTheDocument();
     expect(screen.queryByText("CV preview not available yet")).not.toBeInTheDocument();
   });
