@@ -508,6 +508,10 @@ export type Database = {
           id: string
           intro_video_url: string | null
           availability: string | null
+          availability_date: string | null
+          is_admin: boolean
+          is_suspended: boolean
+          welcome_email_sent_at: string | null
           languages: string[]
           last_active_at: string | null
           location: string | null
@@ -544,6 +548,10 @@ export type Database = {
           full_name?: string | null
           id?: string
           availability?: string | null
+          availability_date?: string | null
+          is_admin?: boolean
+          is_suspended?: boolean
+          welcome_email_sent_at?: string | null
           intro_video_url?: string | null
           languages?: string[]
           last_active_at?: string | null
@@ -581,6 +589,10 @@ export type Database = {
           full_name?: string | null
           id?: string
           availability?: string | null
+          availability_date?: string | null
+          is_admin?: boolean
+          is_suspended?: boolean
+          welcome_email_sent_at?: string | null
           intro_video_url?: string | null
           languages?: string[]
           last_active_at?: string | null

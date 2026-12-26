@@ -40,6 +40,11 @@ describe("security hardening migrations", () => {
   it("phase B restricts profiles to own row", () => {
     expect(b).toContain("auth.uid() = user_id");
     expect(b).toContain("REVOKE ALL ON public.profiles FROM PUBLIC, anon");
-    expect(b).not.toContain("admin_blocked,");
+    expect(b).not.toContain("is_suspended,");
+    expect(b).not.toContain("is_admin,");
+    expect(a).not.toContain(".admin_blocked");
+    expect(a).not.toContain("admin_blocked =");
+    expect(a).not.toContain("candidate_profiles");
+    expect(a).toContain("pr.is_suspended");
   });
 });

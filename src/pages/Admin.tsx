@@ -65,7 +65,7 @@ export default function Admin() {
       Reports: r.value, Support: s.value, Contact: c.value,
     });
     const [users, jobs, apps, reports, support, contact] = await Promise.all([
-      list("profiles", "id,user_id,full_name,company_name,role,location,admin_blocked,created_at"),
+      list("profiles", "id,user_id,full_name,company_name,role,location,is_suspended,created_at"),
       list("posts", "id,job_title,city,hidden_from_feed,is_public,created_at", jobsOnly),
       list("job_applications", "id,status,created_at"),
       list("user_reports", "id,reason,description,status,created_at"),
@@ -173,14 +173,14 @@ export default function Admin() {
           {users.length === 0 ? empty : users.map((u) => (
             <div key={u.id} className="flex flex-wrap items-center gap-2 border-t pt-2 text-sm">
               <span className="flex-1"><b>{u.full_name || u.company_name || "No name"}</b>
-                {u.location ? ` · ${u.location}` : ""}{u.admin_blocked ? " · Blocked" : ""}</span>
+                {u.location ? ` · ${u.location}` : ""}{u.is_suspended ? " · Blocked" : ""}</span>
               <Button size="sm" variant="outline" onClick={() => confirmAct(
-                u.admin_blocked
+                u.is_suspended
                   ? "Unblock this user? They will be visible again and can post, apply and message."
                   : "Block this user? They will be hidden and cannot post, apply or message.",
-                u.admin_blocked ? "User unblocked" : "User blocked",
-                () => setUserBlocked(db, u.user_id, !u.admin_blocked))}>
-                {u.admin_blocked ? "Unblock" : "Block"}</Button>
+                u.is_suspended ? "User unblocked" : "User blocked",
+                () => setUserBlocked(db, u.user_id, !u.is_suspended))}>
+                {u.is_suspended ? "Unblock" : "Block"}</Button>
               <Button size="sm" variant="destructive" onClick={() => {
                 const typed = window.prompt("Delete this user for good? Type DELETE");
                 if (typed === "DELETE") void act("User deleted", () => db.rpc("admin_delete_user", { target_user_id: u.user_id }));

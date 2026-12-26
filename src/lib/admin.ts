@@ -23,7 +23,9 @@ export function plainStatus(status: string | null | undefined): string {
 // Columns added by the admin migration. Before that migration is
 // applied live, selecting them errors and the whole list comes back
 // empty (users count 2 but list "Nothing here yet"). Retry without.
-export const ADMIN_NEW_COLUMNS = ["admin_blocked", "status"] as const;
+// is_suspended exists live (admin migration); contact_inquiries has
+// no status column live, so status stays in the retry-without list.
+export const ADMIN_NEW_COLUMNS = ["status"] as const;
 
 export function withoutNewColumns(cols: string): string {
   return cols.split(",").map((c) => c.trim())
@@ -61,7 +63,7 @@ export async function checkIsAdmin(
 
 /**
  * Block/unblock via the admin_set_user_blocked RPC. Clients cannot
- * update profiles.admin_blocked directly; the RPC re-checks is_admin().
+ * update profiles.is_suspended directly; the RPC re-checks is_admin().
  * Blocked users are hidden and cannot post, apply or message.
  */
 export async function setUserBlocked(

@@ -17,8 +17,8 @@ describe("admin allowlist", () => {
     expect(isAdminEmail(undefined)).toBe(false);
   });
   it("drops migration-only columns for pre-migration retry", () => {
-    expect(withoutNewColumns("id,user_id,full_name,admin_blocked,created_at"))
-      .toBe("id,user_id,full_name,created_at");
+    expect(withoutNewColumns("id,user_id,full_name,is_suspended,created_at"))
+      .toBe("id,user_id,full_name,is_suspended,created_at");
     expect(withoutNewColumns("id,name,email,subject,message,status,created_at"))
       .toBe("id,name,email,subject,message,created_at");
     expect(withoutNewColumns("id,job_title,city")).toBe("id,job_title,city");
@@ -70,8 +70,8 @@ describe("admin RPCs (server-side, not email claim)", () => {
     const src = readFileSync("src/pages/Admin.tsx", "utf8");
     expect(src).toContain("checkIsAdmin(db)");
     expect(src).not.toContain("isAdminEmail");
-    expect(src).toContain("setUserBlocked(db, u.user_id, !u.admin_blocked)");
-    expect(src).not.toContain('update({ admin_blocked');
+    expect(src).toContain("setUserBlocked(db, u.user_id, !u.is_suspended)");
+    expect(src).not.toContain('update({ is_suspended');
     expect(src).toContain("hidden and cannot post, apply or message");
   });
 });

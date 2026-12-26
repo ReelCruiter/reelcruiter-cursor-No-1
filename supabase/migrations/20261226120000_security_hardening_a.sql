@@ -1,6 +1,9 @@
 -- Security hardening A (apply BEFORE the client deploy that reads
 -- public_profiles; safe with the old client). Muhammad approved
--- 2026-12-26. Idempotent where practical; one transaction.
+-- 2026-12-26. Rewritten against live schema CSV 2026-12-26: block flag
+-- is profiles.is_suspended (no admin_blocked column), buckets are
+-- avatars/chat-attachments/post-videos/resumes/support-attachments.
+-- Idempotent where practical; one transaction.
 BEGIN;
 
 -- 1) Admin = immutable auth UUID allowlist, not an email claim.
@@ -29,7 +32,7 @@ GRANT EXECUTE ON FUNCTION public.is_admin() TO anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public.is_admin_blocked(p_user uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
-  SELECT COALESCE((SELECT pr.admin_blocked FROM public.profiles pr
+  SELECT COALESCE((SELECT pr.is_suspended FROM public.profiles pr
                    WHERE pr.user_id = p_user), false);
 $$;
 REVOKE ALL ON FUNCTION public.is_admin_blocked(uuid) FROM PUBLIC;
@@ -39,7 +42,7 @@ CREATE OR REPLACE FUNCTION public.admin_set_user_blocked(p_user_id uuid, p_block
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
   IF NOT public.is_admin() THEN RAISE EXCEPTION 'not admin' USING ERRCODE = '42501'; END IF;
-  UPDATE public.profiles SET admin_blocked = p_blocked WHERE user_id = p_user_id;
+  UPDATE public.profiles SET is_suspended = p_blocked WHERE user_id = p_user_id;
   IF NOT FOUND THEN RAISE EXCEPTION 'profile not found'; END IF;
 END $$;
 REVOKE ALL ON FUNCTION public.admin_set_user_blocked(uuid, boolean) FROM PUBLIC, anon;
@@ -57,7 +60,7 @@ SELECT user_id, full_name, avatar_url, bio, location, role, active_mode,
        availability, availability_date, created_at, updated_at,
        (resume_url IS NOT NULL AND resume_url <> '') AS has_resume
 FROM public.profiles
-WHERE NOT COALESCE(admin_blocked, false);
+WHERE NOT COALESCE(is_suspended, false);
 REVOKE ALL ON public.public_profiles FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.public_profiles TO anon, authenticated;
 
@@ -65,7 +68,7 @@ CREATE OR REPLACE FUNCTION public.get_company_whatsapp(p_user_id uuid)
 RETURNS text LANGUAGE sql SECURITY DEFINER SET search_path = public STABLE AS $$
   SELECT CASE WHEN auth.uid() IS NULL THEN NULL
               ELSE (SELECT company_whatsapp FROM public.profiles
-                    WHERE user_id = p_user_id AND NOT COALESCE(admin_blocked,false))
+                    WHERE user_id = p_user_id AND NOT COALESCE(is_suspended,false))
          END $$;
 REVOKE ALL ON FUNCTION public.get_company_whatsapp(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_company_whatsapp(uuid) TO authenticated;
@@ -80,7 +83,7 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
       AND (p.post_kind = 'hiring'
            OR (p.post_kind IS NULL AND NOT COALESCE(p.is_workplace_video,false)
                AND p.tag = 'hiring'))
-      AND p.is_public AND NOT p.hidden_from_feed
+      AND p.is_public AND NOT p.hidden_from_feed AND NOT p.is_hidden
       AND COALESCE(p.expires_at,
             ((p.deadline + 1)::timestamp AT TIME ZONE 'Europe/Amsterdam'),
             p.created_at + interval '30 days') > now()
@@ -101,16 +104,17 @@ RETURNS trigger LANGUAGE plpgsql SET search_path = public AS $$
 BEGIN
   IF current_user NOT IN ('anon','authenticated') THEN RETURN NEW; END IF;
   IF TG_OP = 'INSERT' THEN
-    NEW.admin_blocked := false; NEW.welcome_email_sent_at := NULL;
-    NEW.age_verified := false; RETURN NEW;
+    NEW.is_suspended := false; NEW.is_admin := false;
+    NEW.welcome_email_sent_at := NULL; NEW.age_verified := false; RETURN NEW;
   END IF;
   IF NEW.id IS DISTINCT FROM OLD.id OR NEW.user_id IS DISTINCT FROM OLD.user_id
      OR NEW.created_at IS DISTINCT FROM OLD.created_at
      OR NEW.role IS DISTINCT FROM OLD.role THEN
     RAISE EXCEPTION 'profile identity fields are immutable' USING ERRCODE = '42501';
   END IF;
-  IF NEW.admin_blocked IS DISTINCT FROM OLD.admin_blocked AND NOT public.is_admin() THEN
-    RAISE EXCEPTION 'admin_blocked is admin-only' USING ERRCODE = '42501';
+  IF (NEW.is_suspended IS DISTINCT FROM OLD.is_suspended
+      OR NEW.is_admin IS DISTINCT FROM OLD.is_admin) AND NOT public.is_admin() THEN
+    RAISE EXCEPTION 'is_suspended/is_admin are admin-only' USING ERRCODE = '42501';
   END IF;
   IF NEW.welcome_email_sent_at IS DISTINCT FROM OLD.welcome_email_sent_at THEN
     RAISE EXCEPTION 'welcome_email_sent_at is server-only' USING ERRCODE = '42501';
@@ -288,7 +292,7 @@ CREATE POLICY "Users can update their own profile" ON public.profiles
   USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
 
 CREATE POLICY "Public posts viewable unless author admin blocked" ON public.posts
-  FOR SELECT USING ((is_public OR auth.uid() = user_id)
+  FOR SELECT USING (((is_public AND NOT is_hidden) OR auth.uid() = user_id OR public.is_admin())
     AND (auth.uid() = user_id OR public.is_admin()
          OR NOT public.is_admin_blocked(user_id)));
 CREATE POLICY "Users can create their own posts" ON public.posts
