@@ -8,3 +8,24 @@ project_id = "qubhkwpuqkmezvvphsvw"
 # Dashboard deploys: keep the function's "Verify JWT" toggle OFF.
 [functions.analyze-resume]
 verify_jwt = false
+
+# Every other function keeps the platform JWT check ON. These entries
+# make that explicit so CLI deploys (GitHub Actions workflow
+# deploy-edge-functions.yml) can never silently change it.
+[functions.delete-account]
+verify_jwt = true
+
+[functions.notify-safety-event]
+verify_jwt = true
+
+[functions.process-notification-email]
+verify_jwt = true
+
+[functions.process-notification-push]
+verify_jwt = true
+
+[functions.submit-contact]
+verify_jwt = true
+
+[functions.submit-support]
+verify_jwt = true
