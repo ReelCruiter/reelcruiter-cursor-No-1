@@ -482,6 +482,10 @@ export function useConversationMessages(
 ) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
   const [blocked, setBlocked] = useState<BlockStatus>("none");
   const seenIds = useRef<Set<string>>(new Set());
   // Paid-era chat gate (silent while the paywall is off): an employer
@@ -549,14 +553,19 @@ export function useConversationMessages(
 
     (async () => {
       setLoading(true);
+      setLoadError(false);
       seenIds.current = new Set();
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("messages")
         .select("*")
         .eq("conversation_id", conversationId)
-        .order("created_at", { ascending: true });
+        .order("created_at", { ascending: false })
+        .limit(50);
       if (!active) return;
-      const list = (data ?? []) as ChatMessage[];
+      if (error) { setLoadError(true); setLoading(false); return; }
+      const fetched = (data ?? []) as ChatMessage[];
+      setHasOlder(fetched.length >= 50);
+      const list = [...fetched].reverse();
       list.forEach((m) => seenIds.current.add(m.id));
       setMessages(list);
       setLoading(false);
@@ -615,7 +624,23 @@ export function useConversationMessages(
       if (channel) supabase.removeChannel(channel);
       if (blockChannel) supabase.removeChannel(blockChannel);
     };
-  }, [conversationId, currentUserId, otherUserId, markRead, checkBlocked]);
+  }, [conversationId, currentUserId, otherUserId, markRead, checkBlocked, reloadTick]);
+
+  const loadOlder = useCallback(async () => {
+    if (!conversationId || loadingOlder || messages.length === 0) return;
+    setLoadingOlder(true);
+    const { data, error } = await supabase.from("messages").select("*")
+      .eq("conversation_id", conversationId)
+      .lt("created_at", messages[0].created_at)
+      .order("created_at", { ascending: false }).limit(50);
+    setLoadingOlder(false);
+    if (error) { setLoadError(true); return; }
+    const fetched = (data ?? []) as ChatMessage[];
+    setHasOlder(fetched.length >= 50);
+    const older = [...fetched].reverse().filter((m) => !seenIds.current.has(m.id));
+    older.forEach((m) => seenIds.current.add(m.id));
+    setMessages((prev) => [...older, ...prev]);
+  }, [conversationId, loadingOlder, messages]);
 
   const sendText = useCallback(
     async (text: string) => {
@@ -765,7 +790,7 @@ export function useConversationMessages(
     [conversationId, currentUserId, otherUserId]
   );
 
-  return { messages, loading, blocked, sendText, sendAttachment, refreshBlockStatus: checkBlocked };
+  return { messages, loading, loadError, hasOlder, loadingOlder, loadOlder, retryLoad: () => setReloadTick((n) => n + 1), blocked, sendText, sendAttachment, refreshBlockStatus: checkBlocked };
 }
 
 export function formatChatTime(iso: string) {

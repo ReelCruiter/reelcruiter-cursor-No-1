@@ -170,7 +170,7 @@ const Messages = () => {
     };
   }, [selectedId, conversations, currentUserId]);
 
-  const { messages, loading: msgLoading, blocked, sendText, sendAttachment, refreshBlockStatus } = useConversationMessages(
+  const { messages, loading: msgLoading, loadError: msgLoadError, hasOlder, loadingOlder, loadOlder, retryLoad, blocked, sendText, sendAttachment, refreshBlockStatus } = useConversationMessages(
     selectedId,
     currentUserId,
     selected?.otherUserId ?? null
@@ -238,9 +238,12 @@ const Messages = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, currentUserId]);
 
+  const lastMessageId = messages[messages.length - 1]?.id;
   useEffect(() => {
+    // Only follow new messages at the end. Loading older
+    // messages must not pull the reader back to the bottom.
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length, selectedId]);
+  }, [lastMessageId, selectedId]);
 
   const handleSend = async () => {
     if (!newMsg.trim() || !selected || sending) return;
@@ -539,7 +542,19 @@ const Messages = () => {
 
                 {/* Messages */}
                 <div className="flex flex-col flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-3 sm:px-5 py-4 space-y-4 bg-gradient-to-b from-background/40 via-background/20 to-background/40">
-                  {msgLoading ? (
+                  {hasOlder && !msgLoading && (
+                    <div className="flex justify-center">
+                      <Button type="button" size="sm" variant="outline" disabled={loadingOlder} onClick={() => void loadOlder()}>
+                        {loadingOlder ? "Loading..." : "Load older messages"}
+                      </Button>
+                    </div>
+                  )}
+                  {msgLoadError && messages.length === 0 ? (
+                    <div className="my-auto text-center py-6 space-y-3">
+                      <p className="text-sm text-muted-foreground">Messages could not load. Check your connection.</p>
+                      <Button type="button" size="sm" onClick={retryLoad}>Try again</Button>
+                    </div>
+                  ) : msgLoading ? (
                     <div className="space-y-3">
                       {Array.from({ length: 4 }).map((_, i) => (
                         <div key={i} className={`flex ${i % 2 ? "justify-end" : "justify-start"}`}>

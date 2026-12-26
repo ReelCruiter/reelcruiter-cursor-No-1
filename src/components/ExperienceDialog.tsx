@@ -263,11 +263,11 @@ const ExperienceDialog = ({ trigger, initial }: Props) => {
           </div>
           <div className="space-y-2">
             <Label>Job title</Label>
-            <Input value={form.title} onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))} placeholder="e.g. Senior Frontend Developer" />
+            <Input value={form.title} onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))} placeholder="e.g. Barista" />
           </div>
           <div className="space-y-2">
             <Label>Company</Label>
-            <Input value={form.company} onChange={(e) => setForm((p) => ({ ...p, company: e.target.value }))} placeholder="e.g. TechCorp" />
+            <Input value={form.company} onChange={(e) => setForm((p) => ({ ...p, company: e.target.value }))} placeholder="e.g. Cafe Amsterdam" />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <MonthYearPicker

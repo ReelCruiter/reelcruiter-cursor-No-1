@@ -20,6 +20,7 @@ import { titleCaseName } from "@/lib/avatarDisplay";
 import { dedupeNotifications, notificationsHeaderText } from "@/lib/notificationDisplay";
 import { useUserMode, type UserMode } from "@/lib/userMode";
 import { notificationVisibleInMode } from "@/lib/modeSwitch";
+import { PAGE_SIZE, hasMorePages, mergeUniqueById } from "@/lib/pagination";
 
 type NotificationType = AppNotificationType;
 
@@ -90,6 +91,9 @@ const Notifications = () => {
   // jobs offer a Decline button right in Alerts.
   const [pendingInviteJobs, setPendingInviteJobs] = useState<Set<string>>(new Set());
   const [decliningJob, setDecliningJob] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   // Mode-separated Alerts (Muhammad, 2026-12-20): this page
   // shows and marks read only the current side's
   // notifications. Refs keep realtime and load callbacks on
@@ -157,8 +161,9 @@ const Notifications = () => {
     });
   };
 
-  const load = async () => {
-    setLoading(true);
+  const load = async (before?: string) => {
+    if (before) setLoadingMore(true); else setLoading(true);
+    setLoadError(false);
     const uid = await awaitCurrentUserId();
     setUserId(uid);
     if (!uid) {
@@ -166,21 +171,26 @@ const Notifications = () => {
       setLoading(false);
       return;
     }
-    const { data, error } = await supabase
+    let query = supabase
       .from("notifications")
       .select("*")
       .eq("recipient_id", uid)
       .order("created_at", { ascending: false })
-      .limit(100);
+      .limit(PAGE_SIZE);
+    if (before) query = query.lt("created_at", before);
+    const { data, error } = await query;
     if (error) {
-      console.error(error);
+      setLoadError(true);
       setLoading(false);
+      setLoadingMore(false);
       return;
     }
-    const rows = (data ?? []) as NotificationRow[];
+    const fetched = (data ?? []) as NotificationRow[];
+    setHasMore(hasMorePages(fetched.length));
+    const rows = before ? mergeUniqueById(itemsRef.current, fetched) : fetched;
     setItems(rows);
     itemsRef.current = rows;
-    markVisibleRead(rows, activeModeRef.current);
+    if (!before) markVisibleRead(rows, activeModeRef.current);
     void fetchPendingInviteJobIds().then(setPendingInviteJobs);
 
     const actorIds = Array.from(new Set(rows.map((r) => r.actor_id)));
@@ -191,7 +201,7 @@ const Notifications = () => {
         .in("user_id", actorIds);
       const map: Record<string, ActorProfile> = {};
       (profiles ?? []).forEach((p) => { map[p.user_id] = p as ActorProfile; });
-      setActors(map);
+      setActors((prev) => ({ ...prev, ...map }));
     }
 
     const postIds = Array.from(
@@ -204,9 +214,10 @@ const Notifications = () => {
         .in("id", postIds);
       const jmap: Record<string, JobSummary> = {};
       (postRows ?? []).forEach((p) => { jmap[p.id] = p as JobSummary; });
-      setJobs(jmap);
+      setJobs((prev) => ({ ...prev, ...jmap }));
     }
     setLoading(false);
+    setLoadingMore(false);
   };
 
   useEffect(() => {
@@ -369,7 +380,13 @@ const Notifications = () => {
           )}
         </div>
 
-        {loading ? (
+        {loadError && visible.length === 0 ? (
+          <div className="text-center py-20 bg-card rounded-xl card-shadow">
+            <Bell className="w-10 h-10 mx-auto text-muted-foreground mb-3" />
+            <p className="text-sm text-muted-foreground mb-4">Alerts could not load. Check your connection.</p>
+            <Button type="button" onClick={() => void load()}>Try again</Button>
+          </div>
+        ) : loading ? (
           <div className="flex justify-center py-20">
             <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
           </div>
@@ -481,6 +498,14 @@ const Notifications = () => {
               );
             })}
           </ul>
+        )}
+        {hasMore && visible.length > 0 && (
+          <div className="flex justify-center mt-4">
+            <Button type="button" variant="outline" disabled={loadingMore}
+              onClick={() => void load(items[items.length - 1]?.created_at)}>
+              {loadingMore ? "Loading..." : "Load more alerts"}
+            </Button>
+          </div>
         )}
       </div>
     </Layout>

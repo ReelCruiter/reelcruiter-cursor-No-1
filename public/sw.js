@@ -17,8 +17,8 @@
  * users never run stale code after a deploy.
  */
 
-const SHELL_CACHE = "reelcruiter-shell-v1";
-const ASSET_CACHE = "reelcruiter-assets-v1";
+const SHELL_CACHE = "reelcruiter-shell-v2";
+const ASSET_CACHE = "reelcruiter-assets-v2";
 const KNOWN_CACHES = [SHELL_CACHE, ASSET_CACHE];
 
 const PRECACHE_URLS = [

@@ -323,7 +323,7 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
                 <Label htmlFor="name" className="text-xs text-muted-foreground">Your full name</Label>
                 <Input
                   id="name"
-                  placeholder="e.g. Jane Doe"
+                  placeholder="Your full name"
                   value={profile.name}
                   onChange={(e) => updateProfile({ name: e.target.value })}
                 />
@@ -358,7 +358,7 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
                 <Label htmlFor="company_name" className="text-xs text-muted-foreground">Company name</Label>
                 <Input
                   id="company_name"
-                  placeholder="e.g. Acme Inc."
+                  placeholder="e.g. Cafe Amsterdam"
                   value={profile.companyName}
                   onChange={(e) => updateProfile({ companyName: e.target.value })}
                 />
@@ -378,7 +378,7 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
                 <Input
                   id="company_website"
                   type="url"
-                  placeholder="https://acme.com"
+                  placeholder="https://yourcafe.nl"
                   value={profile.companyWebsite}
                   onChange={(e) => updateProfile({ companyWebsite: e.target.value })}
                 />
@@ -796,7 +796,7 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
               </Label>
               <Input
                 type="tel"
-                placeholder="+1 555 123 4567"
+                placeholder="+31 6 1234 5678"
                 value={profile.companyWhatsapp}
                 onChange={(e) => updateProfile({ companyWhatsapp: e.target.value })}
               />
