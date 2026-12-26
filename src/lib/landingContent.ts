@@ -54,7 +54,7 @@ export const LANDING_DEMOS: LandingDemo[] = [
     id: "employer",
     audience: "For employers",
     caption:
-      "See personality before the first interview, and waste less time on the wrong shortlist.",
+      "See who they are before the interview. Spend less time on wrong choices.",
     src: "/videos/employer-job.mp4",
     poster: "/videos/employer-job-poster.jpg",
     durationSeconds: 12,

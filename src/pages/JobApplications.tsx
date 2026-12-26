@@ -103,9 +103,9 @@ type SortKey = "newest" | "oldest";
 
 const APPLICANT_STATUS: Record<ApplicationStatus, { label: string; cls: string }> = {
   new: { label: "New", cls: "bg-primary text-primary-foreground" },
-  viewed: { label: "Reviewed", cls: "bg-muted text-muted-foreground" },
+  viewed: { label: "Viewed", cls: "bg-muted text-muted-foreground" },
   shortlisted: { label: "Shortlisted", cls: "bg-amber-500/15 text-amber-700 dark:text-amber-400" },
-  rejected: { label: "Rejected", cls: "bg-destructive/15 text-destructive" },
+  rejected: { label: "Not selected", cls: "bg-destructive/15 text-destructive" },
   withdrawn: { label: "Withdrawn", cls: "bg-muted text-muted-foreground ring-1 ring-border" },
 };
 
@@ -216,7 +216,7 @@ const JobApplications = () => {
   };
 
   // Step 3.2: viewing an applicant (profile, message) never changes their
-  // status. "Reviewed" is set only by the explicit Mark reviewed button.
+  // status. "Viewed" is set only by the explicit Mark reviewed button.
 
   const handleTogglePause = async () => {
     if (!post) return;
@@ -345,7 +345,7 @@ const JobApplications = () => {
     { key: "new", label: "New", ariaLabel: "New applicants", n: counts.new },
     { key: "shortlisted", label: "Shortlist", ariaLabel: "Shortlisted applicants", n: counts.shortlisted },
     { key: "viewed", label: "Seen", ariaLabel: "Reviewed applicants", n: counts.viewed },
-    { key: "rejected", label: "Rejected", ariaLabel: "Rejected applicants", n: counts.rejected },
+    { key: "rejected", label: "Not selected", ariaLabel: "Not selected applicants", n: counts.rejected },
     { key: "withdrawn", label: "Withdrawn", ariaLabel: "Withdrawn applicants", n: counts.withdrawn },
   ];
 
@@ -362,9 +362,6 @@ const JobApplications = () => {
             <ArrowLeft className="w-3.5 h-3.5" /> All my jobs
           </button>
           <h1 className="text-2xl sm:text-3xl font-heading font-bold text-foreground">Manage job</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Review applicants and manage this listing.
-          </p>
         </div>
 
         {/* Job overview */}
@@ -390,12 +387,12 @@ const JobApplications = () => {
                 </DropdownMenuItem>
                 {post.status === "active" && (
                   <DropdownMenuItem onSelect={handleTogglePause} disabled={actionBusy}>
-                    <PauseCircle className="w-4 h-4 mr-2" /> Pause hiring
+                    <PauseCircle className="w-4 h-4 mr-2" /> Hide job
                   </DropdownMenuItem>
                 )}
                 {post.status === "paused" && (
                   <DropdownMenuItem onSelect={handleTogglePause} disabled={actionBusy}>
-                    <PlayCircle className="w-4 h-4 mr-2" /> Resume hiring
+                    <PlayCircle className="w-4 h-4 mr-2" /> Show job again
                   </DropdownMenuItem>
                 )}
                 {post.status === "closed" && (
@@ -410,11 +407,11 @@ const JobApplications = () => {
                 )}
                 {(post.status === "active" || post.status === "paused") && (
                   <DropdownMenuItem onSelect={handleMarkFilled} disabled={actionBusy}>
-                    <CheckCircle2 className="w-4 h-4 mr-2" /> Mark as filled
+                    <CheckCircle2 className="w-4 h-4 mr-2" /> Job is filled
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem onSelect={() => setRepostOpen(true)} disabled={actionBusy}>
-                  <Copy className="w-4 h-4 mr-2" /> Repost as new
+                  <Copy className="w-4 h-4 mr-2" /> Post again as new
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
@@ -553,12 +550,12 @@ const JobApplications = () => {
               </p>
               <p className="text-xs text-muted-foreground mt-1 max-w-xs mx-auto">
                 {filter === "all" && counts.withdrawn > 0
-                  ? "Every applicant so far has withdrawn. Open the Withdrawn tab to see them, or invite them to apply again from their profile."
+                  ? "Everyone who applied has withdrawn. Open Withdrawn to see them."
                   : filter === "all"
                   ? post.status === "active"
                     ? "Share your job post to start receiving video applications from candidates."
                     : post.status === "expired"
-                    ? "This job has expired. Extend it from My Jobs to attract new applicants."
+                    ? "This job ended. Add 30 days in My Jobs to take applications again."
                     : "This job is not live in the feed. Reopen or repost to attract new applicants."
                   : "Try another filter to see more applicants."}
               </p>
@@ -653,7 +650,7 @@ const JobApplications = () => {
                               disabled={a.status === "viewed"}
                               onClick={() => setStatus(a.id, "viewed")}
                             >
-                              {a.status === "viewed" ? "Reviewed" : "Mark reviewed"}
+                              {a.status === "viewed" ? "Viewed" : "Mark reviewed"}
                             </Button>
                           )}
                         </div>
@@ -670,7 +667,7 @@ const JobApplications = () => {
       <AlertDialog open={repostOpen} onOpenChange={setRepostOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Repost as new?</AlertDialogTitle>
+            <AlertDialogTitle>Post again as new?</AlertDialogTitle>
             <AlertDialogDescription>
               {post.status === "active"
                 ? "A fresh listing will go live in the feed with a new posting date. This post will be marked as filled."

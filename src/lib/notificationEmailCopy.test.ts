@@ -76,9 +76,9 @@ describe("invite email", () => {
     });
     // Subject and body name the person and their company
     // (Muhammad, 2026-12-20).
-    expect(copy?.subject).toBe("Abbas from reelcruiter.com invited you to apply on ReelCruiter");
+    expect(copy?.subject).toBe("Abbas from reelcruiter.com invited you to apply on Reelcruiter");
     expect(copy?.body).toContain(
-      "Abbas from reelcruiter.com invited you to apply for Barista on ReelCruiter. They saw your profile and would like you to apply. Your phone number and email address stay private until you choose to apply. If you apply, they can see them on your full CV.",
+      "Abbas from reelcruiter.com invited you to apply for Barista on Reelcruiter. They saw your profile and would like you to apply. Your phone number and email address stay private until you choose to apply. If you apply, they can see them on your full CV.",
     );
     expect(copy?.body).toContain(`View the job: ${SITE}/post/post-1?mode=seeker`);
   });
@@ -88,23 +88,23 @@ describe("invite email", () => {
       ...base,
       inviterCompanyName: "TEST QA Bistro",
     });
-    expect(companyOnly?.subject).toBe("TEST QA Bistro invited you to apply on ReelCruiter");
+    expect(companyOnly?.subject).toBe("TEST QA Bistro invited you to apply on Reelcruiter");
     const personOnly = notificationEmailCopy("invite", {
       ...base,
       actorName: "Someone",
       inviterPersonName: "Abbas",
     });
-    expect(personOnly?.subject).toBe("Abbas invited you to apply on ReelCruiter");
+    expect(personOnly?.subject).toBe("Abbas invited you to apply on Reelcruiter");
     const generic = notificationEmailCopy("invite", { ...base, actorName: "Someone" });
-    expect(generic?.subject).toBe("You were invited to apply on ReelCruiter");
+    expect(generic?.subject).toBe("You were invited to apply on Reelcruiter");
     expect(generic?.body).toContain(
-      "You were invited to apply for Barista on ReelCruiter.",
+      "You were invited to apply for Barista on Reelcruiter.",
     );
   });
 
   it("falls back gracefully without a job title or post", () => {
     const copy = notificationEmailCopy("invite", { ...base, jobTitle: null, postId: null });
-    expect(copy?.body).toContain("invited you to apply for a job on ReelCruiter");
+    expect(copy?.body).toContain("invited you to apply for a job on Reelcruiter");
     expect(copy?.body).toContain(`Browse jobs: ${SITE}/feed?segment=jobs&mode=seeker`);
   });
 
@@ -119,14 +119,14 @@ describe("invite email", () => {
 describe("existing emails keep working", () => {
   it("message email keeps subject, preview and inbox link", () => {
     const copy = notificationEmailCopy("message", { ...base, preview: "Hello there" });
-    expect(copy?.subject).toBe("TEST QA Bistro sent you a message on ReelCruiter");
+    expect(copy?.subject).toBe("TEST QA Bistro sent you a message on Reelcruiter");
     expect(copy?.body).toContain('Preview: "Hello there"');
     expect(copy?.body).toContain(`Open your inbox: ${SITE}/messages`);
   });
 
   it("application email keeps subject and review link", () => {
     const copy = notificationEmailCopy("application", base);
-    expect(copy?.subject).toBe("TEST QA Bistro applied to your job on ReelCruiter");
+    expect(copy?.subject).toBe("TEST QA Bistro applied to your job on Reelcruiter");
     expect(copy?.body).toContain("applied to your job: Barista");
     expect(copy?.body).toContain(`Review applications: ${SITE}/my-jobs?mode=hiring`);
   });
@@ -245,21 +245,21 @@ describe("actor display name", () => {
       isHiring: false,
     });
     const copy = notificationEmailCopy("application", { ...base, actorName });
-    expect(copy?.subject).toBe("Emma Johnson applied to your job on ReelCruiter");
+    expect(copy?.subject).toBe("Emma Johnson applied to your job on Reelcruiter");
     expect(copy?.subject).not.toContain("Someone");
   });
 });
 
 describe("from address", () => {
   it("uses the configured sender when set", () => {
-    expect(resolveFromAddress("ReelCruiter <notifications@reelcruiter.com>")).toBe(
-      "ReelCruiter <notifications@reelcruiter.com>",
+    expect(resolveFromAddress("Reelcruiter <notifications@reelcruiter.com>")).toBe(
+      "Reelcruiter <notifications@reelcruiter.com>",
     );
   });
 
   it("defaults to the verified domain, never the Resend sandbox", () => {
-    expect(resolveFromAddress(undefined)).toBe("ReelCruiter <notifications@reelcruiter.com>");
-    expect(resolveFromAddress("  ")).toBe("ReelCruiter <notifications@reelcruiter.com>");
+    expect(resolveFromAddress(undefined)).toBe("Reelcruiter <notifications@reelcruiter.com>");
+    expect(resolveFromAddress("  ")).toBe("Reelcruiter <notifications@reelcruiter.com>");
     expect(resolveFromAddress(undefined)).not.toContain("onboarding@resend.dev");
   });
 });
@@ -281,7 +281,7 @@ describe("branded html", () => {
       const copy = notificationEmailCopy(type, base);
       expect(copy?.html).toBeTruthy();
       expect(copy?.html).toContain(`src="${SITE}/reelcruiter-logo.png"`);
-      expect(copy?.html).toContain('alt="ReelCruiter"');
+      expect(copy?.html).toContain('alt="Reelcruiter"');
       expect(copy?.html).toContain("#1A2744");
       expect(copy?.html).toContain("Cruiter");
     }
@@ -454,8 +454,8 @@ describe("edge function and migration mirror this module", () => {
   it("edge function invite subject names the person and their company", () => {
     expect(fn).toContain("function inviterLabel(");
     expect(fn).toContain("from ${company}");
-    expect(fn).toContain("invited you to apply on ReelCruiter");
-    expect(fn).not.toContain("You have been invited to apply on ReelCruiter");
+    expect(fn).toContain("invited you to apply on Reelcruiter");
+    expect(fn).not.toContain("You have been invited to apply on Reelcruiter");
   });
 
   it("edge function resolves actor names with the company then person fallback", () => {
@@ -470,7 +470,7 @@ describe("edge function and migration mirror this module", () => {
     expect(fn).toContain("View job and apply");
     expect(fn).toContain("Manage email settings");
     expect(fn).toContain("reelcruiter-logo.png");
-    expect(fn).toContain('alt="ReelCruiter"');
+    expect(fn).toContain('alt="Reelcruiter"');
     expect(fn).toContain(
       "Your phone number and email address stay private until you choose to apply.",
     );

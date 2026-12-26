@@ -1,4 +1,4 @@
-// Structured job categories for ReelCruiter covering major industries.
+// Structured job categories for Reelcruiter covering major industries.
 // Step 3.4: this one shared list backs BOTH the job category picker and
 // the company industry picker, so the two never drift apart.
 export const jobCategories: string[] = [

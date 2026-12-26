@@ -9,7 +9,7 @@
 export function cvHelperCopy(hasResume: boolean): string {
   return hasResume
     ? "Replace your CV file. Your About, skills and location stay as they are."
-    : "Upload your CV and we will do half the work for you. We write your About and fill in your experience, skills and location. Then you only need to add your video. You can edit everything after.";
+    : "Upload your CV. We fill in your About, experience, skills and location. Then add your video. You can change everything after.";
 }
 
 /**
@@ -20,7 +20,7 @@ export function cvHelperCopy(hasResume: boolean): string {
  * analyze-resume edge saves). The skip path stays explicit.
  */
 export function cvSignupEncouragementCopy(): string {
-  return "Upload your CV and we will do half the work for you. We write your About, fill in your experience, skills and location, and set up your profile. Then you only need to add your video. You can skip this and fill it in yourself.";
+  return "Upload your CV. We fill in your About, experience, skills and location. Then add your video. You can change everything after. You can skip this and fill it in yourself.";
 }
 
 /**

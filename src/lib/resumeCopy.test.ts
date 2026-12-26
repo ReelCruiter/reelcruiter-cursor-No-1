@@ -12,7 +12,7 @@ import {
 describe("Step 3.4b CV helper copy", () => {
   it("first upload promises the auto-fill that really happens", () => {
     expect(cvHelperCopy(false)).toBe(
-      "Upload your CV and we will do half the work for you. We write your About and fill in your experience, skills and location. Then you only need to add your video. You can edit everything after."
+      "Upload your CV. We fill in your About, experience, skills and location. Then add your video. You can change everything after."
     );
   });
 
@@ -38,12 +38,11 @@ describe("Step 3.4b CV helper copy", () => {
 });
 
 describe("Sign-up CV encouragement copy", () => {
-  it("explains the CV does half the work and only the video is left", () => {
+  it("explains the CV fills the profile and only the video is left", () => {
     const copy = cvSignupEncouragementCopy();
-    expect(copy).toContain("we will do half the work for you");
-    expect(copy).toContain("We write your About");
-    expect(copy).toContain("fill in your experience, skills and location");
-    expect(copy).toContain("Then you only need to add your video.");
+    expect(copy).toContain("We fill in your About");
+        expect(copy).toContain("experience, skills and location");
+    expect(copy).toContain("Then add your video.");
   });
 
   it("keeps the skip path explicit", () => {

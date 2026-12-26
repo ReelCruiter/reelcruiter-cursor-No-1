@@ -92,7 +92,7 @@ const SignIn = () => {
       subtitle="Sign in to manage your profile, videos, and applications."
       footer={
         <p className="text-center text-sm text-muted-foreground">
-          New to ReelCruiter?{" "}
+          New to Reelcruiter?{" "}
           <Link to="/signup" className="text-primary font-semibold hover:underline">
             Create account
           </Link>

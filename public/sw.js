@@ -1,5 +1,5 @@
 /*
- * ReelCruiter service worker.
+ * Reelcruiter service worker.
  *
  * Two jobs:
  * 1. Make the app installable and resilient: precache the app
@@ -95,7 +95,7 @@ function offlineResponse() {
   return new Response(
     "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\" />" +
       "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />" +
-      "<title>ReelCruiter</title></head><body style=\"font-family:system-ui,sans-serif;padding:2rem;text-align:center\">" +
+      "<title>Reelcruiter</title></head><body style=\"font-family:system-ui,sans-serif;padding:2rem;text-align:center\">" +
       "<h1>You are offline</h1><p>Reconnect to the internet and try again.</p>" +
       "</body></html>",
     { headers: { "Content-Type": "text/html; charset=utf-8" } },
@@ -158,7 +158,7 @@ self.addEventListener("fetch", (event) => {
 /* Web Push (unchanged behaviour). */
 
 self.addEventListener("push", (event) => {
-  let payload = { title: "ReelCruiter", body: "You have new activity", url: "/" };
+  let payload = { title: "Reelcruiter", body: "You have new activity", url: "/" };
   try {
     if (event.data) {
       payload = { ...payload, ...event.data.json() };
@@ -168,7 +168,7 @@ self.addEventListener("push", (event) => {
   }
 
   event.waitUntil(
-    self.registration.showNotification(payload.title || "ReelCruiter", {
+    self.registration.showNotification(payload.title || "Reelcruiter", {
       body: payload.body || "",
       icon: "/icon-192.png",
       badge: "/icon-192.png",

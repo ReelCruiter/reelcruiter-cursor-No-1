@@ -53,7 +53,7 @@ const ReportDialog = ({ open, onOpenChange, targetUserId, targetUserName }: Prop
     toast.success("Report submitted", {
       description: emailWarning
         ? "Your report was saved. The support inbox could not be notified automatically."
-        : "Our team will review this profile. Thank you for helping keep ReelCruiter safe.",
+        : "Only our team sees this report.",
     });
     handleOpenChange(false);
   };
@@ -67,7 +67,7 @@ const ReportDialog = ({ open, onOpenChange, targetUserId, targetUserName }: Prop
             Report {targetUserName}
           </DialogTitle>
           <DialogDescription>
-            Tell us what happened. Reports are confidential and reviewed by our team.
+            Tell us what happened. Only our team sees this report.
           </DialogDescription>
         </DialogHeader>
 
@@ -129,7 +129,7 @@ const ReportDialog = ({ open, onOpenChange, targetUserId, targetUserName }: Prop
             onClick={handleSubmit}
             disabled={!reason || submitting}
           >
-            {submitting ? "Submitting…" : "Submit report"}
+            {submitting ? "Sending…" : "Send report"}
           </Button>
         </DialogFooter>
       </DialogContent>

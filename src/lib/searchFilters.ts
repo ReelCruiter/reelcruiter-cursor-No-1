@@ -49,7 +49,7 @@ export const DISTANCE_OPTIONS = [10, 25, 50] as const;
  * (migration 20261221090000); any leftover value reads as unset.
  */
 export const AVAILABILITY_PICKER_OPTIONS = [
-  { value: "immediate", label: "Can start immediately" },
+  { value: "immediate", label: "Can start now" },
   { value: "from_date", label: "Choose a date" },
   { value: "flexible", label: "Flexible" },
 ] as const;
@@ -61,7 +61,7 @@ export const AVAILABILITY_PICKER_OPTIONS = [
  * They are filter windows only, never stored profile values.
  */
 export const AVAILABILITY_FILTER_OPTIONS = [
-  { value: "immediate", label: "Can start immediately" },
+  { value: "immediate", label: "Can start now" },
   { value: "two_weeks", label: "Within 2 weeks" },
   { value: "one_month", label: "Within a month" },
   { value: "flexible", label: "Flexible" },
@@ -102,7 +102,7 @@ export function formatAvailabilityDate(value: string | null | undefined): string
 
 /**
  * Display label for a candidate's availability. A from_date in the
- * future names the exact day ("Available from 5 January 2027") so
+ * future names the exact day ("Can start from 5 January 2027") so
  * employers never have to guess; a date that has arrived reads
  * "Available now". Removed values read as unset.
  */
@@ -115,7 +115,7 @@ export function availabilityDisplayLabel(
     const parsed = parseAvailabilityDate(date);
     if (!parsed) return "Choose a date";
     if (startOfDay(parsed) <= startOfDay(now)) return "Available now";
-    return `Available from ${formatAvailabilityDate(date)}`;
+    return `Can start from ${formatAvailabilityDate(date)}`;
   }
   return availabilityLabel(value);
 }
@@ -454,7 +454,7 @@ export function activeFilterChips(
   if (filters.availability)
     chips.push({ key: "availability", label: availabilityLabel(filters.availability) });
   if (filters.language) chips.push({ key: "language", label: filters.language });
-  if (filters.hasVideo) chips.push({ key: "hasVideo", label: "Has video" });
+  if (filters.hasVideo) chips.push({ key: "hasVideo", label: "With video" });
   return chips;
 }
 

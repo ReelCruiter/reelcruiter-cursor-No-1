@@ -54,7 +54,7 @@ const SignUp = () => {
       window.location.replace("/onboarding");
       return;
     }
-    toast.success("Check your email for a confirmation link");
+    toast.success("We sent a link to your email");
     navigate("/verify-email");
   };
 
@@ -72,10 +72,10 @@ const SignUp = () => {
   return (
     <AuthLayout
       title="Create your account"
-      subtitle="Join as a job seeker or employer. Both sides use video so hiring feels fair from day one."
+      subtitle="Join as a job seeker or an employer. See people on video before the interview."
       footer={
         <p className="text-center text-sm text-muted-foreground">
-          Already on ReelCruiter?{" "}
+          Already on Reelcruiter?{" "}
           <Link to="/signin" className="text-primary font-semibold hover:underline">
             Sign in
           </Link>
@@ -149,7 +149,7 @@ const SignUp = () => {
         </div>
 
         <p className="text-xs text-muted-foreground leading-relaxed">
-          By clicking Agree & Join, you agree to the ReelCruiter{" "}
+          By clicking Agree & Join, you agree to the Reelcruiter{" "}
           <Link to="/terms" className="text-primary font-semibold hover:underline">User Agreement</Link>,{" "}
           <Link to="/privacy" className="text-primary font-semibold hover:underline">Privacy Policy</Link>, and{" "}
           <Link to="/cookies" className="text-primary font-semibold hover:underline">Cookie Policy</Link>,

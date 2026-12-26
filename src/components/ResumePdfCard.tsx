@@ -36,11 +36,11 @@ const ResumePdfCard = ({ url, fileName = "Resume.pdf", variant = "public" }: Res
     if (!f) return;
     const isPdf = /\.(pdf|docx|txt|html?|jpe?g|png)$/i.test(f.name) || f.type === "application/pdf" || f.type.startsWith("image/");
     if (!isPdf) {
-      toast.error("Please choose a PDF file");
+      toast.error("Choose a PDF, Word, text or photo CV.");
       return;
     }
     if (f.size > 10 * 1024 * 1024) {
-      toast.error("Resume must be under 10MB");
+      toast.error("Your CV must be smaller than 10 MB.");
       return;
     }
 
@@ -103,7 +103,7 @@ const ResumePdfCard = ({ url, fileName = "Resume.pdf", variant = "public" }: Res
 
               <p className="text-sm text-muted-foreground mt-1.5 leading-relaxed">
                 {isOwn
-                  ? "Recruiters see this on your profile and can open your complete resume without leaving the page."
+                  ? "Others see your CV without phone and email. Only an employer you apply to sees your full CV with contact details."
                   : "If you like to read, preview their full resume in one click. No download needed."}
               </p>
 

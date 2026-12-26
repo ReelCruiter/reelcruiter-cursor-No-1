@@ -5,7 +5,7 @@ export default function Cookies() {
     <LegalLayout title="Cookie Policy">
       <p><strong>Last updated:</strong> June 2026</p>
       <p>
-        ReelCruiter uses cookies and similar technologies to keep you signed in and remember preferences.
+        Reelcruiter uses cookies and similar technologies to keep you signed in and remember preferences.
       </p>
       <h2 className="text-xl font-heading font-bold text-foreground pt-4">Essential cookies</h2>
       <p>Authentication tokens stored in local storage so you remain signed in between visits.</p>

@@ -2,9 +2,9 @@ import LegalLayout from "@/components/LegalLayout";
 
 export default function About() {
   return (
-    <LegalLayout title="About ReelCruiter">
+    <LegalLayout title="About Reelcruiter">
       <p>
-        ReelCruiter is a video-first hiring platform for customer-facing industries: hospitality,
+        Reelcruiter is a video-first hiring platform for customer-facing industries: hospitality,
         retail, sales, healthcare, education, and more.
       </p>
       <p>

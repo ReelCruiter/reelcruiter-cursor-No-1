@@ -51,7 +51,7 @@ export function applyConfirmation(input: {
   return {
     title,
     description:
-      "The employer will see your profile, your videos and your CV, and can message you here.",
+      "The employer will see your profile, videos, CV, phone and email. They can message you here.",
     confirmLabel: "Apply",
     cancelLabel: "Cancel",
     destructive: false,
@@ -82,7 +82,7 @@ export function reapplyConfirmation(input: {
       : "Your previous application was not selected.";
   return {
     title,
-    description: `${opening} Applying again sends a fresh application. The employer will see your profile, your videos and your CV, and can message you here.`,
+    description: `${opening} Applying again sends a fresh application. The employer will see your profile, videos, CV, phone and email. They can message you here.`,
     confirmLabel: "Apply again",
     cancelLabel: "Cancel",
     destructive: false,
@@ -93,7 +93,7 @@ export function withdrawConfirmation(): ConfirmationCopy {
   return {
     title: "Withdraw your application?",
     description:
-      "The employer will lose access to your full CV, and your contact details will be hidden again. They can no longer consider you for this job. You can apply again later if the job is still open.",
+      "The employer will no longer see your phone and email. They cannot choose you for this job. You can apply again if the job is still open.",
     confirmLabel: "Withdraw",
     cancelLabel: "Keep application",
     destructive: true,
@@ -105,10 +105,10 @@ export function rejectConfirmation(input: {
 }): ConfirmationCopy {
   const name = clean(input.candidateName);
   return {
-    title: name ? `Reject ${name}?` : "Reject this applicant?",
+    title: name ? `Do not select ${name}?` : "Do not select this applicant?",
     description:
-      "They'll be notified that you decided not to move forward. You can undo this later by moving them back from Rejected.",
-    confirmLabel: "Reject",
+      "They will see that you did not select them. You can change this later in Not selected.",
+    confirmLabel: "Not selected",
     cancelLabel: "Cancel",
     destructive: true,
   };

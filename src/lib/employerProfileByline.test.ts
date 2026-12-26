@@ -8,7 +8,7 @@ import { employerProfileByline } from "./posts";
 
 describe("employerProfileByline", () => {
   it("shows the person under a distinct company name", () => {
-    expect(employerProfileByline("Muhammad abbas", "ReelCruiter")).toBe(
+    expect(employerProfileByline("Muhammad abbas", "Reelcruiter")).toBe(
       "Muhammad abbas · Recruiting",
     );
     expect(employerProfileByline("  Emma Boss  ", "  Cafe Central  ")).toBe(

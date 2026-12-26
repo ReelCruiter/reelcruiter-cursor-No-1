@@ -187,7 +187,7 @@ export default function Landing() {
         <div className="container flex flex-col items-center justify-between gap-4 text-sm text-muted-foreground sm:flex-row">
           <div className="flex items-center gap-2">
             <Logo variant="icon" size="sm" href="/" />
-            <p>© {new Date().getFullYear()} ReelCruiter</p>
+            <p>© {new Date().getFullYear()} Reelcruiter</p>
           </div>
           <nav className="flex flex-wrap justify-center gap-x-6 gap-y-2">
             <Link to="/about" className="font-medium transition-colors hover:text-foreground">

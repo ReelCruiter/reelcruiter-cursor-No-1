@@ -20,10 +20,10 @@ export const MINIMUM_AGE = 18;
 export const AGE_GATE_COPY = {
   dobLabel: "Your date of birth",
   signupHelper:
-    "You must be 18 or older to create an account. Reelcruiter connects people directly with employers, so accounts are for adults. We only use this to check your age and do not store your date of birth.",
+    "You must be 18 or older. Reelcruiter connects people directly with employers. We check your age only. We do not store your date of birth.",
   confirmHelper:
-    "You must be 18 or older to use Reelcruiter. Reelcruiter connects people directly with employers, so accounts are for adults. Enter your date of birth to confirm. We only use it to check your age and do not store it.",
-  missingDob: "Please enter your date of birth so we can check you are 18 or older.",
+    "You must be 18 or older. Reelcruiter connects people directly with employers. We check your age only. We do not store your date of birth.",
+  missingDob: "Enter your date of birth. We check that you are 18 or older.",
   underageSignup:
     "We're sorry. Because you're under 18, we can't create this account yet. Reelcruiter connects people directly with employers, so accounts are for adults. We hope to welcome you when you turn 18.",
   underageBlocked:

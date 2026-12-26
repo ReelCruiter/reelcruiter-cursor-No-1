@@ -248,7 +248,7 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
       <SheetContent side="right" className="w-full sm:max-w-xl overflow-y-auto sm:overflow-hidden sm:flex sm:flex-col">
         <SheetHeader className="sm:shrink-0 sm:pb-4 sm:border-b sm:border-border/60">
           <SheetTitle>Edit Profile</SheetTitle>
-          <SheetDescription>Update your profile details. Changes are saved instantly.</SheetDescription>
+          <SheetDescription>Change your profile. Press Save changes when you finish.</SheetDescription>
         </SheetHeader>
 
         <div className="space-y-4 py-6 sm:flex-1 sm:min-h-0 sm:overflow-y-auto sm:pr-1">
@@ -317,7 +317,7 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
             <FormSection
               title="About you (the recruiter)"
               icon={<Camera className="w-4 h-4 text-hiring" />}
-              description="Candidates will see your name when you reach out. Tell them about your company in the section below."
+              description="Candidates see this name when you message them. Tell them about your company below."
             >
               <div className="space-y-2">
                 <Label htmlFor="name" className="text-xs text-muted-foreground">Your full name</Label>
@@ -339,7 +339,7 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
                 title={<Label htmlFor="bio">Bio</Label>}
                 description={
                   profile.resumeUrl
-                    ? "Written by AI from your CV when you upload it. You can edit it anytime."
+                    ? "AI wrote this from your CV. You can change it."
                     : "Upload a CV in Resume above and AI will write your bio. You can edit anytime."
                 }
               >
@@ -426,7 +426,7 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
             title={isHiring ? "Company location" : "Your location"}
             description={
               isHiring
-                ? "Where your company is based. This is separate from your personal job seeker location."
+                ? "Your company city. This is not your personal location."
                 : undefined
             }
           >

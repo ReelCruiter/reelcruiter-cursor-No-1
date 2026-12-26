@@ -27,7 +27,7 @@ describe("assembleExportData (Step 1.4)", () => {
     expect(result.applications_received).toHaveLength(1);
     expect(result.messages).toHaveLength(1);
     expect(result.files[0].kind).toBe("cv");
-    expect(result.notes.join(" ")).toContain("your own data only");
+    expect(result.notes.join(" ")).toContain("your account information");
   });
 
   it("handles an empty account without crashing", () => {

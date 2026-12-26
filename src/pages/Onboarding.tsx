@@ -138,7 +138,7 @@ export default function Onboarding() {
           <p className="text-sm font-medium text-muted-foreground">
             Step {step} of {totalSteps}
           </p>
-          <h1 className="text-3xl font-heading font-bold mt-1">Welcome to ReelCruiter</h1>
+          <h1 className="text-3xl font-heading font-bold mt-1">Welcome to Reelcruiter</h1>
         </div>
 
         {step === 1 && (

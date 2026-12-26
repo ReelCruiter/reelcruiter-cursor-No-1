@@ -77,11 +77,11 @@ describe("reapplyConfirmation copy (Step 3.3b)", () => {
 });
 
 describe("withdrawConfirmation copy", () => {
-  it("warns the employer loses full CV access and contact details hide again", () => {
+  it("warns only phone and email hide again", () => {
     const copy = withdrawConfirmation();
     expect(copy.title).toBe("Withdraw your application?");
-    expect(copy.description).toContain("lose access to your full CV");
-    expect(copy.description).toContain("contact details will be hidden again");
+    expect(copy.description).toContain("no longer see your phone and email");
+    expect(copy.description).toContain("cannot choose you for this job");
     expect(copy.confirmLabel).toBe("Withdraw");
     expect(copy.cancelLabel).toBe("Keep application");
     expect(copy.destructive).toBe(true);
@@ -89,18 +89,18 @@ describe("withdrawConfirmation copy", () => {
 });
 
 describe("rejectConfirmation copy", () => {
-  it("names the candidate and says they'll be notified", () => {
+  it("names the candidate and says they will see it", () => {
     const copy = rejectConfirmation({ candidateName: "Emma de Vries" });
-    expect(copy.title).toBe("Reject Emma de Vries?");
-    expect(copy.description).toContain("notified");
-    expect(copy.confirmLabel).toBe("Reject");
+    expect(copy.title).toBe("Do not select Emma de Vries?");
+    expect(copy.description).toContain("did not select them");
+    expect(copy.confirmLabel).toBe("Not selected");
     expect(copy.cancelLabel).toBe("Cancel");
     expect(copy.destructive).toBe(true);
   });
   it("falls back without a name", () => {
-    expect(rejectConfirmation({}).title).toBe("Reject this applicant?");
+    expect(rejectConfirmation({}).title).toBe("Do not select this applicant?");
     expect(rejectConfirmation({ candidateName: " " }).title).toBe(
-      "Reject this applicant?",
+      "Do not select this applicant?",
     );
   });
 });

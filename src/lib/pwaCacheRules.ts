@@ -1,5 +1,5 @@
 /**
- * Cache strategy decisions for the ReelCruiter service worker.
+ * Cache strategy decisions for the Reelcruiter service worker.
  *
  * This module is the testable mirror of the strategy function in
  * public/sw.js (the worker is plain JavaScript and cannot import

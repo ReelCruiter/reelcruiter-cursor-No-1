@@ -24,13 +24,12 @@ export default function ForgotPassword() {
       return;
     }
     setSent(true);
-    toast.success("Check your email for a reset link");
-  };
+      };
 
   return (
     <AuthLayout
       title="Reset your password"
-      subtitle="Enter the email on your account and we'll send you a reset link."
+      subtitle="Enter your email. We will send you a link."
       footer={
         <p className="text-center text-sm text-muted-foreground">
           Remember your password?{" "}
@@ -44,7 +43,7 @@ export default function ForgotPassword() {
         <div className="rounded-xl border border-border bg-muted/40 p-6 text-center space-y-3">
           <p className="font-medium text-foreground">Email sent</p>
           <p className="text-sm text-muted-foreground">
-            If an account exists for <strong>{email}</strong>, you'll receive a password reset link shortly.
+            If this email has an account, we sent a link to <strong>{email}</strong>.
           </p>
           <Button variant="outline" asChild className="mt-2">
             <Link to="/signin">Back to sign in</Link>

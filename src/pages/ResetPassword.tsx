@@ -51,7 +51,7 @@ export default function ResetPassword() {
     return (
       <AuthLayout title="Reset password" subtitle="Open the link from your email to set a new password.">
         <div className="rounded-xl border border-border bg-muted/40 p-6 text-sm text-muted-foreground">
-          Waiting for a valid reset session. If you landed here directly, request a new link from{" "}
+          This link does not work. Ask for a new link from{" "}
           <Link to="/forgot-password" className="text-primary font-semibold hover:underline">
             forgot password
           </Link>
@@ -86,7 +86,7 @@ export default function ResetPassword() {
           </div>
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="confirm">Confirm password</Label>
+          <Label htmlFor="confirm">Write the new password again</Label>
           <Input
             id="confirm"
             type="password"
@@ -97,7 +97,7 @@ export default function ResetPassword() {
           />
         </div>
         <Button type="submit" disabled={loading} className="w-full h-12 rounded-full">
-          {loading ? "Updating…" : "Update password"}
+          {loading ? "Saving…" : "Save new password"}
         </Button>
       </form>
     </AuthLayout>

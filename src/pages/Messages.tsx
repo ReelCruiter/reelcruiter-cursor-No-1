@@ -246,7 +246,7 @@ const Messages = () => {
   const handleSend = async () => {
     if (!newMsg.trim() || !selected || sending) return;
     if (blocked !== "none") {
-      toast.error("Messaging is disabled for this conversation");
+      toast.error("You cannot send messages here.");
       return;
     }
     setSending(true);
@@ -265,7 +265,7 @@ const Messages = () => {
     e.target.value = "";
     if (!file || !selected) return;
     if (blocked !== "none") {
-      toast.error("Messaging is disabled for this conversation");
+      toast.error("You cannot send messages here.");
       return;
     }
     setUploading(true);
@@ -301,7 +301,7 @@ const Messages = () => {
     blocked === "you-blocked"
       ? "You blocked this user. Unblock to send messages again."
       : blocked === "blocked-you"
-      ? "You can no longer message this user."
+      ? "You cannot message this person."
       : null;
 
   // Group messages by day
@@ -400,7 +400,7 @@ const Messages = () => {
                     <Sparkles className="w-7 h-7 text-primary" />
                   </div>
                   <p className="text-sm font-semibold text-foreground mb-1">
-                    {filter !== "all" ? "No matches" : "Your inbox is empty"}
+                    {filter !== "all" ? "No matches" : "No messages yet"}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {filter !== "all"
@@ -418,9 +418,9 @@ const Messages = () => {
                     const activeLabel = (() => {
                       const diff = (Date.now() - new Date(conv.lastMessageAt).getTime()) / 1000;
                       if (diff < 60) return "Active now";
-                      if (diff < 3600) return `Active ${Math.floor(diff / 60)}m ago`;
-                      if (diff < 86400) return `Active ${Math.floor(diff / 3600)}h ago`;
-                      if (diff < 86400 * 7) return `Active ${Math.floor(diff / 86400)}d ago`;
+                      if (diff < 3600) return `Last message ${Math.floor(diff / 60)} min ago`;
+                      if (diff < 86400) return `Last message ${Math.floor(diff / 3600)} hours ago`;
+                      if (diff < 86400 * 7) return `Last message ${Math.floor(diff / 86400)} days ago`;
                       return `Last active on ${new Date(conv.lastMessageAt).toLocaleDateString()}`;
                     })();
                     const preview = conv.lastMessage || "Say hi 👋";
@@ -522,7 +522,7 @@ const Messages = () => {
                         }`} />
                         {Date.now() - new Date(selected.lastMessageAt).getTime() < 5 * 60 * 1000
                           ? "Active now"
-                          : `Active ${formatRelativeShort(selected.lastMessageAt)} ago`}
+                          : `Last message ${formatRelativeShort(selected.lastMessageAt)} ago`}
                       </p>
                     </div>
                   </Link>
@@ -755,9 +755,9 @@ const Messages = () => {
       <AlertDialog open={!!confirmDelete} onOpenChange={(o) => !o && setConfirmDelete(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete this chat?</AlertDialogTitle>
+            <AlertDialogTitle>Remove this chat?</AlertDialogTitle>
             <AlertDialogDescription>
-              The conversation will be removed from your list. The other person will still see it.
+              It will leave your list. The other person will still see it.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

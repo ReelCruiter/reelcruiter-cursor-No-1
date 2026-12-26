@@ -11,11 +11,11 @@ interface AuthLayoutProps {
 const highlights = [
   {
     title: "Job seekers share their story",
-    text: "Introduce your skills, experience, and personality in a short professional video.",
+    text: "Show employers who you are in a short video.",
   },
   {
     title: "Employers share their company",
-    text: "Introduce your team, open roles, and workplace culture in a short professional video.",
+    text: "Show your team and workplace in a short video.",
   },
   {
     title: "A clearer way to connect",
@@ -35,7 +35,7 @@ export default function AuthLayout({ title, subtitle, children, footer }: AuthLa
               Video works both ways
             </h2>
             <p className="mt-4 text-primary-foreground/80 text-lg leading-relaxed">
-              ReelCruiter connects job seekers and employers through short professional videos.
+              Reelcruiter connects job seekers and employers through short professional videos.
               Both sides get to present themselves clearly before the first conversation.
             </p>
           </div>
@@ -50,7 +50,7 @@ export default function AuthLayout({ title, subtitle, children, footer }: AuthLa
         </div>
 
         <p className="text-sm text-primary-foreground/60 shrink-0 pt-10 mt-auto">
-          © {new Date().getFullYear()} ReelCruiter
+          © {new Date().getFullYear()} Reelcruiter
         </p>
       </aside>
 

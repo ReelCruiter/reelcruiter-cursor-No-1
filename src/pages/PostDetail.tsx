@@ -324,7 +324,7 @@ const PostDetail = () => {
       return;
     }
     if (isExpired && applyState.action !== "withdraw") {
-      toast.error("This job has expired and is no longer accepting applications");
+      toast.error("This job ended. You cannot apply.");
       return;
     }
     // Final guard: never run the apply flow from a hiring-mode
@@ -763,12 +763,12 @@ const PostDetail = () => {
                 </div>
                 {isExpired && !isOwnPost && (
                   <p className="text-sm text-destructive bg-destructive/10 border border-destructive/30 rounded-lg px-3 py-2">
-                    This job has expired and is no longer accepting applications.
+                    This job ended. You cannot apply..
                   </p>
                 )}
                 {isExpired && isOwnPost && (
                   <p className="text-sm text-destructive bg-destructive/10 border border-destructive/30 rounded-lg px-3 py-2">
-                    This job has expired. Extend it from My Jobs to accept applications again.
+                    This job ended. Add 30 days in My Jobs to take applications again.
                   </p>
                 )}
                 {isExpired && !isOwnPost && applyState.action !== "withdraw" ? (
@@ -791,7 +791,7 @@ const PostDetail = () => {
                     : applyState.kind === "rejected"
                     ? `Not selected. Apply again to ${post?.jobTitle || "this job"}`
                     : applyState.kind === "withdrawn"
-                    ? `Withdrawn. Apply again to ${post?.jobTitle || "this job"}`
+                    ? `You withdrew. Apply again to ${post?.jobTitle || "this job"}`
                     : applyState.buttonLabel
                 }
                 className={`w-full flex items-center justify-center gap-1.5 text-sm font-semibold px-4 py-2.5 rounded-lg transition-colors ${

@@ -212,7 +212,7 @@ describe("UserProfile public candidate profile", () => {
     render(<UserProfile />);
     expect(await screen.findByText("Ali Hassan")).toBeInTheDocument();
     // Availability sits near the top, under the location line.
-    expect(screen.getByText("Can start immediately")).toBeInTheDocument();
+    expect(screen.getByText("Can start now")).toBeInTheDocument();
     expect(screen.queryByText(/Availability:/)).not.toBeInTheDocument();
     // The lower card is Languages only.
     expect(screen.getByText("Languages")).toBeInTheDocument();
@@ -286,7 +286,7 @@ describe("UserProfile public candidate profile", () => {
     render(<UserProfile />);
     expect(await screen.findByText("Ali Hassan")).toBeInTheDocument();
     // Unset availability and empty languages render neither line nor card.
-    expect(screen.queryByText("Can start immediately")).not.toBeInTheDocument();
+    expect(screen.queryByText("Can start now")).not.toBeInTheDocument();
     expect(screen.queryByText("Languages")).not.toBeInTheDocument();
   });
 });

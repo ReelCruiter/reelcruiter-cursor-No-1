@@ -639,7 +639,7 @@ const UserProfile = () => {
                   on Reelcruiter, but the preview copy is not ready yet.{" "}
                   {viewerIsHiring
                     ? "Invite them to apply to see their CV with phone and email."
-                    : "Signed-in viewers normally read the CV with phone and email hidden. Employers see the contact details after the candidate applies to their job."}
+                    : "Others see this CV without phone and email. Only an employer they apply to sees the full CV with contact details."}
                 </p>
               </div>
             </div>

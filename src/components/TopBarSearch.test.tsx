@@ -30,7 +30,7 @@ describe("TopBarSearch", () => {
 
   it("live mode renders exactly one search input and typing drives the feed store", () => {
     render(<Harness mode="live" />);
-    const inputs = screen.getAllByPlaceholderText("Search jobs, companies, location…");
+    const inputs = screen.getAllByPlaceholderText("Search jobs…");
     expect(inputs).toHaveLength(1);
     fireEvent.change(inputs[0], { target: { value: "barista Amsterdam" } });
     expect(useFeedSearchStore.getState().search).toBe("barista Amsterdam");
@@ -57,7 +57,7 @@ describe("TopBarSearch", () => {
         onJump={onJump}
       />
     );
-    expect(screen.queryByPlaceholderText("Search jobs, companies, location…")).toBeNull();
+    expect(screen.queryByPlaceholderText("Search jobs…")).toBeNull();
     fireEvent.click(screen.getByLabelText("Search"));
     expect(onJump).toHaveBeenCalledTimes(1);
   });
@@ -84,7 +84,7 @@ describe("TopBarSearch", () => {
         onFocusChange={onFocusChange}
       />
     );
-    const input = screen.getByPlaceholderText("Search job seeker profiles by name or location…");
+    const input = screen.getByPlaceholderText("Search candidates…");
     fireEvent.focus(input);
     expect(onFocusChange).toHaveBeenCalledWith(true);
     fireEvent.blur(input);
