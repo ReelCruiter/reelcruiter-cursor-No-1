@@ -21,7 +21,8 @@ export type AppNotificationType =
   | "application_shortlisted"
   | "application_rejected"
   | "application_withdrawn"
-  | "invite";
+  | "invite"
+  | "system";
 
 export function isDecisionNotification(type: AppNotificationType): boolean {
   return type === "application_shortlisted" || type === "application_rejected";
@@ -90,6 +91,8 @@ export function notificationHeadline(
       return jobTitle
         ? `${actorName} withdrew their application for ${jobTitle}`
         : `${actorName} withdrew their application`;
+    case "system":
+      return "Message from Reelcruiter";
     case "invite": {
       // Name the person and their company: "Abbas from
       // reelcruiter.com invited you to apply for Barista".
@@ -113,6 +116,7 @@ export function notificationPath(
   actorId: string,
   postId: string | null,
 ): string {
+  if (type === "system") return "/notifications";
   if (type === "invite") return postId ? `/post/${postId}` : "/feed?segment=jobs";
   if (type === "message") return `/messages?to=${actorId}`;
   if (type === "application" || type === "application_withdrawn") {

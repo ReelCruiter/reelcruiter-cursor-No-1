@@ -43,7 +43,9 @@ describe("admin jobs count and errors", () => {
 
   it("Jobs counts hiring posts only, in count and list", () => {
     expect(admin).toContain('kindOrFilter("hiring")');
-    expect(admin).toContain('count("posts", jobsOnly)');
+    // Headline numbers come from admin_stats(), which counts
+    // hiring posts only in the database.
+    expect(admin).toContain('db.rpc("admin_stats")');
     expect(admin).not.toContain('count("posts")');
   });
 

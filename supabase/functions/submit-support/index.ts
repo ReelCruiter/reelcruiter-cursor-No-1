@@ -164,6 +164,100 @@ Deno.serve(async (req) => {
     }
 
     const body = await req.json().catch(() => ({}));
+
+    // Admin reply from the dashboard: permission-checked in the
+    // database, email goes to the original sender only, then the
+    // message is marked done and the action is audit logged.
+    if (body.action === "admin_reply") {
+      const kind = body.kind === "contact_inquiries"
+        ? "contact_inquiries" : "support_messages";
+      const id = typeof body.id === "string" ? body.id.trim() : "";
+      const reply = typeof body.message === "string" ? body.message.trim() : "";
+      if (!id || !reply || reply.length > 4000) {
+        return new Response(JSON.stringify({ error: "Write a reply first." }), {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      const { data: canSupport, error: permError } = await userClient
+        .rpc("admin_has_permission", { p_key: "support_manage" });
+      if (permError || canSupport !== true) {
+        return new Response(JSON.stringify({ error: "Your role cannot reply to support." }), {
+          status: 403,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      if (!serviceRoleKey) {
+        return new Response(JSON.stringify({ error: "Email is not set up on the server." }), {
+          status: 500,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      const admin = createClient(supabaseUrl, serviceRoleKey);
+      const { data: row, error: rowError } = await admin
+        .from(kind).select("id,email,subject,message").eq("id", id).single();
+      if (rowError || !row?.email) {
+        return new Response(JSON.stringify({ error: "That message was not found." }), {
+          status: 404,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      const resendKey = Deno.env.get("RESEND_API_KEY");
+      if (!resendKey) {
+        return new Response(JSON.stringify({ error: "Email is not set up on the server." }), {
+          status: 500,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      const from = Deno.env.get("SUPPORT_FROM_EMAIL") ??
+        "Reelcruiter Support <notifications@reelcruiter.com>";
+      const site = (Deno.env.get("SITE_URL") ?? "https://reelcruiter.com").replace(/\/$/, "");
+      const subject = `Re: ${row.subject || "Your Reelcruiter message"}`;
+      const text = [
+        "Hi,", "", reply, "",
+        "Thank you for contacting Reelcruiter support.",
+        "Reelcruiter. Reel like TikTok reels, cruiter like recruiter.",
+        "R-E-E-L, reelcruiter.com, not real.",
+      ].join("\n");
+      const html = [
+        `<div style="background:#F4F6FA;padding:24px 12px;font-family:Arial,Helvetica,sans-serif;">`,
+        `<div style="max-width:560px;margin:0 auto;background:#FFFFFF;border:1px solid #E5E9F2;border-radius:16px;overflow:hidden;">`,
+        `<div style="background:#1A2744;padding:16px 24px;"><img src="${site}/reelcruiter-logo.png" width="40" height="40" alt="Reelcruiter" style="border:0;border-radius:9px;vertical-align:middle;"><span style="font-size:21px;font-weight:bold;color:#FFFFFF;vertical-align:middle;margin-left:10px;">Reel<span style="color:#FB923C;">Cruiter</span></span></div>`,
+        `<div style="padding:24px;">`,
+        `<div style="font-size:12px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:#F97316;margin:0 0 8px;">Support reply</div>`,
+        `<p style="margin:0 0 14px;font-size:15px;line-height:1.55;color:#334155;white-space:pre-wrap;">${escapeHtml(reply)}</p>`,
+        `<div style="border-top:1px solid #E5E9F2;padding-top:14px;font-size:12px;line-height:1.5;color:#64748B;">Reelcruiter. Reel like TikTok reels, cruiter like recruiter. R-E-E-L, reelcruiter.com, not real.</div>`,
+        `</div></div></div>`,
+      ].join("");
+      const mailRes = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          from, to: [row.email], reply_to: "support@reelcruiter.com",
+          subject, text, html,
+        }),
+      });
+      if (!mailRes.ok) {
+        return new Response(JSON.stringify({ error: "The email could not be sent. Please try again." }), {
+          status: 502,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      await admin.from(kind).update({
+        status: "done", replied_at: new Date().toISOString(),
+      }).eq("id", id);
+      await userClient.rpc("admin_log_action", {
+        p_action: "support_reply_sent", p_target_type: kind,
+        p_target_id: id, p_details: {},
+      });
+      return new Response(JSON.stringify({ success: true }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     const subject = typeof body.subject === "string" ? body.subject.trim() : "";
     const message = typeof body.message === "string" ? body.message.trim() : "";
     const attachments = parseAttachments(body.attachments);
