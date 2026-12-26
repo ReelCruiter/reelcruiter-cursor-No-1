@@ -11,6 +11,8 @@ import {
   isJobAcceptingApplications,
   jobListingStatus,
   JOB_STATUS_LABEL,
+  isJobPostRow,
+  MY_JOBS_OR_FILTER,
 } from "./applications";
 
 const NOW = new Date("2026-12-19T12:00:00");
@@ -106,5 +108,28 @@ describe("applicant count RPC wiring (audit 2026-12-25)", () => {
     expect(migration).toContain("status <> 'withdrawn'");
     expect(migration).toContain("GRANT EXECUTE");
     expect(migration).not.toContain("applicant_id");
+  });
+});
+
+describe("My Jobs lists job posts only (2026-12-26)", () => {
+  it("employer Community and Workplace posts are not jobs, despite tag hiring", () => {
+    expect(isJobPostRow({ post_kind: "community", tag: "hiring" })).toBe(false);
+    expect(isJobPostRow({ post_kind: "workplace", tag: "hiring", is_workplace_video: true })).toBe(false);
+    expect(isJobPostRow({ post_kind: "open_to_work", tag: "job-seeker" })).toBe(false);
+  });
+
+  it("real job posts pass, including legacy rows without post_kind", () => {
+    expect(isJobPostRow({ post_kind: "hiring", tag: "hiring" })).toBe(true);
+    expect(isJobPostRow({ post_kind: null, is_workplace_video: false, tag: "hiring" })).toBe(true);
+    expect(isJobPostRow({ post_kind: null, is_workplace_video: true, tag: "hiring" })).toBe(false);
+    expect(isJobPostRow({ post_kind: null, tag: "job-seeker" })).toBe(false);
+  });
+
+  it("fetchMyJobs filters by post kind in the query, not tag alone", () => {
+    const source = readFileSync("src/lib/applications.ts", "utf8");
+    const body = source.slice(source.indexOf("export async function fetchMyJobs"));
+    expect(body.slice(0, 600)).toContain(".or(MY_JOBS_OR_FILTER)");
+    expect(body.slice(0, 600)).not.toContain('.eq("tag", "hiring")');
+    expect(MY_JOBS_OR_FILTER).toContain("post_kind.eq.hiring");
   });
 });

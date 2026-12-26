@@ -391,6 +391,28 @@ export async function updateApplicationStatus(
   return { ok: !error, error: error?.message || null };
 }
 
+/**
+ * A real job post, not just a hiring-side post. Employer Community
+ * and Workplace posts also carry tag "hiring" (post_kind community /
+ * workplace), so tag alone listed them in My Jobs as jobs with
+ * applicant counts. post_kind wins; legacy rows (post_kind null)
+ * fall back to is_workplace_video, then the tag — same rule as
+ * feedData.kindOrFilter("hiring"), kept local to avoid a circular
+ * import (feedData imports this module).
+ */
+export function isJobPostRow(post: {
+  post_kind?: string | null;
+  is_workplace_video?: boolean | null;
+  tag?: string | null;
+}): boolean {
+  if (post.post_kind) return post.post_kind === "hiring";
+  if (post.is_workplace_video) return false;
+  return post.tag === "hiring";
+}
+
+export const MY_JOBS_OR_FILTER =
+  "post_kind.eq.hiring,and(post_kind.is.null,is_workplace_video.eq.false,tag.eq.hiring)";
+
 export async function fetchMyJobs(): Promise<MyJobSummary[]> {
   const uid = await awaitCurrentUserId();
   if (!uid) return [];
@@ -399,10 +421,10 @@ export async function fetchMyJobs(): Promise<MyJobSummary[]> {
     .from("posts")
     .select("*")
     .eq("user_id", uid)
-    .eq("tag", "hiring")
+    .or(MY_JOBS_OR_FILTER)
     .order("created_at", { ascending: false });
 
-  const list = posts || [];
+  const list = (posts || []).filter(isJobPostRow);
   if (list.length === 0) return [];
 
   const ids = list.map((p) => p.id);
@@ -473,7 +495,7 @@ export async function fetchApplicationsForPost(postId: string): Promise<{
   if (postError) {
     return { post: null, applications: [], error: postError.message };
   }
-  if (!post || post.user_id !== uid) {
+  if (!post || post.user_id !== uid || !isJobPostRow(post)) {
     return { post: null, applications: [], error: "This job is not yours." };
   }
 
