@@ -167,6 +167,35 @@ describe("admin dashboard wiring guards", () => {
     expect(sql).not.toMatch(/DROP VIEW[^;]*CASCADE/i);
   });
 
+  it("migration drops stray admin functions before recreating them", () => {
+    // A wrong hand-entered version created admin_* functions with
+    // different return types live (42P13 on admin_list_admins,
+    // 2026-12-26), so every admin_* function is dropped, whatever
+    // its signature, before the first recreation. is_admin() is
+    // not an admin_* name and must survive for user policies.
+    const sql = readFileSync(
+      "supabase/migrations/20261226130000_admin_dashboard_v2.sql", "utf8",
+    );
+    const drop = sql.indexOf("DROP FUNCTION IF EXISTS %s CASCADE");
+    const firstCreate = sql.indexOf(
+      "CREATE OR REPLACE FUNCTION public.admin_users_overview()",
+    );
+    expect(sql).toContain("p.proname LIKE 'admin\\_%'");
+    expect(drop).toBeGreaterThan(-1);
+    expect(firstCreate).toBeGreaterThan(drop);
+    expect(sql).not.toContain("DROP FUNCTION IF EXISTS public.is_admin");
+    for (const name of [
+      "admin_users_overview", "admin_stats", "admin_log_action",
+      "admin_set_admin", "admin_send_notification",
+      "admin_default_permissions", "admin_has_permission",
+      "admin_my_permissions", "admin_list_admins", "admin_set_role",
+      "admin_set_user_blocked", "admin_delete_user",
+      "admin_support_lookup", "admin_profiles_overview",
+    ]) {
+      expect(sql).toContain(`CREATE OR REPLACE FUNCTION public.${name}(`);
+    }
+  });
+
   it("support reply checks admin in the edge function", () => {
     const fn = readFileSync("supabase/functions/submit-support/index.ts", "utf8");
     expect(fn).toContain("admin_reply");
