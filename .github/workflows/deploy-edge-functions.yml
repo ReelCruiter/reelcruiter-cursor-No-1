@@ -1,0 +1,84 @@
+name: Deploy Supabase Edge Functions
+
+# Manual only. Nothing deploys on push or merge.
+# Deploys the exact code in supabase/functions/ from this repo, so no
+# dashboard copy-paste is ever needed again.
+#
+# One-time setup (repo owner): add a GitHub Actions secret named
+# SUPABASE_ACCESS_TOKEN. Create the token at
+# https://supabase.com/dashboard/account/tokens and paste it into
+# GitHub repo Settings > Secrets and variables > Actions.
+#
+# Verify JWT: analyze-resume MUST stay OFF (it verifies the caller
+# itself, see supabase/config.toml). This workflow passes
+# --no-verify-jwt for analyze-resume only. Every other function
+# deploys with Verify JWT ON, matching supabase/config.toml.
+
+on:
+  workflow_dispatch:
+    inputs:
+      function:
+        description: "Which function to deploy"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - analyze-resume
+          - delete-account
+          - notify-safety-event
+          - process-notification-email
+          - process-notification-push
+          - submit-contact
+          - submit-support
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-edge-functions
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: qubhkwpuqkmezvvphsvw
+    steps:
+      - name: Check the access token secret exists
+        run: |
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then
+            echo "::error::SUPABASE_ACCESS_TOKEN secret is missing. Add it in GitHub repo Settings > Secrets and variables > Actions, then run this workflow again."
+            exit 1
+          fi
+
+      - name: Check out the repo
+        uses: actions/checkout@v4
+
+      - name: Install Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Deploy
+        env:
+          CHOSEN: ${{ inputs.function }}
+        run: |
+          set -euo pipefail
+          ALL="analyze-resume delete-account notify-safety-event process-notification-email process-notification-push submit-contact submit-support"
+          if [ "$CHOSEN" = "all" ]; then
+            TARGETS="$ALL"
+          else
+            TARGETS="$CHOSEN"
+          fi
+          for fn in $TARGETS; do
+            echo "Deploying $fn ..."
+            if [ "$fn" = "analyze-resume" ]; then
+              # Verify JWT stays OFF for analyze-resume. Do not remove.
+              supabase functions deploy "$fn" --project-ref "$PROJECT_REF" --no-verify-jwt
+            else
+              supabase functions deploy "$fn" --project-ref "$PROJECT_REF"
+            fi
+          done
+          echo "Done. Deployed: $TARGETS"
