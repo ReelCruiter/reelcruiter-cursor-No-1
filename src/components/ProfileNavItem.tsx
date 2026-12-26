@@ -2,7 +2,7 @@ import { Link, useLocation } from "react-router-dom";
 import UserAvatar from "@/components/UserAvatar";
 import { useAccountDisplay } from "@/lib/useAccountDisplay";
 import { cn } from "@/lib/utils";
-import { requestTabSwitch } from "@/lib/tabNavigation";
+import { tabLinkClick } from "@/lib/tabNavigation";
 
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 
@@ -21,10 +21,7 @@ const ProfileNavItem = ({ variant, badge = 0 }: ProfileNavItemProps) => {
       <Link
         to="/profile"
         replace
-        onClick={(e) => {
-          e.preventDefault();
-          requestTabSwitch("/profile");
-        }}
+        onClick={(e) => tabLinkClick(e, "/profile")}
         className={cn(
           "flex flex-col items-center justify-center gap-0.5 flex-1 py-1 rounded-lg transition-colors",
           isActive ? "text-primary" : "text-muted-foreground"
@@ -57,10 +54,7 @@ const ProfileNavItem = ({ variant, badge = 0 }: ProfileNavItemProps) => {
     <Link
       to="/profile"
       replace
-      onClick={(e) => {
-        e.preventDefault();
-        requestTabSwitch("/profile");
-      }}
+      onClick={(e) => tabLinkClick(e, "/profile")}
       className={cn(
         "flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors min-w-0",
         isActive

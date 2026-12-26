@@ -43,6 +43,44 @@ export function requestTabSwitch(target: string): void {
 }
 
 /**
+ * True when the browser should handle the click itself: ctrl/cmd
+ * click, shift click, alt click and middle click open a new tab
+ * or window. Tab links must not preventDefault those.
+ */
+export function isModifiedClick(event: {
+  button?: number;
+  metaKey?: boolean;
+  ctrlKey?: boolean;
+  shiftKey?: boolean;
+  altKey?: boolean;
+}): boolean {
+  return Boolean(
+    (event.button !== undefined && event.button !== 0) ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey,
+  );
+}
+
+/** onClick for tab links: plain click switches tab, modified click is the browser's. */
+export function tabLinkClick(
+  event: {
+    button?: number;
+    metaKey?: boolean;
+    ctrlKey?: boolean;
+    shiftKey?: boolean;
+    altKey?: boolean;
+    preventDefault: () => void;
+  },
+  target: string,
+): void {
+  if (isModifiedClick(event)) return;
+  event.preventDefault();
+  requestTabSwitch(target);
+}
+
+/**
  * Fresh shell state after sign-in. SignIn calls this before
  * landing on Feed so history remnants from before sign-in
  * (an old Profile root and its guard) can never resurface

@@ -78,7 +78,7 @@ function pushCopy(
     case "application":
       return {
         title: "New job application",
-        body: preview ? `${actorName} applied — ${preview}` : `${actorName} applied to your job`,
+        body: preview ? `${actorName} applied for ${preview}` : `${actorName} applied to your job`,
         url: "/my-jobs",
       };
     case "follow":

@@ -255,6 +255,9 @@ describe("withdrawnNotificationFor (mirrors the database trigger)", () => {
       'row.type === "application" || row.type === "application_withdrawn"',
     );
     expect(push).not.toContain("Unauthorized");
+    // Visible copy carries no long dashes (Muhammad rule).
+    expect(push).not.toMatch(/[—–]/);
+    expect(push).toContain("applied for ${preview}");
   });
 
   it("push edge function resolves actor names with the company then person fallback", () => {

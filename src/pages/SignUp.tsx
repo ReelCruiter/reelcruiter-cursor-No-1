@@ -47,7 +47,7 @@ const SignUp = () => {
     });
     setLoading(false);
     if (error) {
-      toast.error(error.message);
+      toast.error(formatAuthError(error));
       return;
     }
     if (data.session) {

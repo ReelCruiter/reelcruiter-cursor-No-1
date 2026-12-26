@@ -8,6 +8,7 @@ import {
 } from "@/lib/uploadResumeFile";
 import { useProfileStore } from "@/lib/profileStore";
 import { cvHelperCopy } from "@/lib/resumeCopy";
+import { RESUME_ACCEPT, resumeFileError } from "@/lib/resumeFormats";
 
 interface ResumeUploadBlockProps {
   compact?: boolean;
@@ -28,13 +29,9 @@ const ResumeUploadBlock = ({
 
   const onFile = async (f: File | null) => {
     if (!f) return;
-    const isPdf = /\.(pdf|docx|txt|html?|jpe?g|png)$/i.test(f.name) || f.type === "application/pdf" || f.type.startsWith("image/");
-    if (!isPdf) {
-      toast.error("Choose a PDF, Word, text or photo CV.");
-      return;
-    }
-    if (f.size > 10 * 1024 * 1024) {
-      toast.error("Your CV must be smaller than 10 MB.");
+    const fileError = resumeFileError(f);
+    if (fileError) {
+      toast.error(fileError);
       return;
     }
 
@@ -74,7 +71,7 @@ const ResumeUploadBlock = ({
       <input
         ref={inputRef}
         type="file"
-        accept="application/pdf,.pdf,.docx,.odt,.rtf,.txt,.html,.htm,image/jpeg,image/png,.jpg,.jpeg,.png"
+        accept={RESUME_ACCEPT}
         className="hidden"
         onChange={(e) => {
           onFile(e.target.files?.[0] || null);

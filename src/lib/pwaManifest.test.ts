@@ -61,6 +61,18 @@ describe("index.html PWA tags", () => {
     expect(html).toContain('name="theme-color"');
     expect(html).toContain("viewport-fit=cover");
   });
+
+  it("uses the Reelcruiter brand spelling and absolute social images", () => {
+    expect(html).toContain("<title>Reelcruiter |");
+    expect(html).not.toContain("ReelCruiter |");
+    expect(html).toContain(
+      'property="og:image" content="https://reelcruiter.com/reelcruiter-logo.png"',
+    );
+    expect(html).toContain(
+      'name="twitter:image" content="https://reelcruiter.com/reelcruiter-logo.png"',
+    );
+    expect(html).toContain('property="og:url" content="https://reelcruiter.com/"');
+  });
 });
 
 describe("service worker guard rails", () => {
@@ -82,6 +94,12 @@ describe("service worker guard rails", () => {
     expect(sw).toContain('addEventListener("push"');
     expect(sw).toContain('addEventListener("notificationclick"');
     expect(sw).toContain("showNotification");
+  });
+
+  it("notification click navigates the open window to the target page", () => {
+    const click = sw.slice(sw.indexOf('addEventListener("notificationclick"'));
+    expect(click).toContain("client.navigate(absolute)");
+    expect(click).toContain("openWindow(absolute)");
   });
 });
 

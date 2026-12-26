@@ -46,7 +46,7 @@ import {
   OPEN_TO_WORK_INITIAL,
   type OpenToWorkFields,
 } from "@/lib/openToWorkFields";
-import { isUploadTabForMode } from "@/lib/uploadTabLinks";
+import { isUploadTabForMode, modeForUploadTab } from "@/lib/uploadTabLinks";
 import CommunityPostInfoBanner from "@/components/CommunityPostInfoBanner";
 import { toast } from "sonner";
 import { useUserMode } from "@/lib/userMode";
@@ -714,6 +714,7 @@ const HiringForm = ({ editId }: { editId?: string }) => {
   const prep = useVideoPreparation(video);
   const [existingVideoUrl, setExistingVideoUrl] = useState<string | null>(null);
   const [loadingEdit, setLoadingEdit] = useState(false);
+  const [editLoaded, setEditLoaded] = useState(false);
 
   // Load existing post data when editing
   useEffect(() => {
@@ -749,6 +750,7 @@ const HiringForm = ({ editId }: { editId?: string }) => {
         fullAddress: post.full_address || "",
       });
       setExistingVideoUrl(post.video_url || null);
+      setEditLoaded(true);
     })();
     return () => {
       cancelled = true;
@@ -758,6 +760,8 @@ const HiringForm = ({ editId }: { editId?: string }) => {
   const cities = useCitiesForCountry(fields.country);
 
   const validateForm = (): { ok: true } | { ok: false; error: string } => {
+    if (isEditing && !editLoaded)
+      return { ok: false, error: "Your job is still loading. Wait a moment, then save." };
     if (!isEditing && !video) return { ok: false, error: "Please add a video." };
     if (!fields.jobTitle.trim()) return { ok: false, error: "Please add a job title." };
     if (!fields.country || !fields.city) return { ok: false, error: "Please add a location." };
@@ -798,13 +802,10 @@ const HiringForm = ({ editId }: { editId?: string }) => {
       pay: isEditing || hasStructuredPay ? payCheck.pay : undefined,
       city: fields.city,
       country: fields.country,
-      isPublic: true,
-      hiddenFromFeed: false,
       workArrangement: fields.workArrangement || undefined,
       openings: fields.openings ? Math.max(1, parseInt(fields.openings, 10)) : undefined,
       deadline: fields.deadline || undefined,
       fullAddress: fields.fullAddress.trim() || undefined,
-      addressVisibility: "full" as const,
     };
     if (isEditing && editId) {
       const { error } = await updatePost(editId, {
@@ -819,6 +820,9 @@ const HiringForm = ({ editId }: { editId?: string }) => {
     const { id, error } = await createPost({
       tag: "hiring",
       ...baseInput,
+      isPublic: true,
+      hiddenFromFeed: false,
+      addressVisibility: "full" as const,
       videoFile: video!,
       onUploadProgress: reporter,
       videoPreparation: prep.preparation,
@@ -1208,7 +1212,7 @@ const UploadPage = () => {
   const [searchParams] = useSearchParams();
   const editId = searchParams.get("edit") || undefined;
   const tabParam = searchParams.get("tab") || undefined;
-  const { mode, loading: modeLoading } = useUserMode();
+  const { mode, loading: modeLoading, switchMode } = useUserMode();
   // While mode is loading, default to seeker tabs but don't gate the whole
   // page on a spinner — that previously caused the form tree to mount AFTER
   // the user might have already started typing, throwing away their input.
@@ -1231,8 +1235,17 @@ const UploadPage = () => {
       setTab(tabParam);
       return;
     }
+    // A link to a tab from the other side (employer onboarding
+    // sends ?tab=hiring) switches mode to match instead of
+    // silently showing the wrong side's tabs.
+    const tabMode = tabParam ? modeForUploadTab(tabParam) : null;
+    if (tabParam && tabMode && tabMode !== mode) {
+      setTab(tabParam);
+      void switchMode(tabMode);
+      return;
+    }
     setTab(isHiring ? "hiring" : "open_to_work");
-  }, [modeLoading, isHiring, editId, tabParam]);
+  }, [modeLoading, isHiring, editId, tabParam, mode, switchMode]);
 
   return (
     <Layout>

@@ -966,8 +966,13 @@ export interface UpdatePostInput {
   pay?: StructuredPay;
   city: string;
   country: string;
-  isPublic: boolean;
-  hiddenFromFeed: boolean;
+  /**
+   * Job status lives in is_public/hidden_from_feed (paused =
+   * hidden, closed = not public). Leave undefined on edit so
+   * saving changes never reactivates a paused or closed job.
+   */
+  isPublic?: boolean;
+  hiddenFromFeed?: boolean;
   workArrangement?: "remote" | "hybrid" | "onsite";
   experienceLevel?: string;
   openings?: number;
@@ -997,15 +1002,19 @@ export async function updatePost(
     salary: payText || input.salary?.trim() || null,
     city: input.city,
     country: input.country,
-    is_public: input.isPublic,
-    hidden_from_feed: input.hiddenFromFeed,
     work_arrangement: input.workArrangement || null,
     experience_level: input.experienceLevel?.trim() || null,
     openings: input.openings ?? null,
     deadline: input.deadline || null,
     full_address: input.fullAddress?.trim() || null,
-    address_visibility: input.addressVisibility || "full",
   };
+  // Only write status/address-visibility when the caller means
+  // to change them. Editing a job must keep its paused/closed
+  // status and its chosen address visibility untouched.
+  if (input.isPublic !== undefined) updates.is_public = input.isPublic;
+  if (input.hiddenFromFeed !== undefined) updates.hidden_from_feed = input.hiddenFromFeed;
+  if (input.addressVisibility !== undefined)
+    updates.address_visibility = input.addressVisibility;
   if (input.pay) {
     updates.pay_amount = input.pay.amount ?? null;
     updates.pay_amount_max = input.pay.amountMax ?? null;

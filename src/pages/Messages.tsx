@@ -1,7 +1,7 @@
 import Layout from "@/components/Layout";
 import { useState, useRef, useEffect, useMemo } from "react";
 import {
-  Send, ArrowLeft, MoreHorizontal, Paperclip, Trash2, Loader2, Check, CheckCheck,
+  Send, ArrowLeft, Paperclip, Trash2, Loader2, Check, CheckCheck,
   Video as VideoIcon, Smile, MessageSquarePlus, Sparkles,
   Briefcase,
 } from "lucide-react";
@@ -108,7 +108,6 @@ const Messages = () => {
   const closeConversation = () => navigate(-1);
   const [newMsg, setNewMsg] = useState("");
   const [emojiOpen, setEmojiOpen] = useState(false);
-  const [showMenu, setShowMenu] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -283,7 +282,6 @@ const Messages = () => {
       if (selectedId === confirmDelete) navigate("/messages", { replace: true });
     }
     setConfirmDelete(null);
-    setShowMenu(false);
   };
 
   const handleUnblock = async () => {
@@ -533,21 +531,10 @@ const Messages = () => {
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
-                  <div className="relative">
-                    <button
-                      onClick={() => setShowMenu(!showMenu)}
-                      className="p-2 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-                    >
-                      <MoreHorizontal className="w-5 h-5" />
-                    </button>
-                    {showMenu && (
-                      <BlockReportMenu
-                        targetUserId={selected.otherUserId}
-                        targetUserName={selected.otherUserName}
-                        onClose={() => setShowMenu(false)}
-                      />
-                    )}
-                  </div>
+                  <BlockReportMenu
+                    targetUserId={selected.otherUserId}
+                    targetUserName={selected.otherUserName}
+                  />
                 </div>
 
                 {/* Messages */}
