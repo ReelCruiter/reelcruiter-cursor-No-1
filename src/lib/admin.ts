@@ -25,7 +25,10 @@ export function plainStatus(status: string | null | undefined): string {
 // empty (users count 2 but list "Nothing here yet"). Retry without.
 // is_suspended exists live (admin migration); contact_inquiries has
 // no status column live, so status stays in the retry-without list.
-export const ADMIN_NEW_COLUMNS = ["status"] as const;
+export const ADMIN_NEW_COLUMNS = [
+  "status", "admin_notes", "replied_at",
+  "is_verified", "is_featured", "is_hidden",
+] as const;
 
 export function withoutNewColumns(cols: string): string {
   return cols.split(",").map((c) => c.trim())

@@ -48,7 +48,8 @@ type NotificationRow = {
     | "application_shortlisted"
     | "application_rejected"
     | "application_withdrawn"
-    | "invite";
+    | "invite"
+    | "system";
   post_id: string | null;
   message: string | null;
   role_context: string | null;
@@ -161,6 +162,12 @@ function pushCopy(
         body: preview
           ? `${actorName} invited you to apply for ${preview}`
           : `${actorName} invited you to apply for a job`,
+        url: "/notifications",
+      };
+    case "system":
+      return {
+        title: "Message from Reelcruiter",
+        body: preview || "You have a new notification",
         url: "/notifications",
       };
     default:

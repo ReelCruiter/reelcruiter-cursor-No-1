@@ -61,6 +61,7 @@ const iconFor = (type: NotificationType) => {
     case "application_rejected": return X;
     case "application_withdrawn": return Undo2;
     case "invite": return MailPlus;
+    case "system": return Bell;
   }
 };
 
