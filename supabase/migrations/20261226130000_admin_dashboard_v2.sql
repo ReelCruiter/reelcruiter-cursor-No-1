@@ -138,9 +138,16 @@ ALTER TABLE public.profiles
 ALTER TABLE public.posts
   ADD COLUMN IF NOT EXISTS is_featured boolean NOT NULL DEFAULT false;
 
--- Public profile view gains the two flags (appended last, existing
--- column order unchanged). Still no resume paths or whatsapp.
-CREATE OR REPLACE VIEW public.public_profiles
+-- Public profile view gains the two flags. Still no resume paths
+-- or whatsapp. DROP first, not CREATE OR REPLACE: the live view's
+-- column names/order differ from this definition, and OR REPLACE
+-- cannot rename or reorder existing view columns (error 42P16,
+-- seen live 2026-12-26). No database object depends on this view
+-- (only client queries read it), so no CASCADE: if a dependent
+-- ever appears, this fails safe and rolls back instead of
+-- silently dropping it. Grants are restored right after.
+DROP VIEW IF EXISTS public.public_profiles;
+CREATE VIEW public.public_profiles
 WITH (security_barrier = true, security_invoker = false) AS
 SELECT user_id, full_name, avatar_url, bio, location, role, active_mode,
        company_name, company_description, company_logo_url, company_website,

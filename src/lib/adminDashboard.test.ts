@@ -148,6 +148,25 @@ describe("admin dashboard wiring guards", () => {
     expect(sql).not.toMatch(/SELECT[^;]*\bcontent\b[^;]*FROM public\.messages/i);
   });
 
+  it("migration drops public_profiles before recreating it", () => {
+    // CREATE OR REPLACE VIEW cannot rename/reorder live columns
+    // (42P16 live 2026-12-26), so the view is dropped first and
+    // its grants restored after recreation.
+    const sql = readFileSync(
+      "supabase/migrations/20261226130000_admin_dashboard_v2.sql", "utf8",
+    );
+    const drop = sql.indexOf("DROP VIEW IF EXISTS public.public_profiles;");
+    const create = sql.indexOf("CREATE VIEW public.public_profiles");
+    const grant = sql.indexOf(
+      "GRANT SELECT ON public.public_profiles TO anon, authenticated;",
+    );
+    expect(drop).toBeGreaterThan(-1);
+    expect(create).toBeGreaterThan(drop);
+    expect(grant).toBeGreaterThan(create);
+    expect(sql).not.toContain("CREATE OR REPLACE VIEW public.public_profiles");
+    expect(sql).not.toMatch(/DROP VIEW[^;]*CASCADE/i);
+  });
+
   it("support reply checks admin in the edge function", () => {
     const fn = readFileSync("supabase/functions/submit-support/index.ts", "utf8");
     expect(fn).toContain("admin_reply");
