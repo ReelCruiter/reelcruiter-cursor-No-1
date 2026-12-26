@@ -60,7 +60,7 @@ describe("JobSeekerResumeSection profile variant", () => {
     render(<JobSeekerResumeSection variant="profile" />);
     expect(screen.getByText("Your CV")).toBeInTheDocument();
     expect(
-      screen.getByText("People can read your CV. Your phone and email stay hidden."),
+      screen.getByText("Others see your CV without phone and email."),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Upload CV/ })).toBeInTheDocument();
     // The blur toggle and repeated hidden-details card are gone.
@@ -82,7 +82,7 @@ describe("JobSeekerResumeSection profile variant", () => {
 
     expect(screen.getByRole("heading", { name: "Your CV" })).toBeInTheDocument();
     expect(
-      screen.getByText("People can read your CV. Your phone and email stay hidden."),
+      screen.getByText("Others see your CV without phone and email."),
     ).toBeInTheDocument();
     expect(screen.queryByText("Resume (PDF)")).not.toBeInTheDocument();
     expect(screen.queryByText("Your contact details stay hidden")).not.toBeInTheDocument();
@@ -97,7 +97,7 @@ describe("JobSeekerResumeSection profile variant", () => {
     );
     expect(screen.getByRole("button", { name: "Preview my full CV" })).toBeInTheDocument();
     expect(
-      screen.getByText("This is your full CV. Only you see it like this."),
+      screen.getByText("This is your full CV with contact details. Only an employer you apply to sees it like this."),
     ).toBeInTheDocument();
 
     // Narrow-width safety: sibling buttons shrink and wrap too.
@@ -117,7 +117,7 @@ describe("JobSeekerResumeSection profile variant", () => {
     expect(screen.getByRole("button", { name: "Preview public view" })).toBeInTheDocument();
     expect(
       screen.getByText(
-        "This is how others see your CV. Your phone and email are hidden. Only an employer you apply to can see them.",
+        "Others see your CV without phone and email. Only an employer you apply to sees your full CV with contact details.",
       ),
     ).toBeInTheDocument();
 
@@ -128,7 +128,7 @@ describe("JobSeekerResumeSection profile variant", () => {
     );
     expect(screen.getByRole("button", { name: "Preview my full CV" })).toBeInTheDocument();
     expect(
-      screen.getByText("This is your full CV. Only you see it like this."),
+      screen.getByText("This is your full CV with contact details. Only an employer you apply to sees it like this."),
     ).toBeInTheDocument();
   });
 

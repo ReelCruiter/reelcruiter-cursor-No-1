@@ -177,6 +177,6 @@ describe("preview model wiring", () => {
     expect(page).toContain("fetchCandidateCvView");
     expect(page).toContain("Or message them directly here.");
     expect(page).toContain("Sign in to view this CV");
-    expect(page).toContain("Preview copy: phone and email are hidden.");
+    expect(page).toContain("You see this CV without phone and email.");
   });
 });

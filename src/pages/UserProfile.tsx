@@ -617,8 +617,7 @@ const UserProfile = () => {
           <>
             <ResumePdfCard url={cvView.ref} fileName="Resume preview.pdf" variant="public" />
             <p className="mt-2 text-xs text-muted-foreground leading-relaxed">
-              Preview copy: phone and email are hidden. They become visible
-              automatically when this candidate applies to your job.
+              You see this CV without phone and email. If this candidate applies to your job, you see the full CV with contact details.
             </p>
           </>
         )}
@@ -770,7 +769,7 @@ const UserProfile = () => {
                           {cvView.kind === "none"
                             ? `${firstName} has not uploaded a CV yet. Invite them to apply for one of your jobs. Or message them directly here.`
                             : cvView.kind === "blurred"
-                              ? `You can read ${firstName}'s CV above. Only their phone and email are hidden. Invite them to apply and the contact details become visible. Or message them directly here.`
+                              ? `You see ${firstName}'s CV above without phone and email. Invite them to apply to see the full CV with contact details. Or message them directly here.`
                               : `Invite ${firstName} to apply to see their phone and email. Or message them directly here.`}
                         </p>
                         <Button

@@ -82,7 +82,7 @@ export const LANDING_FAQS: LandingFaq[] = [
   },
   {
     q: "Who sees my CV?",
-    a: "People can read your CV, contact details hidden. Applying shows your full CV. Withdrawal or rejection hides them again. Signed-out visitors see no CV.",
+    a: "Others see your CV without phone and email. Only an employer you apply to sees your full CV with contact details.",
   },
   {
     q: "How do I delete my account?",

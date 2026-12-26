@@ -36,15 +36,11 @@ describe("landing content (Step 3.5)", () => {
     // Video is optional; sign-up is CV-first.
     expect(byQ["Do I have to record a video?"]).toMatch(/optional/i);
     expect(byQ["Do I have to record a video?"]).toMatch(/CV/);
-    // CV preview model (2026-12-20): signed-in employers see the CV
-    // with contact details hidden; applying shows the full CV;
-    // withdrawal or rejection hides them again; signed-out visitors
-    // see no CV.
-    expect(byQ["Who sees my CV?"]).toMatch(/people can read your CV/i);
-    expect(byQ["Who sees my CV?"]).toMatch(/contact details hidden/i);
-    expect(byQ["Who sees my CV?"]).toMatch(/applying shows your full CV/i);
-    expect(byQ["Who sees my CV?"]).toMatch(/withdrawal or rejection/i);
-    expect(byQ["Who sees my CV?"]).toMatch(/signed-out visitors see no CV/i);
+    // Muhammad approved this exact CV visibility wording
+    // 2026-12-26. Withdrawal and signed-out details stay in Privacy.
+    expect(byQ["Who sees my CV?"]).toBe("Others see your CV without phone and email. Only an employer you apply to sees your full CV with contact details.");
+    
+    
     expect(byQ["Who sees my CV?"]).not.toMatch(/only employers you apply to/i);
     // Step 1.4: deletion lives in Settings.
     expect(byQ["How do I delete my account?"]).toMatch(/Settings/);

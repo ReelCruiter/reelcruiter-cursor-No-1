@@ -33,22 +33,22 @@ export function cvSignupEncouragementCopy(): string {
  */
 export function cvIntroCopy(paywallEnabled: boolean): string {
   return paywallEnabled
-    ? "People can read your CV. Your phone and email stay hidden until an employer unlocks them."
-    : "People can read your CV. Your phone and email stay hidden.";
+    ? "Others see your CV without phone and email."
+    : "Others see your CV without phone and email.";
 }
 
 /** Explainer shown while the candidate previews the public CV view. */
 export function publicCvPreviewCopy(paywallEnabled: boolean): string {
   return paywallEnabled
-    ? "This is how others see your CV. Your phone and email are hidden. An employer can see them after unlocking your contact details."
-    : "This is how others see your CV. Your phone and email are hidden. Only an employer you apply to can see them.";
+    ? "Others see your CV without phone and email. An employer sees your full CV with contact details only after unlocking them."
+    : "Others see your CV without phone and email. Only an employer you apply to sees your full CV with contact details.";
 }
 
 /** Explainer shown while the candidate previews their full CV. */
 export function fullCvPreviewCopy(paywallEnabled: boolean): string {
   return paywallEnabled
-    ? "This is your full CV. An employer sees it like this only after unlocking your contact details."
-    : "This is your full CV. Only you see it like this.";
+    ? "This is your full CV with contact details. An employer sees it like this only after unlocking them."
+    : "This is your full CV with contact details. Only an employer you apply to sees it like this.";
 }
 
 /** Preview button label follows the selected CV view. */
