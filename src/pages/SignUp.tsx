@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import { formatAuthError, oauthEnabled } from "@/lib/authErrors";
 import { AGE_GATE_COPY, checkDateOfBirth } from "@/lib/ageGate";
+import { rememberVerifyEmail } from "@/lib/verifyEmail";
 import { toast } from "sonner";
 
 const SignUp = () => {
@@ -54,8 +55,9 @@ const SignUp = () => {
       window.location.replace("/onboarding");
       return;
     }
+    rememberVerifyEmail(email);
     toast.success("We sent a link to your email");
-    navigate("/verify-email");
+    navigate("/verify-email", { state: { email } });
   };
 
   const handleOAuthSignUp = async (provider: "google" | "apple") => {

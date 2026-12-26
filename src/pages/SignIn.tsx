@@ -8,6 +8,8 @@ import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import { clearAuthStorage, useAuth } from "@/lib/authCache";
 import { formatAuthError, oauthEnabled } from "@/lib/authErrors";
+import ResendConfirmationButton from "@/components/ResendConfirmationButton";
+import { isEmailNotConfirmed, rememberVerifyEmail } from "@/lib/verifyEmail";
 import { noteAuthLanding } from "@/lib/tabNavigation";
 import { postLoginReturnPath } from "@/lib/modeSwitch";
 import { toast } from "sonner";
@@ -36,6 +38,7 @@ const SignIn = () => {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [unconfirmedEmail, setUnconfirmedEmail] = useState("");
   const { ready, userId } = useAuth();
   const location = useLocation();
   const returnPath = resolveReturnPath(
@@ -58,6 +61,10 @@ const SignIn = () => {
       await clearAuthStorage();
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) {
+        if (isEmailNotConfirmed(error)) {
+          rememberVerifyEmail(email);
+          setUnconfirmedEmail(email);
+        }
         toast.error(formatAuthError(error));
         return;
       }
@@ -136,6 +143,19 @@ const SignIn = () => {
         <Link to="/forgot-password" className="block text-sm font-semibold text-primary hover:underline">
           Forgot password?
         </Link>
+
+        {unconfirmedEmail && (
+          <div className="rounded-xl border border-border bg-muted/40 p-4 text-center space-y-3">
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              Please confirm your email first. We sent a link to{" "}
+              <span className="font-semibold text-foreground break-all">
+                {unconfirmedEmail}
+              </span>
+              . Tap the link, then sign in. No email? Check spam.
+            </p>
+            <ResendConfirmationButton email={unconfirmedEmail} />
+          </div>
+        )}
 
         <Button type="submit" disabled={loading} className="w-full h-12 rounded-full text-base font-semibold">
           {loading ? "Signing in…" : "Sign in"}
