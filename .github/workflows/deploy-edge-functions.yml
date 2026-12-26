@@ -76,9 +76,9 @@ jobs:
             echo "Deploying $fn ..."
             if [ "$fn" = "analyze-resume" ]; then
               # Verify JWT stays OFF for analyze-resume. Do not remove.
-              supabase functions deploy "$fn" --project-ref "$PROJECT_REF" --no-verify-jwt
+              supabase functions deploy "$fn" --project-ref "$PROJECT_REF" --yes --no-verify-jwt
             else
-              supabase functions deploy "$fn" --project-ref "$PROJECT_REF"
+              supabase functions deploy "$fn" --project-ref "$PROJECT_REF" --yes
             fi
           done
           echo "Done. Deployed: $TARGETS"
