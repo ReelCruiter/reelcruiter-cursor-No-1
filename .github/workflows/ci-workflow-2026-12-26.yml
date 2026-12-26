@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      # Lint passes with 0 errors. The warning cap is the 2026-12-26
+      # baseline (99 pre-existing `any`, 12 react-refresh, 2
+      # exhaustive-deps): new warnings fail CI, and the cap should
+      # be lowered as the baseline is burned down. See eslint.config.js.
+      - name: Lint
+        run: npm run lint -- --max-warnings 113
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
