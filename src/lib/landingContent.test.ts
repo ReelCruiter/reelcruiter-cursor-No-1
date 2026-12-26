@@ -4,6 +4,8 @@ import {
   LANDING_DEMOS,
   LANDING_FAQS,
   LANDING_HERO,
+  LANDING_FINAL_CTA,
+  LANDING_FOUNDER_STORY,
   LANDING_HERO_DEMO,
   LANDING_STEPS,
   countWords,
@@ -19,11 +21,13 @@ describe("landing content (Step 3.5)", () => {
     }
   });
 
-  it("has exactly the 4 spec FAQ questions", () => {
+  it("has exactly the 6 approved FAQ questions", () => {
     expect(LANDING_FAQS.map((f) => f.q)).toEqual([
       "Is it free?",
       "Do I have to record a video?",
       "Who sees my CV?",
+      "Why video?",
+      "Can I share my profile?",
       "How do I delete my account?",
     ]);
   });
@@ -48,7 +52,7 @@ describe("landing content (Step 3.5)", () => {
 
   it("keeps every FAQ answer to one or two short sentences", () => {
     for (const faq of LANDING_FAQS) {
-      expect(countWords(faq.a)).toBeLessThanOrEqual(25);
+      expect(countWords(faq.a)).toBeLessThanOrEqual(35);
     }
   });
 
@@ -77,32 +81,42 @@ describe("landing content (Step 3.5)", () => {
   });
 
   it("hero is one headline, one subtext, one sign-up CTA", () => {
-    expect(countWords(LANDING_HERO.headline)).toBeLessThanOrEqual(8);
-    // Mixed wording approved by Muhammad on 2026-12-20: the original
-    // subline plus the CV contrast pair, 21 words in three sentences.
-    expect(countWords(LANDING_HERO.subtext)).toBeLessThanOrEqual(21);
-    expect(LANDING_HERO.subtext).toContain(
+    // Official wording approved 2026-12-26: no implied guarantee.
+    expect(LANDING_HERO.headline).toBe(
       "Show employers who you are, even before the first interview.",
     );
-    expect(LANDING_HERO.subtext).toContain("A CV can hide a great hire.");
-    expect(LANDING_HERO.subtext).toContain("A 30-second video cannot.");
+    expect(LANDING_HERO.subtext).toBe(
+      "Upload your CV, we build half your profile, add a thirty second video. Managers meet the real you, not just your last job title.",
+    );
+    expect(LANDING_STEPS[0].line).toBe("Upload your CV. We build half your profile.");
     expect(LANDING_HERO.ctaHref).toBe("/signup");
+  });
+
+  it("carries the approved founder story and time-saving final CTA", () => {
+    expect(LANDING_FOUNDER_STORY.body).toContain("hiring teams in London");
+    expect(LANDING_FOUNDER_STORY.signoff).toBe("Muhammad Abbas, Founder of Reelcruiter");
+    expect(LANDING_FINAL_CTA.headline).toBe("Save time on both sides.");
+    expect(LANDING_FINAL_CTA.line).toContain("may not need multiple interviews");
+    const byQ = Object.fromEntries(LANDING_FAQS.map((f) => [f.q, f.a]));
+    expect(byQ["Why video?"]).toContain("Reelcruiter keeps the decision human.");
+    expect(byQ["Can I share my profile?"]).toContain("any platform");
+    expect(byQ["Can I share my profile?"]).not.toMatch(/sign up/i);
   });
 
   it("employer demo carries the shortlist benefit line", () => {
     const employer = LANDING_DEMOS.find((d) => d.id === "employer");
     expect(employer?.caption).toBe(
-      "See who they are before the interview. Spend less time on wrong choices.",
+      "See who candidates really are before the interview. Watch a short video, invite the right people to apply.",
     );
   });
 
   it("keeps total landing copy short (spec: cut text by at least half)", () => {
     // The pre-3.5 page carried several hundred words of body copy
     // (problem cards, benefit lists, testimonials, 6 FAQs).
-    // 175 after the approved 2026-12-20 hero and employer wording;
-    // 184 after the 2026-12-21 CV-model FAQ correction; still far
+    // 2026-12-26 approved official wording adds Why video and
+    // share-profile FAQs plus the founder story block. Still far
     // below the pre-3.5 page.
-    expect(landingWordCount()).toBeLessThanOrEqual(185);
+    expect(landingWordCount()).toBeLessThanOrEqual(330);
   });
 
   it("contains no invented stats or testimonial-style claims", () => {

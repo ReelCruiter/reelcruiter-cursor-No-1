@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Layout from "@/components/Layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import ResumeUploadBlock from "@/components/ResumeUploadBlock";
 import { cvSignupEncouragementCopy } from "@/lib/resumeCopy";
+import { dispatchWelcomeEmail } from "@/lib/notificationEmail";
 import { supabase } from "@/integrations/supabase/client";
 import { awaitCurrentUserId } from "@/lib/authCache";
 import { useProfileStore } from "@/lib/profileStore";
@@ -23,6 +24,7 @@ export default function Onboarding() {
   const [cvUploading, setCvUploading] = useState(false);
   const [loading, setLoading] = useState(false);
 
+  const welcomeRequested = useRef(false);
   const profile = useProfileStore((s) => s.profile);
   const loadProfileFromDb = useProfileStore((s) => s.loadProfileFromDb);
   const loadMyExperiencesFromDb = useProfileStore((s) => s.loadMyExperiencesFromDb);
@@ -31,6 +33,14 @@ export default function Onboarding() {
   const totalSteps = isJobSeeker ? 4 : 3;
   const aboutStep = isJobSeeker ? 3 : 2;
   const videoStep = isJobSeeker ? 4 : 3;
+
+  // One welcome email after sign-up. The edge function claims it
+  // once per account, so revisiting onboarding cannot resend it.
+  useEffect(() => {
+    if (welcomeRequested.current) return;
+    welcomeRequested.current = true;
+    void dispatchWelcomeEmail();
+  }, []);
 
   useEffect(() => {
     (async () => {
@@ -144,18 +154,20 @@ export default function Onboarding() {
         {step === 1 && (
           <div className="space-y-6">
             <p className="text-muted-foreground leading-relaxed">
-              You're joining a video first hiring platform. A strong profile helps employers and
-              candidates find the right match faster.
+              {isJobSeeker
+                ? "Show employers who you are, even before the first interview. Upload your CV, we build half your profile, then add a thirty second video."
+                : "See who candidates really are before the interview. Post your job, watch short candidate videos, and invite the right people to apply."}
             </p>
             <ul className="space-y-3">
               {(isJobSeeker
                 ? [
-                    "Upload your CV to fill in your profile",
+                    "Upload your CV, we build half your profile",
                     "Complete a short profile",
                     "Record or upload your first video",
                     "Explore jobs on your feed",
                   ]
                 : [
+                    "Post your job",
                     "Complete a short profile",
                     "Record or upload your first video",
                     "Explore talent on your feed",
@@ -236,7 +248,7 @@ export default function Onboarding() {
               </p>
             )}
             <div className="space-y-1.5">
-              <Label htmlFor="bio">Professional bio</Label>
+              <Label htmlFor="bio">About you</Label>
               <Textarea
                 id="bio"
                 value={bio}
