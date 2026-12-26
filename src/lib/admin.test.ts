@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import {
   checkIsAdmin,
   isAdminEmail,
+  matchesTicketFilter,
   plainStatus,
   setUserBlocked,
   withoutNewColumns,
@@ -22,6 +23,17 @@ describe("admin allowlist", () => {
     expect(withoutNewColumns("id,name,email,subject,message,status,created_at"))
       .toBe("id,name,email,subject,message,created_at");
     expect(withoutNewColumns("id,job_title,city")).toBe("id,job_title,city");
+  });
+  it("ticket filter matches open tickets whatever the casing", () => {
+    // Regression 2026-12-26: filter state started as "open" while
+    // plainStatus returns "Open", so Open only showed nothing.
+    expect(matchesTicketFilter("open", "Open")).toBe(true);
+    expect(matchesTicketFilter("open", "open")).toBe(true);
+    expect(matchesTicketFilter(null, "Open")).toBe(true);
+    expect(matchesTicketFilter("done", "Open")).toBe(false);
+    expect(matchesTicketFilter("done", "Done")).toBe(true);
+    expect(matchesTicketFilter("open", "all")).toBe(true);
+    expect(matchesTicketFilter("done", "all")).toBe(true);
   });
   it("plain status words", () => {
     expect(plainStatus("pending")).toBe("Open");

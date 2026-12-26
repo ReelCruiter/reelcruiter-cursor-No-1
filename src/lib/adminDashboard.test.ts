@@ -201,4 +201,15 @@ describe("admin dashboard wiring guards", () => {
     expect(fn).toContain("admin_reply");
     expect(fn).toContain("admin_has_permission");
   });
+
+  it("support filter starts on Open and reply text shows in the ticket", () => {
+    const src = readFileSync("src/pages/Admin.tsx", "utf8");
+    expect(src).toContain('useState<TicketStatusFilter>("Open")');
+    expect(src).not.toContain('useState("open")');
+    expect(src).toContain("matchesTicketFilter(m.status, supportFilter)");
+    expect(src).toContain("Your reply");
+    expect(src).toContain("{m.admin_notes}");
+    const fn = readFileSync("supabase/functions/submit-support/index.ts", "utf8");
+    expect(fn).toContain("admin_notes: savedReply");
+  });
 });
