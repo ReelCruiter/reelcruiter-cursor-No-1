@@ -12,6 +12,30 @@ ALTER TYPE public.notification_type ADD VALUE IF NOT EXISTS 'system';
 
 BEGIN;
 
+-- A wrong version of this migration was entered by hand on
+-- 2026-12-26 and created admin_* functions with different return
+-- types and possibly different argument types, so CREATE OR
+-- REPLACE fails (42P13, e.g. admin_list_admins) or would leave
+-- stray overloads behind. Drop every public.admin_* function,
+-- whatever its signature, before recreating them all below.
+-- CASCADE only removes admin policies that call
+-- admin_has_permission(); those policies are recreated at the
+-- end of this file. public.is_admin() is not an admin_* name
+-- and is left alone, so user policies using it stay intact.
+DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN
+    SELECT p.oid::regprocedure AS sig
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public'
+      AND p.proname LIKE 'admin\_%'
+  LOOP
+    EXECUTE format('DROP FUNCTION IF EXISTS %s CASCADE', r.sig);
+  END LOOP;
+END $$;
+
 ALTER TABLE public.support_messages
   ADD COLUMN IF NOT EXISTS admin_notes text;
 ALTER TABLE public.support_messages
