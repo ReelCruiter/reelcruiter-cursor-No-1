@@ -304,3 +304,98 @@ describe("Gabriella-format CV regression (2026-12-25, synthetic)", () => {
     });
   });
 });
+
+describe("messy real-world CV shapes (2026-12-26 audit)", () => {
+  it("emoji headings still split sections", () => {
+    const parsed = parseResumeText(
+      [
+        "Lotte Jansen",
+        "Amsterdam, Netherlands",
+        "💼 Work Experience",
+        "Barista - Cafe Lotte, Amsterdam | 2022 - Present",
+        "🛠 Skills:",
+        "Espresso, Latte art, Cash handling",
+        "🌍 Languages",
+        "Dutch, English",
+      ].join("\n"),
+    );
+    expect(parsed.experiences).toHaveLength(1);
+    expect(parsed.skills).toContain("Espresso");
+    expect(parsed.languages).toContain("Dutch");
+  });
+
+  it("Europass headings, mother tongue and CEFR grid", () => {
+    const parsed = parseResumeText(
+      [
+        "Magdalena Zielinska",
+        "Warszawa, Polska",
+        "Work experience",
+        "Waitress - Restauracja Stare Miasto, Warszawa | 2020 - Present",
+        "Mother tongue(s)",
+        "Polish",
+        "Other language(s)",
+        "English | B2 | B2 | B1",
+        "Dutch | A2 | A2 | A1",
+        "Digital skills",
+        "Microsoft Office, POS systems",
+      ].join("\n"),
+    );
+    expect(parsed.experiences).toHaveLength(1);
+    expect(parsed.languages).toContain("Polish");
+    expect(parsed.languages).toContain("English");
+    expect(parsed.skills.join(" ")).toContain("Microsoft Office");
+  });
+
+  it("non-standard headings", () => {
+    const parsed = parseResumeText(
+      [
+        "Sam Vos",
+        "Utrecht, Netherlands",
+        "My journey",
+        "Waiter - Cafe Sam, Utrecht | 2021 - Present",
+        "What I do best",
+        "Guest service, Teamwork",
+      ].join("\n"),
+    );
+    expect(parsed.experiences).toHaveLength(1);
+    expect(parsed.skills).toContain("Guest service");
+  });
+
+  it("skill bars, stars and percent ratings are stripped", () => {
+    const parsed = parseResumeText(
+      [
+        "Eva Klein",
+        "Skills",
+        "Espresso ●●●●○",
+        "Latte art ★★★★☆",
+        "Cash handling 90%",
+        "Teamwork 4/5",
+      ].join("\n"),
+    );
+    expect(parsed.skills).toContain("Espresso");
+    expect(parsed.skills).toContain("Latte art");
+    expect(parsed.skills.join(" ")).not.toMatch(/[●★%]|\d\/\d/);
+  });
+
+  it("since/from and open-ended employment dates", () => {
+    const parsed = parseResumeText(
+      [
+        "Lotte Jansen",
+        "Work Experience",
+        "Barista - Cafe Lotte, Amsterdam | since 2022",
+        "Waitress - Cafe Eva, Amsterdam | Jan 2020 to date",
+      ].join("\n"),
+    );
+    expect(parsed.experiences).toHaveLength(2);
+    expect(parsed.experiences[0].isCurrent).toBe(true);
+    expect(parsed.experiences[0].startDate).toBe("2022-01");
+  });
+
+  it("city before postcode in the header", () => {
+    const parsed = parseResumeText(
+      "Lotte Jansen\nAmsterdam 1011 AB\nlotte@example.com",
+    );
+    expect(parsed.city).toBe("Amsterdam");
+    expect(parsed.country).toBe("Netherlands");
+  });
+});

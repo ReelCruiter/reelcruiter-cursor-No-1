@@ -1,10 +1,6 @@
 import { useEffect, useState } from "react";
-import { Mail, Phone } from "lucide-react";
-import {
-  loadResumeContact,
-  phoneHref,
-  type ResumeContact,
-} from "@/lib/resumeContact";
+import { Globe, Mail, MessageCircle, Phone } from "lucide-react";
+import { loadResumeContact, type ResumeContact } from "@/lib/resumeContact";
 
 /**
  * Phone/email unlocked after the candidate applies (pilot rule).
@@ -17,29 +13,46 @@ const UnlockedCvContact = ({
   url,
   fileName,
   candidateFirstName,
+  regionHint,
 }: {
   url: string;
   fileName: string;
   candidateFirstName: string;
+  /** Candidate profile location, e.g. "Amsterdam, Netherlands". */
+  regionHint?: string | null;
 }) => {
   const [contact, setContact] = useState<ResumeContact | null>(null);
 
   useEffect(() => {
     let live = true;
     setContact(null);
-    loadResumeContact(url, fileName)
+    loadResumeContact(url, fileName, regionHint)
       .then((result) => {
         if (live) setContact(result);
       })
       .catch(() => {
-        if (live) setContact({ email: null, phone: null });
+        if (live)
+          setContact({
+            email: null,
+            phone: null,
+            phones: [],
+            linkedin: null,
+            whatsappUrl: null,
+          });
       });
     return () => {
       live = false;
     };
-  }, [url, fileName]);
+  }, [url, fileName, regionHint]);
 
-  if (!contact || (!contact.email && !contact.phone)) return null;
+  if (
+    !contact ||
+    (!contact.email && contact.phones.length === 0 && !contact.linkedin)
+  )
+    return null;
+
+  const linkClass =
+    "inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline break-all";
 
   return (
     <section
@@ -54,22 +67,38 @@ const UnlockedCvContact = ({
         unlocked.
       </p>
       <div className="mt-3 flex flex-col gap-2">
-        {contact.phone && (
-          <a
-            href={phoneHref(contact.phone)}
-            className="inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline break-all"
-          >
+        {contact.phones.map((phone) => (
+          <a key={phone.e164} href={phone.href} className={linkClass}>
             <Phone className="w-4 h-4 shrink-0" />
-            {contact.phone}
+            {phone.display}
+          </a>
+        ))}
+        {contact.whatsappUrl && (
+          <a
+            href={contact.whatsappUrl}
+            target="_blank"
+            rel="noreferrer"
+            className={linkClass}
+          >
+            <MessageCircle className="w-4 h-4 shrink-0" />
+            WhatsApp
           </a>
         )}
         {contact.email && (
-          <a
-            href={`mailto:${contact.email}`}
-            className="inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline break-all"
-          >
+          <a href={`mailto:${contact.email}`} className={linkClass}>
             <Mail className="w-4 h-4 shrink-0" />
             {contact.email}
+          </a>
+        )}
+        {contact.linkedin && (
+          <a
+            href={contact.linkedin}
+            target="_blank"
+            rel="noreferrer"
+            className={linkClass}
+          >
+            <Globe className="w-4 h-4 shrink-0" />
+            LinkedIn profile
           </a>
         )}
       </div>
