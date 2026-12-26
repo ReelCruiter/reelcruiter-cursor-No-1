@@ -7,9 +7,12 @@ import {
 import { videoAccessState } from "./videoAccess";
 
 describe("classifyMediaErrorCode", () => {
-  it("decode and src-not-supported errors are unsupported (codec)", () => {
+  it("only decode errors are unsupported (codec)", () => {
     expect(classifyMediaErrorCode(3)).toBe("unsupported"); // MEDIA_ERR_DECODE
-    expect(classifyMediaErrorCode(4)).toBe("unsupported"); // MEDIA_ERR_SRC_NOT_SUPPORTED
+  });
+
+  it("src-not-supported is retryable (expired/wrong signed URL also fires code 4)", () => {
+    expect(classifyMediaErrorCode(4)).toBe("retryable"); // MEDIA_ERR_SRC_NOT_SUPPORTED
   });
 
   it("network errors are retryable", () => {
@@ -28,10 +31,10 @@ describe("classifyMediaErrorCode", () => {
 });
 
 describe("classifyPlayRejection", () => {
-  it("NotSupportedError means the browser cannot play this format", () => {
-    expect(classifyPlayRejection({ name: "NotSupportedError" })).toBe("unsupported");
+  it("NotSupportedError does not condemn the video (source may be expired)", () => {
+    expect(classifyPlayRejection({ name: "NotSupportedError" })).toBe("ignore");
     expect(classifyPlayRejection(new DOMException("x", "NotSupportedError"))).toBe(
-      "unsupported",
+      "ignore",
     );
   });
 

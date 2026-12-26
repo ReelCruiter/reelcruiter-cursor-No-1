@@ -2,13 +2,14 @@
  * Step 3.2 video-decode honesty: classify media failures so the player
  * can say the right thing.
  *
- * - "unsupported": the browser cannot decode this file (e.g. an HEVC
- *   phone video in a browser without an HEVC decoder). Re-signing or
- *   retrying can never fix it — show the poster and an honest
- *   "can't be played in this browser" message, and keep the video out
- *   of autoplay. (Transcoding arrives with the Phase 6 Mux pipeline.)
- * - "retryable": a network/transient failure — one automatic re-sign,
- *   then a Try again button (Step 2.1 behaviour).
+ * - "unsupported": MEDIA_ERR_DECODE only — the browser fetched the file
+ *   but cannot decode it (e.g. an HEVC phone video in a browser without
+ *   an HEVC decoder). Re-signing can never fix that; show the poster and
+ *   an honest "can't be played in this browser" message.
+ * - "retryable": network failures and MEDIA_ERR_SRC_NOT_SUPPORTED.
+ *   Browsers also fire code 4 for an expired/wrong signed URL or a
+ *   missing object, so it must get one automatic re-sign before any
+ *   honest "can't be played right now" + Try again state.
  * - "ignore": aborts and autoplay-policy rejections — not failures;
  *   the user can still tap to play.
  */
@@ -26,8 +27,9 @@ export function classifyMediaErrorCode(
 ): PlaybackFailureKind {
   switch (code) {
     case MEDIA_ERR_DECODE:
-    case MEDIA_ERR_SRC_NOT_SUPPORTED:
       return "unsupported";
+    case MEDIA_ERR_SRC_NOT_SUPPORTED:
+      return "retryable";
     case MEDIA_ERR_ABORTED:
       return "ignore";
     case MEDIA_ERR_NETWORK:
@@ -40,8 +42,10 @@ export function classifyMediaErrorCode(
 }
 
 /**
- * Classify a rejected play() promise. NotSupportedError means the
- * browser refuses this source/format outright. AbortError (a pause or
+ * Classify a rejected play() promise. NotSupportedError is ambiguous
+ * (bad/expired source as well as format), so it must not condemn the
+ * video: the media error event classifies precisely and SecureVideo
+ * re-signs once on code 4. AbortError (a pause or
  * load interrupted the play request) and NotAllowedError (autoplay
  * policy) are not failures.
  */
@@ -52,7 +56,7 @@ export function classifyPlayRejection(error: unknown): PlaybackFailureKind {
       : "";
   switch (name) {
     case "NotSupportedError":
-      return "unsupported";
+      return "ignore";
     case "AbortError":
     case "NotAllowedError":
       return "ignore";
