@@ -6,6 +6,7 @@ import { captureVideoThumbnailFrame } from "@/lib/videoPoster";
 import { expiryForNewJob } from "@/lib/jobExpiry";
 import { formatStructuredPay, type StructuredPay } from "@/lib/jobPay";
 import { recordEmployerUsage } from "@/lib/employerUsage";
+import { friendlySpamError } from "@/lib/spamLimits";
 import {
   FEED_PAGE_SIZE,
   SEARCH_MATCH_CAP,
@@ -320,7 +321,7 @@ export async function uploadPostVideo(file: File, userId: string): Promise<{ url
   const { error } = await supabase.storage
     .from("post-videos")
     .upload(path, file, { contentType, upsert: false });
-  if (error) return { url: null, error: error.message };
+  if (error) return { url: null, error: friendlySpamError(error, "Video upload failed") };
   // Step 1.2: store the storage path; playback signs it on demand.
   return { url: path, error: null };
 }
@@ -423,7 +424,7 @@ export async function createPost(input: CreatePostInput): Promise<{ id: string |
       .select("id")
       .single());
   }
-  if (error) return { id: null, error: error.message };
+  if (error) return { id: null, error: friendlySpamError(error, "Could not post") };
   input.onUploadProgress?.completeStage();
   // Step 4.3 (silent): count the job for future plan limits. The
   // count is fire-and-forget and never blocks posting.
@@ -510,7 +511,7 @@ export async function createFeedPost(
     })
     .select("id")
     .single();
-  if (error) return { id: null, error: error.message };
+  if (error) return { id: null, error: friendlySpamError(error, "Could not post") };
   input.onUploadProgress?.completeStage();
   return { id: data.id, error: null };
 }
@@ -565,7 +566,7 @@ export async function createWorkplaceVideo(
     })
     .select("id")
     .single();
-  if (error) return { id: null, error: error.message };
+  if (error) return { id: null, error: friendlySpamError(error, "Could not post") };
   input.onUploadProgress?.completeStage();
   return { id: data.id, error: null };
 }

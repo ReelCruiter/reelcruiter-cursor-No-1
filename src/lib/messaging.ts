@@ -10,6 +10,7 @@ import {
 import { canUseEmployerFeature, employerChatReplyAllowed } from "@/lib/entitlements";
 import { recordEmployerUsage } from "@/lib/employerUsage";
 import { hasActiveApplication } from "@/lib/profileFields";
+import { friendlySpamError } from "@/lib/spamLimits";
 import {
   isVideoFile,
   prepareVideoAttachment,
@@ -189,7 +190,7 @@ export async function getOrCreateConversation(
         return { id: existingId, error: null };
       }
     }
-    return { id: null, error: error.message };
+    return { id: null, error: friendlySpamError(error, "Could not start this conversation") };
   }
   if (isOutreach) recordEmployerUsage("outreach_sent");
   return { id: data.id, error: null };
@@ -687,7 +688,7 @@ export function useConversationMessages(
 
       if (error || !data) {
         setMessages((prev) => prev.filter((m) => m.id !== tempId));
-        return { error: error?.message ?? "Failed to send" };
+        return { error: friendlySpamError(error, "Failed to send") };
       }
 
       seenIds.current.add(data.id);
@@ -751,7 +752,7 @@ export function useConversationMessages(
       const { error: upErr } = await supabase.storage
         .from("chat-attachments")
         .upload(path, uploadFile, { contentType, upsert: false });
-      if (upErr) return { error: upErr.message };
+      if (upErr) return { error: friendlySpamError(upErr, "Upload failed") };
 
       const isImage = uploadFile.type.startsWith("image/");
       const preview = isVideo
@@ -775,7 +776,7 @@ export function useConversationMessages(
         })
         .select("*")
         .single();
-      if (error || !data) return { error: error?.message ?? "Failed to send" };
+      if (error || !data) return { error: friendlySpamError(error, "Failed to send") };
 
       seenIds.current.add(data.id);
       setMessages((prev) => [...prev, data as ChatMessage]);
