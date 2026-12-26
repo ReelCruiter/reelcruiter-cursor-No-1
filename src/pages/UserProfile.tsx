@@ -561,6 +561,7 @@ const UserProfile = () => {
                 url={cvView.ref}
                 fileName={resumeFileName(cvView.ref)}
                 candidateFirstName={candidateFirstName(profile?.full_name || displayName)}
+                regionHint={[displayCity, displayCountry].filter(Boolean).join(", ") || null}
               />
             )}
           </>

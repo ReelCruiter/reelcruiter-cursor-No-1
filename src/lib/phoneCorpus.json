@@ -1,0 +1,998 @@
+{
+  "version": "2026-12-26",
+  "purpose": "Reelcruiter CV phone extraction corpus; fictional/example numbers only",
+  "cases": [
+    {
+      "id": "P001",
+      "text": "+31 6 1234 5678",
+      "expected_e164": "+31612345678",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": ""
+    },
+    {
+      "id": "P002",
+      "text": "+31-6-1234-5678",
+      "expected_e164": "+31612345678",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": ""
+    },
+    {
+      "id": "P003",
+      "text": "+31.6.1234.5678",
+      "expected_e164": "+31612345678",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": ""
+    },
+    {
+      "id": "P004",
+      "text": "+31 (6) 1234 5678",
+      "expected_e164": "+31612345678",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": ""
+    },
+    {
+      "id": "P005",
+      "text": "+31(0)6 1234 5678",
+      "expected_e164": "+31612345678",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": ""
+    },
+    {
+      "id": "P006",
+      "text": "+31 (0) 6-12345678",
+      "expected_e164": "+31612345678",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": ""
+    },
+    {
+      "id": "P007",
+      "text": "0031 6 1234 5678",
+      "expected_e164": "+31612345678",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": ""
+    },
+    {
+      "id": "P008",
+      "text": "0031(0)6 1234 5678",
+      "expected_e164": "+31612345678",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": ""
+    },
+    {
+      "id": "P009",
+      "text": "0031612345678",
+      "expected_e164": "+31612345678",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": ""
+    },
+    {
+      "id": "P010",
+      "text": "+31612345678",
+      "expected_e164": "+31612345678",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": ""
+    },
+    {
+      "id": "P011",
+      "text": "06 1234 5678",
+      "expected_e164": "+31612345678",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": ""
+    },
+    {
+      "id": "P012",
+      "text": "06-12345678",
+      "expected_e164": "+31612345678",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": ""
+    },
+    {
+      "id": "P013",
+      "text": "0612345678",
+      "expected_e164": "+31612345678",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": ""
+    },
+    {
+      "id": "P014",
+      "text": "(06) 1234 5678",
+      "expected_e164": "+31612345678",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": ""
+    },
+    {
+      "id": "P015",
+      "text": "06 / 1234 5678",
+      "expected_e164": "+31612345678",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": ""
+    },
+    {
+      "id": "P016",
+      "text": "06 12 34 56 78",
+      "expected_e164": "+31612345678",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": ""
+    },
+    {
+      "id": "P017",
+      "text": "Phone: +31 6 1234 5678",
+      "expected_e164": "+31612345678",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": "label/header"
+    },
+    {
+      "id": "P018",
+      "text": "Mobiel: 06 1234 5678",
+      "expected_e164": "+31612345678",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": "label/header"
+    },
+    {
+      "id": "P019",
+      "text": "Telefoon 06-12345678",
+      "expected_e164": "+31612345678",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": "label/header"
+    },
+    {
+      "id": "P020",
+      "text": "WhatsApp: +31 6 1234 5678",
+      "expected_e164": "+31612345678",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": "label/header"
+    },
+    {
+      "id": "P021",
+      "text": "☎ +31 6 1234 5678",
+      "expected_e164": "+31612345678",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": "label/header"
+    },
+    {
+      "id": "P022",
+      "text": "📱 06 1234 5678",
+      "expected_e164": "+31612345678",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": "label/header"
+    },
+    {
+      "id": "P023",
+      "text": "lotte.test@example.com | +31 6 1234 5678",
+      "expected_e164": "+31612345678",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": "label/header"
+    },
+    {
+      "id": "P024",
+      "text": "+31 6 1234 5678 • Amsterdam",
+      "expected_e164": "+31612345678",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": "label/header"
+    },
+    {
+      "id": "P025",
+      "text": "+31 20 123 4567",
+      "expected_e164": "+31201234567",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": ""
+    },
+    {
+      "id": "P026",
+      "text": "020 123 4567",
+      "expected_e164": "+31201234567",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": ""
+    },
+    {
+      "id": "P027",
+      "text": "(020) 123-4567",
+      "expected_e164": "+31201234567",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": ""
+    },
+    {
+      "id": "P028",
+      "text": "+48 512 345 678",
+      "expected_e164": "+48512345678",
+      "tier": "extract",
+      "region_hint": "PL",
+      "note": ""
+    },
+    {
+      "id": "P029",
+      "text": "+48-512-345-678",
+      "expected_e164": "+48512345678",
+      "tier": "extract",
+      "region_hint": "PL",
+      "note": ""
+    },
+    {
+      "id": "P030",
+      "text": "+48 512345678",
+      "expected_e164": "+48512345678",
+      "tier": "extract",
+      "region_hint": "PL",
+      "note": ""
+    },
+    {
+      "id": "P031",
+      "text": "0048 512 345 678",
+      "expected_e164": "+48512345678",
+      "tier": "extract",
+      "region_hint": "PL",
+      "note": ""
+    },
+    {
+      "id": "P032",
+      "text": "0048512345678",
+      "expected_e164": "+48512345678",
+      "tier": "extract",
+      "region_hint": "PL",
+      "note": ""
+    },
+    {
+      "id": "P033",
+      "text": "512 345 678",
+      "expected_e164": "+48512345678",
+      "tier": "extract",
+      "region_hint": "PL",
+      "note": ""
+    },
+    {
+      "id": "P034",
+      "text": "512-345-678",
+      "expected_e164": "+48512345678",
+      "tier": "extract",
+      "region_hint": "PL",
+      "note": ""
+    },
+    {
+      "id": "P035",
+      "text": "512345678",
+      "expected_e164": "+48512345678",
+      "tier": "extract",
+      "region_hint": "PL",
+      "note": ""
+    },
+    {
+      "id": "P036",
+      "text": "(+48) 512 345 678",
+      "expected_e164": "+48512345678",
+      "tier": "extract",
+      "region_hint": "PL",
+      "note": ""
+    },
+    {
+      "id": "P037",
+      "text": "Telefon: 512 345 678",
+      "expected_e164": "+48512345678",
+      "tier": "extract",
+      "region_hint": "PL",
+      "note": "Polish label"
+    },
+    {
+      "id": "P038",
+      "text": "Numer telefonu: +48 512 345 678",
+      "expected_e164": "+48512345678",
+      "tier": "extract",
+      "region_hint": "PL",
+      "note": "Polish label"
+    },
+    {
+      "id": "P039",
+      "text": "Telefon komórkowy 512-345-678",
+      "expected_e164": "+48512345678",
+      "tier": "extract",
+      "region_hint": "PL",
+      "note": "Polish label"
+    },
+    {
+      "id": "P040",
+      "text": "Kom. 512 345 678",
+      "expected_e164": "+48512345678",
+      "tier": "extract",
+      "region_hint": "PL",
+      "note": "Polish label"
+    },
+    {
+      "id": "P041",
+      "text": "+48 22 123 45 67",
+      "expected_e164": "+48221234567",
+      "tier": "extract",
+      "region_hint": "PL",
+      "note": ""
+    },
+    {
+      "id": "P042",
+      "text": "22 123 45 67",
+      "expected_e164": "+48221234567",
+      "tier": "extract",
+      "region_hint": "PL",
+      "note": ""
+    },
+    {
+      "id": "P043",
+      "text": "+44 7700 900123",
+      "expected_e164": "+447700900123",
+      "tier": "extract",
+      "region_hint": "GB",
+      "note": ""
+    },
+    {
+      "id": "P044",
+      "text": "+44-7700-900123",
+      "expected_e164": "+447700900123",
+      "tier": "extract",
+      "region_hint": "GB",
+      "note": ""
+    },
+    {
+      "id": "P045",
+      "text": "+44(0)7700 900123",
+      "expected_e164": "+447700900123",
+      "tier": "extract",
+      "region_hint": "GB",
+      "note": ""
+    },
+    {
+      "id": "P046",
+      "text": "0044 7700 900123",
+      "expected_e164": "+447700900123",
+      "tier": "extract",
+      "region_hint": "GB",
+      "note": ""
+    },
+    {
+      "id": "P047",
+      "text": "07700 900123",
+      "expected_e164": "+447700900123",
+      "tier": "extract",
+      "region_hint": "GB",
+      "note": ""
+    },
+    {
+      "id": "P048",
+      "text": "07700900123",
+      "expected_e164": "+447700900123",
+      "tier": "extract",
+      "region_hint": "GB",
+      "note": ""
+    },
+    {
+      "id": "P049",
+      "text": "(07700) 900123",
+      "expected_e164": "+447700900123",
+      "tier": "extract",
+      "region_hint": "GB",
+      "note": ""
+    },
+    {
+      "id": "P050",
+      "text": "+44 20 7946 0958",
+      "expected_e164": "+442079460958",
+      "tier": "extract",
+      "region_hint": "GB",
+      "note": ""
+    },
+    {
+      "id": "P051",
+      "text": "020 7946 0958",
+      "expected_e164": "+442079460958",
+      "tier": "extract",
+      "region_hint": "GB",
+      "note": ""
+    },
+    {
+      "id": "P052",
+      "text": "(020) 7946 0958",
+      "expected_e164": "+442079460958",
+      "tier": "extract",
+      "region_hint": "GB",
+      "note": ""
+    },
+    {
+      "id": "P053",
+      "text": "+92 301 2345678",
+      "expected_e164": "+923012345678",
+      "tier": "extract",
+      "region_hint": "PK",
+      "note": ""
+    },
+    {
+      "id": "P054",
+      "text": "+92-301-234-5678",
+      "expected_e164": "+923012345678",
+      "tier": "extract",
+      "region_hint": "PK",
+      "note": ""
+    },
+    {
+      "id": "P055",
+      "text": "+92(0)301 2345678",
+      "expected_e164": "+923012345678",
+      "tier": "extract",
+      "region_hint": "PK",
+      "note": ""
+    },
+    {
+      "id": "P056",
+      "text": "0092 301 2345678",
+      "expected_e164": "+923012345678",
+      "tier": "extract",
+      "region_hint": "PK",
+      "note": ""
+    },
+    {
+      "id": "P057",
+      "text": "0301 2345678",
+      "expected_e164": "+923012345678",
+      "tier": "extract",
+      "region_hint": "PK",
+      "note": ""
+    },
+    {
+      "id": "P058",
+      "text": "0301-2345678",
+      "expected_e164": "+923012345678",
+      "tier": "extract",
+      "region_hint": "PK",
+      "note": ""
+    },
+    {
+      "id": "P059",
+      "text": "03012345678",
+      "expected_e164": "+923012345678",
+      "tier": "extract",
+      "region_hint": "PK",
+      "note": ""
+    },
+    {
+      "id": "P060",
+      "text": "(+92) 301 2345678",
+      "expected_e164": "+923012345678",
+      "tier": "extract",
+      "region_hint": "PK",
+      "note": ""
+    },
+    {
+      "id": "P061",
+      "text": "Mobile: 0301 2345678",
+      "expected_e164": "+923012345678",
+      "tier": "extract",
+      "region_hint": "PK",
+      "note": "label"
+    },
+    {
+      "id": "P062",
+      "text": "WhatsApp +92 301 2345678",
+      "expected_e164": "+923012345678",
+      "tier": "extract",
+      "region_hint": "PK",
+      "note": "label"
+    },
+    {
+      "id": "P063",
+      "text": "+49 151 23456789",
+      "expected_e164": "+4915123456789",
+      "tier": "extract",
+      "region_hint": "DE",
+      "note": ""
+    },
+    {
+      "id": "P064",
+      "text": "0151 23456789",
+      "expected_e164": "+4915123456789",
+      "tier": "extract",
+      "region_hint": "DE",
+      "note": ""
+    },
+    {
+      "id": "P065",
+      "text": "+33 6 12 34 56 78",
+      "expected_e164": "+33612345678",
+      "tier": "extract",
+      "region_hint": "FR",
+      "note": ""
+    },
+    {
+      "id": "P066",
+      "text": "06 12 34 56 78",
+      "expected_e164": "+33612345678",
+      "tier": "extract",
+      "region_hint": "FR",
+      "note": ""
+    },
+    {
+      "id": "P067",
+      "text": "+34 612 34 56 78",
+      "expected_e164": "+34612345678",
+      "tier": "extract",
+      "region_hint": "ES",
+      "note": ""
+    },
+    {
+      "id": "P068",
+      "text": "612 34 56 78",
+      "expected_e164": "+34612345678",
+      "tier": "extract",
+      "region_hint": "ES",
+      "note": ""
+    },
+    {
+      "id": "P069",
+      "text": "+39 333 1234567",
+      "expected_e164": "+393331234567",
+      "tier": "extract",
+      "region_hint": "IT",
+      "note": ""
+    },
+    {
+      "id": "P070",
+      "text": "333 1234567",
+      "expected_e164": "+393331234567",
+      "tier": "extract",
+      "region_hint": "IT",
+      "note": ""
+    },
+    {
+      "id": "P071",
+      "text": "+39 06 12345678",
+      "expected_e164": "+390612345678",
+      "tier": "extract",
+      "region_hint": "IT",
+      "note": ""
+    },
+    {
+      "id": "P072",
+      "text": "+32 470 12 34 56",
+      "expected_e164": "+32470123456",
+      "tier": "extract",
+      "region_hint": "BE",
+      "note": ""
+    },
+    {
+      "id": "P073",
+      "text": "0470 12 34 56",
+      "expected_e164": "+32470123456",
+      "tier": "extract",
+      "region_hint": "BE",
+      "note": ""
+    },
+    {
+      "id": "P074",
+      "text": "+380 67 123 4567",
+      "expected_e164": "+380671234567",
+      "tier": "extract",
+      "region_hint": "UA",
+      "note": ""
+    },
+    {
+      "id": "P075",
+      "text": "067 123 4567",
+      "expected_e164": "+380671234567",
+      "tier": "extract",
+      "region_hint": "UA",
+      "note": ""
+    },
+    {
+      "id": "P076",
+      "text": "+40 721 234 567",
+      "expected_e164": "+40721234567",
+      "tier": "extract",
+      "region_hint": "RO",
+      "note": ""
+    },
+    {
+      "id": "P077",
+      "text": "0721 234 567",
+      "expected_e164": "+40721234567",
+      "tier": "extract",
+      "region_hint": "RO",
+      "note": ""
+    },
+    {
+      "id": "P078",
+      "text": "+91 98765 43210",
+      "expected_e164": "+919876543210",
+      "tier": "extract",
+      "region_hint": "IN",
+      "note": ""
+    },
+    {
+      "id": "P079",
+      "text": "098765 43210",
+      "expected_e164": "+919876543210",
+      "tier": "extract",
+      "region_hint": "IN",
+      "note": ""
+    },
+    {
+      "id": "P080",
+      "text": "+1 (212) 555-0123",
+      "expected_e164": "+12125550123",
+      "tier": "extract",
+      "region_hint": "US",
+      "note": ""
+    },
+    {
+      "id": "P081",
+      "text": "(212) 555-0123",
+      "expected_e164": "+12125550123",
+      "tier": "extract",
+      "region_hint": "US",
+      "note": ""
+    },
+    {
+      "id": "P082",
+      "text": "+353 87 123 4567",
+      "expected_e164": "+353871234567",
+      "tier": "extract",
+      "region_hint": "IE",
+      "note": ""
+    },
+    {
+      "id": "P083",
+      "text": "087 123 4567",
+      "expected_e164": "+353871234567",
+      "tier": "extract",
+      "region_hint": "IE",
+      "note": ""
+    },
+    {
+      "id": "P084",
+      "text": "+90 532 123 45 67",
+      "expected_e164": "+905321234567",
+      "tier": "extract",
+      "region_hint": "TR",
+      "note": ""
+    },
+    {
+      "id": "P085",
+      "text": "0532 123 45 67",
+      "expected_e164": "+905321234567",
+      "tier": "extract",
+      "region_hint": "TR",
+      "note": ""
+    },
+    {
+      "id": "P086",
+      "text": "+31 20 123 4567 ext. 89",
+      "expected_e164": "+31201234567",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": "extension 89 separate"
+    },
+    {
+      "id": "P087",
+      "text": "020 123 4567 toestel 89",
+      "expected_e164": "+31201234567",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": "Dutch extension"
+    },
+    {
+      "id": "P088",
+      "text": "+48 22 123 45 67 w. 89",
+      "expected_e164": "+48221234567",
+      "tier": "extract",
+      "region_hint": "PL",
+      "note": "Polish extension"
+    },
+    {
+      "id": "P089",
+      "text": "06 1234 5678 / 020 123 4567",
+      "expected_e164": "+31612345678",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": "prefer mobile, also landline present"
+    },
+    {
+      "id": "P090",
+      "text": "+31 6 1234 5678 / +48 512 345 678",
+      "expected_e164": "+31612345678",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": "two valid, dedupe/rank both"
+    },
+    {
+      "id": "P091",
+      "text": "＋３１ ６ １２３４ ５６７８",
+      "expected_e164": "+31612345678",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": "fullwidth digits/plus"
+    },
+    {
+      "id": "P092",
+      "text": "+31 6 1234 5678",
+      "expected_e164": "+31612345678",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": "NBSP separators"
+    },
+    {
+      "id": "P093",
+      "text": "+31 6 1234 5678",
+      "expected_e164": "+31612345678",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": "thin-space separators"
+    },
+    {
+      "id": "P094",
+      "text": "+۳۱ ۶ ۱۲۳۴ ۵۶۷۸",
+      "expected_e164": "+31612345678",
+      "tier": "extract",
+      "region_hint": "NL",
+      "note": "Persian/Arabic-Indic digits, normalize first"
+    },
+    {
+      "id": "P095",
+      "text": "512 345 678",
+      "expected_e164": "+48512345678",
+      "tier": "label-or-header-only",
+      "region_hint": null,
+      "note": "bare PL-looking, no hint"
+    },
+    {
+      "id": "P096",
+      "text": "612 34 56 78",
+      "expected_e164": "+34612345678",
+      "tier": "label-or-header-only",
+      "region_hint": null,
+      "note": "bare ES-looking, no hint"
+    },
+    {
+      "id": "P097",
+      "text": "06 12 34 56 78",
+      "expected_e164": null,
+      "tier": "ambiguous-needs-region",
+      "region_hint": null,
+      "note": "FR grouping vs NL digits; use CV country/city/language hint"
+    },
+    {
+      "id": "N001",
+      "text": "01/2020 - 12/2023",
+      "expected_e164": null,
+      "tier": "reject",
+      "region_hint": null,
+      "note": "date range"
+    },
+    {
+      "id": "N002",
+      "text": "2020-2023",
+      "expected_e164": null,
+      "tier": "reject",
+      "region_hint": null,
+      "note": "year range"
+    },
+    {
+      "id": "N003",
+      "text": "12-03-1995",
+      "expected_e164": null,
+      "tier": "reject",
+      "region_hint": null,
+      "note": "date of birth"
+    },
+    {
+      "id": "N004",
+      "text": "1995-12-25",
+      "expected_e164": null,
+      "tier": "reject",
+      "region_hint": null,
+      "note": "ISO date"
+    },
+    {
+      "id": "N005",
+      "text": "2026-02-05/06",
+      "expected_e164": null,
+      "tier": "reject",
+      "region_hint": null,
+      "note": "date false positive"
+    },
+    {
+      "id": "N006",
+      "text": "1011 AB Amsterdam",
+      "expected_e164": null,
+      "tier": "reject",
+      "region_hint": null,
+      "note": "NL postcode"
+    },
+    {
+      "id": "N007",
+      "text": "00-001 Warszawa",
+      "expected_e164": null,
+      "tier": "reject",
+      "region_hint": null,
+      "note": "PL postcode"
+    },
+    {
+      "id": "N008",
+      "text": "KvK: 12345678",
+      "expected_e164": null,
+      "tier": "reject",
+      "region_hint": null,
+      "note": "company registration"
+    },
+    {
+      "id": "N009",
+      "text": "BTW: NL123456789B01",
+      "expected_e164": null,
+      "tier": "reject",
+      "region_hint": null,
+      "note": "VAT"
+    },
+    {
+      "id": "N010",
+      "text": "BSN: 123456782",
+      "expected_e164": null,
+      "tier": "reject",
+      "region_hint": null,
+      "note": "national ID label"
+    },
+    {
+      "id": "N011",
+      "text": "PESEL: 12345678901",
+      "expected_e164": null,
+      "tier": "reject",
+      "region_hint": null,
+      "note": "Polish ID label"
+    },
+    {
+      "id": "N012",
+      "text": "NIP: 1234567890",
+      "expected_e164": null,
+      "tier": "reject",
+      "region_hint": null,
+      "note": "Polish tax ID"
+    },
+    {
+      "id": "N013",
+      "text": "IBAN: NL91 ABNA 0417 1643 00",
+      "expected_e164": null,
+      "tier": "reject",
+      "region_hint": null,
+      "note": "bank account"
+    },
+    {
+      "id": "N014",
+      "text": "€2.500 - €3.000 per month",
+      "expected_e164": null,
+      "tier": "reject",
+      "region_hint": null,
+      "note": "salary"
+    },
+    {
+      "id": "N015",
+      "text": "40 hours per week, 2024",
+      "expected_e164": null,
+      "tier": "reject",
+      "region_hint": null,
+      "note": "hours/year"
+    },
+    {
+      "id": "N016",
+      "text": "Order #5235078275",
+      "expected_e164": null,
+      "tier": "reject",
+      "region_hint": null,
+      "note": "order ID"
+    },
+    {
+      "id": "N017",
+      "text": "Invoice 20261226001",
+      "expected_e164": null,
+      "tier": "reject",
+      "region_hint": null,
+      "note": "invoice"
+    },
+    {
+      "id": "N018",
+      "text": "Student ID: 123456789",
+      "expected_e164": null,
+      "tier": "reject",
+      "region_hint": null,
+      "note": "student ID"
+    },
+    {
+      "id": "N019",
+      "text": "4111 1111 1111 1111",
+      "expected_e164": null,
+      "tier": "reject",
+      "region_hint": null,
+      "note": "card-like"
+    },
+    {
+      "id": "N020",
+      "text": "192.168.001.001",
+      "expected_e164": null,
+      "tier": "reject",
+      "region_hint": null,
+      "note": "IP address"
+    },
+    {
+      "id": "N021",
+      "text": "52.3676, 4.9041",
+      "expected_e164": null,
+      "tier": "reject",
+      "region_hint": null,
+      "note": "coordinates"
+    },
+    {
+      "id": "N022",
+      "text": "Oost-Dorsch 17, 1504 BH",
+      "expected_e164": null,
+      "tier": "reject",
+      "region_hint": null,
+      "note": "house number + postcode"
+    },
+    {
+      "id": "N023",
+      "text": "100% - 2025",
+      "expected_e164": null,
+      "tier": "reject",
+      "region_hint": null,
+      "note": "percent/year"
+    },
+    {
+      "id": "N024",
+      "text": "Shift 06:00 - 14:30",
+      "expected_e164": null,
+      "tier": "reject",
+      "region_hint": null,
+      "note": "times"
+    },
+    {
+      "id": "N025",
+      "text": "€ 1234,56",
+      "expected_e164": null,
+      "tier": "reject",
+      "region_hint": null,
+      "note": "money"
+    },
+    {
+      "id": "N026",
+      "text": "12345678",
+      "expected_e164": null,
+      "tier": "reject",
+      "region_hint": null,
+      "note": "bare 8 digits no label"
+    },
+    {
+      "id": "N027",
+      "text": "1234 5678",
+      "expected_e164": null,
+      "tier": "reject",
+      "region_hint": null,
+      "note": "bare grouped digits no label"
+    }
+  ]
+}

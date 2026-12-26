@@ -15,11 +15,11 @@ export function resumePreviewKind(fileName: string, url = ""): ResumePreviewKind
   const s = `${fileName} ${url.split("?")[0]}`.toLowerCase();
   if (/\.(jpe?g|png|webp|heic)(\s|$)/.test(s) || url.startsWith("data:image/")) return "image";
   if (/\.pdf(\s|$)/.test(s) || url.startsWith("data:application/pdf")) return "pdf";
-  // DOCX/TXT/HTML originals render as extracted text; pdf.js
+  // DOCX/ODT/RTF/TXT/HTML originals render as extracted text; pdf.js
   // cannot parse them (audit 2026-12-25 DOCX preview failure).
   // The blurred public copy is always a generated PDF, so a
   // text kind here means the full original.
-  if (/\.(docx|txt|html?)(\s|$)/.test(s)) return "text";
+  if (/\.(docx|odt|rtf|txt|html?)(\s|$)/.test(s)) return "text";
   return "other";
 }
 

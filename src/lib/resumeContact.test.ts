@@ -7,7 +7,7 @@ import { resumePreviewKind } from "./resumeFileMeta";
 import { experienceDisplayTitle } from "./experienceDates";
 
 describe("unlocked contact extraction (audit 2026-12-25)", () => {
-  it("finds email and labelled phone in CV header text", () => {
+  it("finds email and labelled phone in CV header text", async () => {
     const text = [
       "Lotte Jansen",
       "Amsterdam, Netherlands",
@@ -15,31 +15,40 @@ describe("unlocked contact extraction (audit 2026-12-25)", () => {
       "EXPERIENCE",
       "Floor Supervisor, Brasserie Noord, 03.2022 - Present",
     ].join("\n");
-    expect(extractContactFromText(text)).toEqual({
-      email: "lotte.jansen@example.com",
-      phone: "+31 6 1234 5678",
-    });
+    const contact = await extractContactFromText(text);
+    expect(contact.email).toBe("lotte.jansen@example.com");
+    expect(contact.phone).toBe("+31 6 12345678");
+    expect(contact.phones[0]?.href).toBe("tel:+31612345678");
   });
 
-  it("never mistakes a date range for a phone number", () => {
+  it("never mistakes a date range for a phone number", async () => {
     const text = [
       "Magdalena Zielinska",
       "Kraków, Polska",
       "Waitress, Restauracja Stare Miasto, 08.2023 - 12.2025",
       "Shop Assistant, Sklep Anna, 2019 - 2021",
     ].join("\n");
-    expect(extractContactFromText(text)).toEqual({ email: null, phone: null });
+    const contact = await extractContactFromText(text);
+    expect(contact.email).toBeNull();
+    expect(contact.phone).toBeNull();
   });
 
-  it("finds an unlabelled Dutch mobile", () => {
+  it("finds an unlabelled Dutch mobile", async () => {
     const text = "Sanne Vermeer\n06-87654321\nsanne@example.nl";
-    const contact = extractContactFromText(text);
+    const contact = await extractContactFromText(text);
     expect(contact.email).toBe("sanne@example.nl");
-    expect(contact.phone).toContain("87654321");
+    expect(contact.phones[0]?.e164).toBe("+31687654321");
+  });
+
+  it("finds the unlabelled +31 6 header phone (live DOCX miss)", async () => {
+    const text = "Lotte Jansen\nlotte.jansen.test@example.com | +31 6 1234 5678";
+    const contact = await extractContactFromText(text);
+    expect(contact.phones[0]?.e164).toBe("+31612345678");
+    expect(contact.phones[0]?.href).toBe("tel:+31612345678");
   });
 
   it("phoneHref keeps only dialable characters", () => {
-    expect(phoneHref("+31 (0)6 1234-5678")).toBe("tel:+310612345678");
+    expect(phoneHref("+31 (0)6 1234-5678")).toBe("tel:+31612345678");
   });
 });
 

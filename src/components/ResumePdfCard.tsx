@@ -167,7 +167,7 @@ const ResumePdfCard = ({ url, fileName = "Resume.pdf", variant = "public" }: Res
             <input
               ref={fileInputRef}
               type="file"
-              accept="application/pdf,.pdf,.docx,.txt,.html,.htm,image/jpeg,image/png,.jpg,.jpeg,.png"
+              accept="application/pdf,.pdf,.docx,.odt,.rtf,.txt,.html,.htm,image/jpeg,image/png,.jpg,.jpeg,.png"
               className="hidden"
               onChange={(e) => {
                 onReplaceFile(e.target.files?.[0] || null);

@@ -67,11 +67,11 @@ const MONTH_NAMES: Record<string, number> = {
 // because some PDFs extract Polish letters without accents.
 const SECTION_HEADERS: { key: string; re: RegExp }[] = [
   { key: "summary", re: /^(profile|summary|about(?: me)?|professional summary|personal statement|objective|career objective|profil(?: zawodowy)?|podsumowanie(?: zawodowe)?|o mnie|profiel|profielschets|samenvatting|over mij)\s*$/i },
-  { key: "experience", re: /^(experience|work experience|professional background|career summary|employment(?: history)?|professional experience|work history|career history|relevant experience|doświadczenie(?: zawodowe)?|doswiadczenie(?: zawodowe)?|historia zatrudnienia|przebieg pracy|ervaring|werkervaring|loopbaan|arbeidsverleden)\s*$/i },
-  { key: "skills", re: /^(skills|technical skills|core competencies|key skills|areas of expertise|competencies|umiejętności|umiejetnosci|kompetencje|kwalifikacje|vaardigheden|competenties|kennis en vaardigheden)\s*$/i },
-  { key: "education", re: /^(education|qualifications|academic background|wykształcenie|wyksztalcenie|edukacja|opleiding|opleidingen|onderwijs)\s*$/i },
-  { key: "contact", re: /^(contact(?: information)?|personal details|kontakt|dane osobowe|dane kontaktowe|contactgegevens|persoonlijke gegevens)\s*$/i },
-  { key: "languages", re: /^(languages|language skills|spoken languages|języki(?: obce)?|jezyki(?: obce)?|znajomość języków|znajomosc jezykow|talen|talenkennis|sprachen)\s*$/i },
+  { key: "experience", re: /^(experience|work experience|professional background|career summary|career path|my journey|where i worked|employment(?: history| background)?|professional experience|work history|career history|relevant experience|doświadczenie(?: zawodowe)?|doswiadczenie(?: zawodowe)?|historia zatrudnienia|przebieg pracy|ervaring|werkervaring|loopbaan|arbeidsverleden)\s*$/i },
+  { key: "skills", re: /^(skills|technical skills|core competencies|key skills|areas of expertise|competencies|what i do best|strengths|digital skills|communication skills|organisational skills|organizational skills|technical competences|job-related skills|umiejętności|umiejetnosci|kompetencje|kwalifikacje|vaardigheden|competenties|kennis en vaardigheden)\s*$/i },
+  { key: "education", re: /^(education|qualifications|academic background|academic history|where i studied|education and training|training|wykształcenie|wyksztalcenie|edukacja|opleiding|opleidingen|onderwijs)\s*$/i },
+  { key: "contact", re: /^(contact(?: information| details)?|personal details|personal information|kontakt|dane osobowe|dane kontaktowe|contactgegevens|persoonlijke gegevens)\s*$/i },
+  { key: "languages", re: /^(languages|language skills|spoken languages|mother tongue\(s\)|other language\(s\)|language competences|języki(?: obce)?|jezyki(?: obce)?|znajomość języków|znajomosc jezykow|talen|talenkennis|sprachen)\s*$/i },
   { key: "software", re: /^(software skills|software|it skills|computer skills|umiejętności komputerowe|computerkennis)\s*$/i },
   { key: "personality", re: /^(personality|personal qualities|traits|osobowość|osobowosc|persoonlijkheid)\s*$/i },
 ];
@@ -277,6 +277,16 @@ export async function extractTextFromPdf(file: File): Promise<string> {
   return raw.length > grouped.length ? raw : grouped;
 }
 
+/** Headings often carry emoji/icons ("💼 Work Experience:"). */
+export function stripHeadingDecor(line: string): string {
+  return line
+    .replace(/\u0001/g, " ")
+    .replace(/^[\s\u{1F000}-\u{1FAFF}\u2600-\u27BF\uFE0F\u200D•·\-*#>]+/u, "")
+    .replace(/[:：]\s*$/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function splitSections(text: string): Map<string, string> {
   const lines = text.split("\n");
   const sections = new Map<string, string>();
@@ -293,13 +303,13 @@ function splitSections(text: string): Map<string, string> {
   for (const raw of lines) {
     const line = raw.trim();
     if (!line) continue;
-    const dual = dualHeadingKeys(line.replace(/\u0001/g, " ").replace(/\s+/g, " "));
+    const dual = dualHeadingKeys(stripHeadingDecor(line));
     if (dual) {
       dualKeys = dual;
       currentKey = dual[0];
       continue;
     }
-    const header = SECTION_HEADERS.find((h) => h.re.test(line.replace(/\u0001/g, "").trim()));
+    const header = SECTION_HEADERS.find((h) => h.re.test(stripHeadingDecor(line)));
     if (header) {
       dualKeys = null;
       currentKey = header.key;
@@ -374,6 +384,34 @@ function parseDateRange(text: string): {
   isCurrent: boolean;
   remainder: string;
 } | null {
+  const since = text.match(
+    new RegExp(`\\b(?:since|from)\\s+(${DATE_TOKEN})`, "i"),
+  );
+  if (since) {
+    const start = parseMonthYear(since[1]);
+    if (start) {
+      return {
+        startDate: start,
+        endDate: null,
+        isCurrent: true,
+        remainder: text.replace(since[0], "").replace(/\s*[|•·,–—-]\s*$/, "").trim(),
+      };
+    }
+  }
+  const openEnded = text.match(
+    new RegExp(`(${DATE_TOKEN})\\s*(?:[-–—]|\\bto\\b)\\s*(?:date)?\\s*$`, "i"),
+  );
+  if (openEnded && /[-–—]\s*$|to\s+date\s*$/i.test(text.trim())) {
+    const start = parseMonthYear(openEnded[1]);
+    if (start) {
+      return {
+        startDate: start,
+        endDate: null,
+        isCurrent: true,
+        remainder: text.replace(openEnded[0], "").replace(/\s*[|•·,–—-]\s*$/, "").trim(),
+      };
+    }
+  }
   const match = text.match(DATE_RANGE_RE);
   if (!match) return null;
 
@@ -425,7 +463,7 @@ function isContactLine(line: string): boolean {
 }
 
 function isSectionHeaderLine(line: string): boolean {
-  return SECTION_HEADERS.some((h) => h.re.test(line.trim()));
+  return SECTION_HEADERS.some((h) => h.re.test(stripHeadingDecor(line)));
 }
 
 function parseLocationLine(line: string): { city?: string; country?: string } {
@@ -498,6 +536,10 @@ function parsePostcodeLocation(line: string): { city?: string; country?: string 
   if (m) { const city = cityAfter(m[1]); if (city) return { city, country: "Netherlands" }; }
   m = clean.match(/\b\d{2}-\d{3}\b\s+(.+)$/);
   if (m) { const city = cityAfter(m[1]); if (city) return { city, country: "Poland" }; }
+  m = clean.match(/^([A-ZÀ-ÿ][a-zà-ÿ]+(?:\s[A-ZÀ-ÿ][a-zà-ÿ]+)?)\s+\d{4}\s?[A-Z]{2}\b/);
+  if (m) return { city: m[1], country: "Netherlands" };
+  m = clean.match(/^([A-ZÀ-ÿ][a-zà-ÿ]+(?:\s[A-ZÀ-ÿ][a-zà-ÿ]+)?)\s+\d{2}-\d{3}\b/);
+  if (m) return { city: m[1], country: "Poland" };
   m = clean.match(/\b\d{5}\b\s+(.+)$/);
   if (m) {
     const city = cityAfter(m[1]);
@@ -605,7 +647,16 @@ function parseSkillsSection(section: string): string[] {
   const lines = section.split("\n").map((l) => l.trim()).filter(Boolean);
 
   for (const line of lines) {
-    const cleaned = line.replace(/\u0001/g, " ").replace(/^[-•*·]\s*/, "").trim();
+    const cleaned = line
+      .replace(/\u0001/g, " ")
+      .replace(/^[-•*·]\s*/, "")
+      .replace(/[●○★☆■□▮▯█░▒▓⬤◯]+/g, " ")
+      .replace(/\b\d+(?:\.\d+)?\s*\/\s*\d+\b/g, " ")
+      .replace(/\b\d{1,3}\s*%/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/[-–—:|]+$/, "")
+      .trim();
     if (!cleaned) continue;
 
     // Long comma-separated skill lines are the common CV form; the
@@ -737,7 +788,12 @@ function extractExperiences(text: string): ParsedExperience[] {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const next = lines[i + 1] || "";
-    const hasDate = DATE_RANGE_RE.test(line) || DATE_RANGE_RE.test(next);
+    const hasDate =
+      DATE_RANGE_RE.test(line) || DATE_RANGE_RE.test(next) ||
+      /\b(since|from)\s+(\d{4}|[A-Za-z]+\s+\d{4})/i.test(line) ||
+      /\b(since|from)\s+(\d{4}|[A-Za-z]+\s+\d{4})/i.test(next) ||
+      /\d{4}\s+to\s+date\s*$/i.test(line) ||
+      /\d{4}\s*[-–—]\s*$/.test(line);
 
     if (!hasDate) continue;
 
@@ -767,7 +823,7 @@ function extractExperiences(text: string): ParsedExperience[] {
     ) {
       exp = parseExperienceBlock(lines[i + 2].replace(/\u0001/g, "").trim(), `${line} ${next}`);
       i += 2;
-    } else if (DATE_RANGE_RE.test(line)) {
+    } else if (DATE_RANGE_RE.test(line) || parseDateRange(line)) {
       const prev = lines[i - 1] || "";
       // A bullet line from the previous job is never this job's
       // title, even when it contains a title word like "Lead".
@@ -812,7 +868,11 @@ export function parseResumeLanguages(text: string): string[] {
     italiaans: "Italian", oekrains: "Ukrainian", russisch: "Russian",
   };
   const add = (raw: string) => {
-    const cleaned = raw
+    const labelled = raw.match(
+      /^(?:mother tongue|native language|other languages?|languages?)\s*:\s*(.+)$/i,
+    );
+    const cleaned = (labelled ? labelled[1] : raw)
+      .replace(/\b[ABC][12]\b/g, " ")
       .replace(/\u0001/g, " ")
       .replace(/[●○★☆•·]/g, " ")
       .replace(/\([^)]*\)/g, " ")
