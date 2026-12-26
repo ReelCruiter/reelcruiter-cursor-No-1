@@ -117,6 +117,11 @@ describe("Step 2.3 posters and first frames", () => {
     expect(pickBrightestFrameIndex([Number.NaN, 12])).toBe(1);
   });
 
+  it("chat video bubbles seek to a real frame instead of black", () => {
+    const chat = readFileSync("src/components/ChatAttachment.tsx", "utf8");
+    expect(chat).toContain("seekToFirstFrame(e.currentTarget)");
+  });
+
   it("feed cards show the poster while the video mounts", () => {
     const card = readFileSync("src/components/VideoPostCard.tsx", "utf8");
     expect(card).toContain("signedPoster ? (");

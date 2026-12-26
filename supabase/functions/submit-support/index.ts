@@ -36,12 +36,22 @@ function parseAttachments(raw: unknown): AttachmentInput[] {
     .slice(0, 5);
 }
 
+type SupportAttachmentLink = { name: string; url: string | null };
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
 async function notifySupportInbox(payload: {
   userEmail: string;
   userId: string;
   subject: string;
   message: string;
-  attachmentLines: string[];
+  attachments: SupportAttachmentLink[];
 }): Promise<{ sent: boolean; reason?: string }> {
   const resendKey = Deno.env.get("RESEND_API_KEY");
   if (!resendKey) {
@@ -51,20 +61,53 @@ async function notifySupportInbox(payload: {
   const from =
     Deno.env.get("SUPPORT_FROM_EMAIL") ?? "Reelcruiter Support <notifications@reelcruiter.com>";
 
+  const subject = `New support message: ${payload.subject}`;
+  const fromLine = payload.userEmail || "a Reelcruiter user";
+  const messageText = payload.message || "(no message text)";
+
+  // Plain fallback stays short: no raw long signed URLs. The HTML
+  // version carries each attachment behind a clear button.
   const lines = [
     "New Reelcruiter support message",
     "",
-    `From: ${payload.userEmail || "(no email on account)"}`,
-    `User ID: ${payload.userId}`,
+    `From: ${fromLine}`,
     `Subject: ${payload.subject}`,
     "",
-    payload.message || "(no message text)",
+    messageText,
   ];
-
-  if (payload.attachmentLines.length > 0) {
-    lines.push("", "Attachments:");
-    lines.push(...payload.attachmentLines);
+  if (payload.attachments.length > 0) {
+    lines.push(
+      "",
+      `Attachments (${payload.attachments.length}): ${payload.attachments.map((a) => a.name).join(", ")}`,
+      "Open this email in HTML, or Admin > Support in Reelcruiter, to view attachments.",
+    );
   }
+  lines.push("", "Reply to this email to answer the user.");
+
+  const site = (Deno.env.get("SITE_URL") ?? "https://reelcruiter.com").replace(/\/$/, "");
+  const attachmentButtons = payload.attachments
+    .map((a) =>
+      a.url
+        ? `<a href="${escapeHtml(a.url)}" style="display:block;text-align:center;background:#F97316;color:#FFFFFF;text-decoration:none;font-size:15px;font-weight:bold;border-radius:999px;padding:13px 20px;margin:0 0 10px;">View attachment: ${escapeHtml(a.name)}</a>`
+        : `<p style="margin:0 0 10px;font-size:14px;color:#64748B;">Attachment ${escapeHtml(a.name)}: link unavailable, see Admin &gt; Support.</p>`,
+    )
+    .join("");
+  const html = [
+    `<div style="background:#F4F6FA;padding:24px 12px;font-family:Arial,Helvetica,sans-serif;">`,
+    `<div style="max-width:560px;margin:0 auto;background:#FFFFFF;border:1px solid #E5E9F2;border-radius:16px;overflow:hidden;">`,
+    `<div style="background:#1A2744;padding:16px 24px;"><img src="${site}/reelcruiter-logo.png" width="40" height="40" alt="Reelcruiter" style="border:0;border-radius:9px;vertical-align:middle;"><span style="font-size:21px;font-weight:bold;color:#FFFFFF;vertical-align:middle;margin-left:10px;">Reel<span style="color:#FB923C;">Cruiter</span></span></div>`,
+    `<div style="padding:24px;">`,
+    `<div style="font-size:12px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:#F97316;margin:0 0 8px;">Support</div>`,
+    `<h1 style="margin:0 0 14px;font-size:22px;line-height:1.25;color:#1A2744;">${escapeHtml(payload.subject)}</h1>`,
+    `<p style="margin:0 0 14px;font-size:14px;color:#64748B;">From ${escapeHtml(fromLine)}</p>`,
+    `<div style="border-left:3px solid #F97316;background:#FFF7ED;border-radius:8px;padding:12px 14px;margin:0 0 18px;font-size:15px;line-height:1.55;color:#334155;white-space:pre-wrap;">${escapeHtml(messageText)}</div>`,
+    attachmentButtons,
+    payload.attachments.length > 0
+      ? `<p style="margin:4px 0 0;font-size:12px;color:#64748B;">Attachment links work for 7 days.</p>`
+      : "",
+    `<div style="border-top:1px solid #E5E9F2;margin-top:20px;padding-top:14px;font-size:12px;line-height:1.5;color:#64748B;">Reply to this email to answer the user. Also in <a href="${site}/admin" style="color:#F97316;font-weight:bold;text-decoration:none;">Admin &gt; Support</a>.</div>`,
+    `</div></div></div>`,
+  ].join("");
 
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
@@ -76,8 +119,9 @@ async function notifySupportInbox(payload: {
       from,
       to: [SUPPORT_TEAM_EMAIL],
       reply_to: payload.userEmail || undefined,
-      subject: `[Reelcruiter Support] ${payload.subject}`,
+      subject,
       text: lines.join("\n"),
+      html,
     }),
   });
 
@@ -157,22 +201,21 @@ Deno.serve(async (req) => {
       }
     }
 
-    const attachmentLines: string[] = [];
+    const attachmentLinks: SupportAttachmentLink[] = [];
     if (attachments.length > 0 && serviceRoleKey) {
       const admin = createClient(supabaseUrl, serviceRoleKey);
-      for (const [index, attachment] of attachments.entries()) {
+      for (const attachment of attachments) {
         const { data, error } = await admin.storage
           .from(SUPPORT_BUCKET)
           .createSignedUrl(attachment.path, SIGNED_URL_TTL_SEC);
-        if (error || !data?.signedUrl) {
-          attachmentLines.push(`${index + 1}. ${attachment.name} (link unavailable)`);
-        } else {
-          attachmentLines.push(`${index + 1}. ${attachment.name}: ${data.signedUrl}`);
-        }
+        attachmentLinks.push({
+          name: attachment.name,
+          url: error || !data?.signedUrl ? null : data.signedUrl,
+        });
       }
-    } else if (attachments.length > 0) {
-      attachments.forEach((attachment, index) => {
-        attachmentLines.push(`${index + 1}. ${attachment.name} (stored in support-attachments/${attachment.path})`);
+    } else {
+      attachments.forEach((attachment) => {
+        attachmentLinks.push({ name: attachment.name, url: null });
       });
     }
 
@@ -196,7 +239,7 @@ Deno.serve(async (req) => {
       userId: user.id,
       subject,
       message,
-      attachmentLines,
+      attachments: attachmentLinks,
     });
 
     if (!mail.sent) {

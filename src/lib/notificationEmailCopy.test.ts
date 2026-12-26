@@ -491,6 +491,17 @@ describe("edge function and migration mirror this module", () => {
     }
   });
 
+  it("support email is branded HTML with a View attachment button, no raw signed URL in text", () => {
+    const src = readFileSync("supabase/functions/submit-support/index.ts", "utf8");
+    expect(src).toContain("View attachment:");
+    expect(src).toContain("reelcruiter-logo.png");
+    expect(src).toContain("New support message:");
+    expect(src).toContain("html,");
+    // Plain fallback must not paste the long signed URL as a line.
+    expect(src).not.toContain("${data.signedUrl}");
+    expect(src).not.toContain("attachmentLines");
+  });
+
   it("historical Phase 5 migration queued decision emails and scheduled the drain", () => {
     expect(migration).toContain("application_shortlisted");
     expect(migration).toContain("application_rejected");

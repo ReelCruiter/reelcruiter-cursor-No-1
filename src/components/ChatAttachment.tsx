@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FileText, Loader2, AlertCircle, Download, Play, X, Maximize2 } from "lucide-react";
 import { getChatAttachmentUrl } from "@/lib/messaging";
+import { seekToFirstFrame } from "@/lib/videoUrl";
 import { motion, AnimatePresence } from "framer-motion";
 
 interface ChatAttachmentProps {
@@ -107,7 +108,13 @@ export default function ChatAttachment({ url, name, type, size, isMe }: ChatAtta
             preload="metadata"
             muted
             playsInline
-            onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
+            onLoadedMetadata={(e) => {
+              setDuration(e.currentTarget.duration);
+              // No stored poster for chat videos: seek past any
+              // fade-in so the bubble paints a real frame, not black
+              // (same Step 2.3 rule SecureVideo uses).
+              seekToFirstFrame(e.currentTarget);
+            }}
             className="w-full h-44 object-cover"
             onError={() => setError(true)}
           />
