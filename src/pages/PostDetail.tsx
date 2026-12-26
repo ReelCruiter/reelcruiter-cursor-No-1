@@ -1,7 +1,8 @@
 import Layout from "@/components/Layout";
 import { useAuth } from "@/lib/authCache";
 import type { VideoPost } from "@/lib/models";
-import { formatJobTypeLabels, fetchPostById, dbRowToVideoPost, isEmployerPost } from "@/lib/posts";
+import { formatJobTypeLabels, fetchPostByIdResult, dbRowToVideoPost, isEmployerPost } from "@/lib/posts";
+import { isUuidLike } from "@/lib/routeAliases";
 import { useParams, Link, useNavigate, useLocation } from "react-router-dom";
 import { Heart, MessageCircle, Bookmark, MapPin, Briefcase, Clock, Send, ArrowLeft, Play, Share2, Trash2, MoreHorizontal, ThumbsUp, Smile, Image as ImageIcon, ChevronDown, Users, Settings2 } from "lucide-react";
 import CurrencyIcon from "@/components/CurrencyIcon";
@@ -63,6 +64,8 @@ const PostDetail = () => {
   // after that (see lib/postDetailView).
   const [fetched, setFetched] = useState<{ id: string; post: VideoPost } | null>(null);
   const [fetchSettledFor, setFetchSettledFor] = useState<string | null>(null);
+  const [fetchFailedFor, setFetchFailedFor] = useState<string | null>(null);
+  const [postReloadKey, setPostReloadKey] = useState(0);
   const post = cachedPost ?? (fetched?.id === id ? fetched.post : null);
 
   const { savedIds, toggleSave, userId } = useSavedJobs();
@@ -219,8 +222,31 @@ const PostDetail = () => {
     }
     let cancelled = false;
     (async () => {
-      const row = await fetchPostById(id);
-      if (cancelled) return;
+      setFetchFailedFor(null);
+      // A malformed id can never match a post: honest missing,
+      // no uuid-column query with junk.
+      if (!isUuidLike(id)) {
+        setFetchSettledFor(id);
+        return;
+      }
+      // Transient failures retry twice; only a clean empty
+      // result may call the post missing (2026-12-26).
+      let row = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const result = await fetchPostByIdResult(id);
+        if (cancelled) return;
+        if (!result.error) {
+          row = result.row;
+          break;
+        }
+        if (attempt === 2) {
+          setFetchFailedFor(id);
+          setFetchSettledFor(id);
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
+        if (cancelled) return;
+      }
       if (!row) {
         setFetchSettledFor(id);
         return;
@@ -237,7 +263,7 @@ const PostDetail = () => {
     return () => {
       cancelled = true;
     };
-  }, [id, cachedPost]);
+  }, [id, cachedPost, postReloadKey]);
 
   // Hydrate likes + comments from DB
   useEffect(() => {
@@ -489,6 +515,7 @@ const PostDetail = () => {
   const detailView = resolvePostDetailView({
     hasPost: !!post,
     fetchSettledForId: fetchSettledFor,
+    fetchFailedForId: fetchFailedFor,
     id,
   });
   if (detailView === "loading") {
@@ -504,6 +531,29 @@ const PostDetail = () => {
             <div className="h-4 w-full rounded bg-muted animate-pulse" />
             <div className="h-4 w-5/6 rounded bg-muted animate-pulse" />
           </div>
+        </div>
+      </Layout>
+    );
+  }
+  if (!post && detailView === "error") {
+    return (
+      <Layout>
+        <div className="container py-20 min-h-[60dvh] flex flex-col items-center justify-center text-center">
+          <p className="text-lg text-muted-foreground">Couldn&apos;t load this post</p>
+          <p className="text-sm text-muted-foreground mt-2">Check your connection and try again.</p>
+          <button
+            onClick={() => {
+              setFetchFailedFor(null);
+              setFetchSettledFor(null);
+              setPostReloadKey((key) => key + 1);
+            }}
+            className="mt-4 text-primary hover:underline text-sm"
+          >
+            Try again
+          </button>
+          <button onClick={() => navigate("/feed", { replace: true })} className="mt-2 text-muted-foreground hover:underline text-sm">
+            Back to Feed
+          </button>
         </div>
       </Layout>
     );

@@ -85,7 +85,9 @@ function pushCopy(
       return {
         title: "New follower",
         body: `${actorName} started following you`,
-        url: `/user/${actorName}`,
+        // The payload builder replaces this with /user/<actor_id>;
+        // never put a display name in a profile URL.
+        url: "/notifications",
       };
     case "like":
       return {
