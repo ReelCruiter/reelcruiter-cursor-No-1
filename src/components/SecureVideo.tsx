@@ -31,13 +31,13 @@ type Props = Omit<React.VideoHTMLAttributes<HTMLVideoElement>, "src"> & {
  * - A paused video with no poster seeks to its first real frame once
  *   metadata loads, so cards show a frame instead of black.
  *
- * Step 3.2 decode honesty:
- * - A decode/src-not-supported media error (e.g. an HEVC phone video in
- *   a browser without an HEVC decoder) is NOT retried — re-signing can
- *   never fix a codec. The player shows the poster with "This video
- *   can't be played in this browser" instead of a frozen dark frame
- *   with a play button that does nothing. Network errors keep the
- *   Step 2.1 re-sign + Try again path.
+ * Decode honesty:
+ * - MEDIA_ERR_DECODE is NOT retried — re-signing can never fix a codec.
+ *   The player shows the poster with "This video can't be played in
+ *   this browser".
+ * - MEDIA_ERR_SRC_NOT_SUPPORTED (code 4) also fires for expired/wrong
+ *   signed URLs, so it gets one automatic re-sign, then the honest
+ *   "can't be played right now" + Try again state with poster kept.
  */
 const SecureVideo = forwardRef<HTMLVideoElement, Props>(function SecureVideo(
   {
@@ -153,15 +153,24 @@ const SecureVideo = forwardRef<HTMLVideoElement, Props>(function SecureVideo(
     }
     return (
       <div
-        className={`bg-black flex flex-col items-center justify-center gap-2 text-center px-4 py-6 ${className ?? "w-full h-full"}`}
+        className={`relative bg-black overflow-hidden flex flex-col items-center justify-center gap-2 text-center px-4 py-6 ${className ?? "w-full h-full"}`}
         role="status"
       >
-        <VideoOff className="w-6 h-6 text-card/70" aria-hidden />
-        <p className="text-xs text-card/80">This video can’t be played right now.</p>
+        {poster && (
+          <img
+            src={poster}
+            alt=""
+            loading="lazy"
+            className="absolute inset-0 w-full h-full object-cover opacity-60"
+            aria-hidden
+          />
+        )}
+        <VideoOff className="relative w-6 h-6 text-card/70" aria-hidden />
+        <p className="relative text-xs text-card/80">This video can’t be played right now.</p>
         <button
           type="button"
           onClick={handleRetry}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-card bg-card/15 hover:bg-card/25 rounded-full px-3 py-1.5 transition-colors"
+          className="relative inline-flex items-center gap-1.5 text-xs font-semibold text-card bg-card/15 hover:bg-card/25 rounded-full px-3 py-1.5 transition-colors"
         >
           <RotateCcw className="w-3.5 h-3.5" /> Try again
         </button>
