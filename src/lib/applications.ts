@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { awaitCurrentUserId } from "@/lib/authCache";
+import { friendlySpamError } from "@/lib/spamLimits";
 import {
   freshExpiryIso,
   isJobExpired,
@@ -329,7 +330,7 @@ export async function applyToPost(
         created_at: new Date().toISOString(),
       })
       .eq("id", existing.id);
-    return { ok: !error, error: error?.message || null };
+    return { ok: !error, error: error ? friendlySpamError(error, "Could not apply") : null };
   }
 
   const { error } = await supabase
@@ -337,7 +338,7 @@ export async function applyToPost(
     .insert({ post_id: postId, applicant_id: uid, cover_note: coverNote || null });
   if (error) {
     if (error.code === "23505") return { ok: true, error: null };
-    return { ok: false, error: error.message };
+    return { ok: false, error: friendlySpamError(error, "Could not apply") };
   }
   return { ok: true, error: null };
 }
