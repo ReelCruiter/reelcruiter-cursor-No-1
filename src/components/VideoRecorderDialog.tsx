@@ -77,7 +77,7 @@ const VideoRecorderDialog = ({
     }
     scrollLastTsRef.current = null;
     if (recorderRef.current && recorderRef.current.state !== "inactive") {
-      try { recorderRef.current.stop(); } catch {}
+      try { recorderRef.current.stop(); } catch { /* best effort: ignore failure */ }
     }
     recorderRef.current = null;
     if (streamRef.current) {
@@ -191,7 +191,7 @@ const VideoRecorderDialog = ({
     for (const c of candidates) {
       try {
         if ((window as any).MediaRecorder?.isTypeSupported?.(c)) return c;
-      } catch {}
+      } catch { /* best effort: ignore failure */ }
     }
     return "";
   };
@@ -255,7 +255,7 @@ const VideoRecorderDialog = ({
       timerRef.current = null;
     }
     if (recorderRef.current && recorderRef.current.state !== "inactive") {
-      try { recorderRef.current.stop(); } catch {}
+      try { recorderRef.current.stop(); } catch { /* best effort: ignore failure */ }
     }
   };
 

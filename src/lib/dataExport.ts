@@ -141,11 +141,13 @@ async function fetchExport(): Promise<FetchedExport> {
   const userId = userData.user.id;
   const exportedAt = new Date().toISOString();
 
-  let { data: profile, error: profileError } = await supabase
+  const firstProfile = await supabase
     .from("profiles")
     .select(`${OWN_PROFILE_SELECT}, created_at`)
     .eq("user_id", userId)
     .maybeSingle();
+  let profile = firstProfile.data;
+  const profileError = firstProfile.error;
   if (profileError) {
     // availability_date may not be migrated yet; retry without it.
     const legacySelect = `${OWN_PROFILE_SELECT}, created_at`

@@ -199,7 +199,7 @@ const InviteToApplyDialog = ({ open, onOpenChange, candidateId, candidateName, o
               })}
             </ul>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={closeDialog} disabled={sending}>
+              <Button type="button" variant="outline" onClick={() => closeDialog()} disabled={sending}>
                 Cancel
               </Button>
               <Button type="button" onClick={() => void send()} disabled={selected.size === 0 || sending}>

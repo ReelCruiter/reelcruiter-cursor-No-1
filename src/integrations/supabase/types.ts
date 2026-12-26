@@ -207,6 +207,44 @@ export type Database = {
           },
         ]
       }
+      job_invites: {
+        Row: {
+          candidate_id: string
+          created_at: string
+          employer_id: string
+          id: string
+          job_id: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          candidate_id: string
+          created_at?: string
+          employer_id: string
+          id?: string
+          job_id: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          candidate_id?: string
+          created_at?: string
+          employer_id?: string
+          id?: string
+          job_id?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "job_invites_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "posts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       messages: {
         Row: {
           attachment_name: string | null
@@ -903,6 +941,10 @@ export type Database = {
         Args: { candidate_id: string }
         Returns: Json
       }
+      candidate_has_resume: {
+        Args: { candidate_id: string }
+        Returns: boolean
+      }
       get_company_whatsapp: {
         Args: { p_user_id: string }
         Returns: string
@@ -918,6 +960,14 @@ export type Database = {
       paywall_enabled: {
         Args: Record<PropertyKey, never>
         Returns: boolean
+      }
+      increment_employer_usage: {
+        Args: { p_kind: string }
+        Returns: undefined
+      }
+      job_applicant_count: {
+        Args: { p_post_id: string }
+        Returns: number
       }
     }
     Enums: {

@@ -280,7 +280,9 @@ export async function extractTextFromPdf(file: File): Promise<string> {
 /** Headings often carry emoji/icons ("💼 Work Experience:"). */
 export function stripHeadingDecor(line: string): string {
   return line
+    // eslint-disable-next-line no-control-regex -- Intentional: \u0001 is the internal column sentinel (\u0000 in resumeFormats) stripped/split on here.
     .replace(/\u0001/g, " ")
+    // eslint-disable-next-line no-misleading-character-class -- Intentional: strips leading emoji, variation selectors and joiners from CV lines.
     .replace(/^[\s\u{1F000}-\u{1FAFF}\u2600-\u27BF\uFE0F\u200D•·\-*#>]+/u, "")
     .replace(/[:：]\s*$/, "")
     .replace(/\s+/g, " ")
@@ -321,6 +323,7 @@ function splitSections(text: string): Map<string, string> {
       // the left column, last real segment the right column; any
       // rating glyphs between them drop out as empty segments.
       const segments = line
+        // eslint-disable-next-line no-control-regex -- Intentional: \u0001 is the internal column sentinel (\u0000 in resumeFormats) stripped/split on here.
         .split(/\u0001|\s\|\s/)
         .map((x) => x.trim())
         .filter(Boolean);
@@ -363,7 +366,7 @@ function parseMonthYear(token: string): string | null {
   const ymd = t.match(/^(\d{4})[.](\d{1,2})$/);
   if (ymd) return `${ymd[1]}-${ymd[2].padStart(2, "0")}`;
 
-  const slash = t.match(/^(\d{1,2})[.\/-](\d{4})$/);
+  const slash = t.match(/^(\d{1,2})[./-](\d{4})$/);
   if (slash) return `${slash[2]}-${slash[1].padStart(2, "0")}`;
 
   const monthYear = t.match(/^([A-Za-zÀ-ÿ]+)\.?\s+(\d{4})$/);
@@ -525,6 +528,7 @@ function locationOverlapsName(locationCity: string, name?: string): boolean {
  * after it (or before it).
  */
 function parsePostcodeLocation(line: string): { city?: string; country?: string } {
+  // eslint-disable-next-line no-control-regex -- Intentional: \u0001 is the internal column sentinel (\u0000 in resumeFormats) stripped/split on here.
   const clean = line.replace(/\u0001/g, " ").replace(/\s+/g, " ").trim();
   const cityAfter = (rest: string) => {
     const m = rest.trim().match(/^([A-ZÀ-ÿ][a-zà-ÿ]+(?:\s[A-ZÀ-ÿ][a-zà-ÿ]+)?)\b/);
@@ -648,6 +652,7 @@ function parseSkillsSection(section: string): string[] {
 
   for (const line of lines) {
     const cleaned = line
+      // eslint-disable-next-line no-control-regex -- Intentional: \u0001 is the internal column sentinel (\u0000 in resumeFormats) stripped/split on here.
       .replace(/\u0001/g, " ")
       .replace(/^[-•*·]\s*/, "")
       .replace(/[●○★☆■□▮▯█░▒▓⬤◯]+/g, " ")
@@ -677,6 +682,7 @@ function parseSkillsSection(section: string): string[] {
 function parseSummarySection(section: string): string {
   const lines = section
     .split("\n")
+    // eslint-disable-next-line no-control-regex -- Intentional: \u0001 is the internal column sentinel (\u0000 in resumeFormats) stripped/split on here.
     .map((l) => l.replace(/\u0001/g, " ").trim())
     .filter((l) => l && !SECTION_HEADERS.some((h) => h.re.test(l)));
 
@@ -781,6 +787,7 @@ function parseExperienceBlock(titleLine: string, detailLine: string): ParsedExpe
 function extractExperiences(text: string): ParsedExperience[] {
   const sections = splitSections(text);
   const source = sections.get("experience") || text;
+  // eslint-disable-next-line no-control-regex -- Intentional: \u0001 is the internal column sentinel (\u0000 in resumeFormats) stripped/split on here.
   const lines = source.split("\n").map((l) => l.replace(/\u0001/g, " ").trim()).filter(Boolean);
   const found: ParsedExperience[] = [];
   const seen = new Set<string>();
@@ -807,20 +814,24 @@ function extractExperiences(text: string): ParsedExperience[] {
       next &&
       !/^[-•*·]/.test(next) &&
       next.trim().length <= 50 &&
+      // eslint-disable-next-line no-control-regex -- Intentional: \u0001 is the internal column sentinel (\u0000 in resumeFormats) stripped/split on here.
       looksLikeJobTitle(next.replace(/\u0001/g, "").trim())
     ) {
       // Date + company on one line, job title on the next
       // ("08.2023 - 12.2025  Roni's Bagel Bakery – London" /
       // "Manager"). The company may wrap with a dash-country
       // line before the title.
+      // eslint-disable-next-line no-control-regex -- Intentional: \u0001 is the internal column sentinel (\u0000 in resumeFormats) stripped/split on here.
       exp = parseExperienceBlock(next.replace(/\u0001/g, "").trim(), line);
       i += 1;
     } else if (
       DATE_RANGE_RE.test(line) &&
       /^[-–—]\s*[A-Z][A-Za-z ]+$/.test(next) &&
       lines[i + 2] &&
+      // eslint-disable-next-line no-control-regex -- Intentional: \u0001 is the internal column sentinel (\u0000 in resumeFormats) stripped/split on here.
       looksLikeJobTitle(lines[i + 2].replace(/\u0001/g, "").trim())
     ) {
+      // eslint-disable-next-line no-control-regex -- Intentional: \u0001 is the internal column sentinel (\u0000 in resumeFormats) stripped/split on here.
       exp = parseExperienceBlock(lines[i + 2].replace(/\u0001/g, "").trim(), `${line} ${next}`);
       i += 2;
     } else if (DATE_RANGE_RE.test(line) || parseDateRange(line)) {
@@ -873,6 +884,7 @@ export function parseResumeLanguages(text: string): string[] {
     );
     const cleaned = (labelled ? labelled[1] : raw)
       .replace(/\b[ABC][12]\b/g, " ")
+      // eslint-disable-next-line no-control-regex -- Intentional: \u0001 is the internal column sentinel (\u0000 in resumeFormats) stripped/split on here.
       .replace(/\u0001/g, " ")
       .replace(/[●○★☆•·]/g, " ")
       .replace(/\([^)]*\)/g, " ")
@@ -895,6 +907,7 @@ export function parseResumeLanguages(text: string): string[] {
 
   const section = sections.get("languages");
   if (section) {
+    // eslint-disable-next-line no-control-regex -- Intentional: \u0001 is the internal column sentinel (\u0000 in resumeFormats) stripped/split on here.
     for (const part of section.split(/[,;|/\n\u0001]/)) {
       add(part.replace(/^[-•*·]\s*/, ""));
       if (found.length >= 8) return found;

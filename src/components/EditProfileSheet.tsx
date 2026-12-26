@@ -671,7 +671,7 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
                 },
                 {
                   onSuccess: () => {
-                    try { sessionStorage.removeItem("hr_pending_profile"); } catch {}
+                    try { sessionStorage.removeItem("hr_pending_profile"); } catch { /* best effort: ignore failure */ }
                     toast.success(hadVideo ? SAVED_VIDEO_SUCCESS : "Profile saved");
                     setIntroVideoDirty(false);
                     closeSheet();
@@ -683,7 +683,7 @@ const EditProfileSheet = ({ open, onOpenChange }: Props) => {
                 upload.reset();
                 try {
                   sessionStorage.setItem("hr_pending_profile", JSON.stringify(profile));
-                } catch {}
+                } catch { /* best effort: ignore failure */ }
                 toast.message("Please sign in to save your profile", {
                   description: "We'll restore your edits after you sign in.",
                 });

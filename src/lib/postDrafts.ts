@@ -216,7 +216,7 @@ export function usePostDraft<T extends object>(
         } else {
           localStorage.removeItem(lsKey);
         }
-      } catch {}
+      } catch { /* best effort: ignore failure */ }
     }, 200);
     return () => window.clearTimeout(t);
   }, [fields, lsKey, initial]);
@@ -241,7 +241,7 @@ export function usePostDraft<T extends object>(
   const clear = useCallback(() => {
     try {
       localStorage.removeItem(lsKey);
-    } catch {}
+    } catch { /* best effort: ignore failure */ }
     void deleteVideo(vKey);
     setFieldsState(initial);
     setVideoState(null);

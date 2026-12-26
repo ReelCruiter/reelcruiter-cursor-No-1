@@ -37,8 +37,8 @@ const setSession = (s: Session | null) => {
   // we must wipe per-user client state so the new user does not inherit
   // anything from the previous one (active mode, cached lists, etc).
   if (initialized && prevId !== nextId) {
-    try { localStorage.removeItem("hr_active_mode"); } catch {}
-    try { sessionStorage.removeItem("hr_pending_profile"); } catch {}
+    try { localStorage.removeItem("hr_active_mode"); } catch { /* best effort: ignore failure */ }
+    try { sessionStorage.removeItem("hr_pending_profile"); } catch { /* best effort: ignore failure */ }
   }
 };
 
@@ -103,7 +103,7 @@ export async function clearAuthStorage(): Promise<void> {
     }
     keys.forEach((k) => localStorage.removeItem(k));
     localStorage.removeItem("hr_active_mode");
-  } catch {}
+  } catch { /* best effort: ignore failure */ }
   cachedSession = null;
   cachedUser = null;
 }

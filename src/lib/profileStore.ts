@@ -530,7 +530,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
     try {
       const raw = sessionStorage.getItem("hr_pending_profile");
       if (raw) pending = JSON.parse(raw) as Partial<ProfileData>;
-    } catch {}
+    } catch { /* best effort: ignore failure */ }
 
     // Load skills, education, certificates in parallel
     const [skillsRes, eduRes, certsRes] = await Promise.all([
@@ -633,7 +633,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
     if (pending) {
       const { error: saveErr } = await get().saveProfileToDb();
       if (!saveErr) {
-        try { sessionStorage.removeItem("hr_pending_profile"); } catch {}
+        try { sessionStorage.removeItem("hr_pending_profile"); } catch { /* best effort: ignore failure */ }
       }
     }
 
@@ -1132,7 +1132,7 @@ export const useProfileStore = create<ProfileStore>((set, get) => ({
 
   removePost: async (id) => {
     // Try delete in DB (no-op for legacy mock IDs); always remove locally.
-    try { await deletePostDb(id); } catch {}
+    try { await deletePostDb(id); } catch { /* best effort: ignore failure */ }
     set((s) => {
       const feedStats = { ...s.feedStats };
       const feedPosters = { ...s.feedPosters };

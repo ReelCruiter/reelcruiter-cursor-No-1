@@ -48,7 +48,7 @@ export function isLikelyPhone(text: string): boolean {
   // "08.2023 - 12.2025" matched the phone pattern, so whole
   // experience/education lines were blurred). Any match carrying a
   // month-year token or two bare years is a date, never a phone.
-  if (/\b(0?[1-9]|1[0-2])[.\/-](19|20)\d{2}\b/.test(trimmed)) return false;
+  if (/\b(0?[1-9]|1[0-2])[./-](19|20)\d{2}\b/.test(trimmed)) return false;
   if (/\b(19|20)\d{2}\b.*\b(19|20)\d{2}\b/.test(trimmed)) return false;
   if (/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(19|20)\d{2}\b/i.test(trimmed)) return false;
 

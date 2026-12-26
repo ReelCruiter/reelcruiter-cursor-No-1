@@ -13,7 +13,7 @@ export function isValidProfileSkill(skill: string): boolean {
   if (!/[a-zA-Z]/.test(s)) return false;
   if (/^\d+$/.test(s)) return false;
   if (/^\d{4}$/.test(s)) return false;
-  if (/^\d{1,2}[\/\-.]\d{2,4}$/.test(s)) return false;
+  if (/^\d{1,2}[/\-.]\d{2,4}$/.test(s)) return false;
   if (/^\d{4}-\d{2}$/.test(s)) return false;
   if (MONTH_NAMES.test(s)) return false;
   if (/@|https?:|www\.|mailto:|tel:/i.test(s)) return false;

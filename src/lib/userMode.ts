@@ -34,7 +34,7 @@ const readCached = (): UserMode | null => {
       cached = v;
       return v;
     }
-  } catch {}
+  } catch { /* best effort: ignore failure */ }
   return null;
 };
 
@@ -43,7 +43,7 @@ const writeCached = (m: UserMode | null) => {
   try {
     if (m) localStorage.setItem(LS_KEY, m);
     else localStorage.removeItem(LS_KEY);
-  } catch {}
+  } catch { /* best effort: ignore failure */ }
   listeners.forEach((fn) => fn(m));
 };
 

@@ -46,6 +46,7 @@ export function resumeFileError(file: File): string | null {
 /** Strip hidden/injected text and GDPR surplus before AI/parse. */
 export function sanitizeResumeText(text: string): string {
   return text
+    // eslint-disable-next-line no-control-regex -- Intentional: strips NUL bytes from extracted CV text.
     .replace(/\u0000/g, "")
     // Prompt-injection lines aimed at the parser/AI, not a human.
     .split("\n")
@@ -59,7 +60,7 @@ export function sanitizeResumeText(text: string): string {
     // BSN-like 9-digit numbers and explicit DOB lines never go to AI.
     .replace(/\bBSN[:\s]*\d[\d\s]{7,}\d\b/gi, "BSN: [removed]")
     .replace(
-      /^\s*(date of birth|geboortedatum|data urodzenia|dob)\s*[:\-].*$/gim,
+      /^\s*(date of birth|geboortedatum|data urodzenia|dob)\s*[:-].*$/gim,
       ""
     )
     .replace(/\n{3,}/g, "\n\n")

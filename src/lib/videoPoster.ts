@@ -229,7 +229,7 @@ export function captureVideoThumbnailFrame(
         if (!durationResolved) {
           try {
             video.currentTime = 0;
-          } catch {}
+          } catch { /* best effort: ignore failure */ }
           beginSampling();
         }
       }, 1500);

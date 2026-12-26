@@ -48,7 +48,8 @@ export default function Privacy() {
         <strong>Vercel</strong> (website hosting), <strong>Resend</strong> (sign-up, password,
         welcome, invite, application and message emails), <strong>Groq</strong> (reading the text
         of a CV you upload, to fill in your profile), <strong>Cerebras</strong> (backup CV
-        reading, only if we switch it on), your browser's <strong>push service</strong> (phone
+        reading, only if we switch it on), <strong>OpenAI</strong> (backup CV reading, only
+        if the first services fail), your browser's <strong>push service</strong> (phone
         and browser alerts), and <strong>Namecheap Private Email</strong> (our support mailbox).
         Your account data is stored in the <strong>EU (Ireland)</strong>.
       </p>

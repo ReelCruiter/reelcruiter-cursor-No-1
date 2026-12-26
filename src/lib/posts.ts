@@ -923,7 +923,7 @@ export async function fetchUserPosts(userId: string): Promise<VideoPost[]> {
     .select("user_id, full_name, avatar_url, role, company_name, company_logo_url, active_mode")
     .eq("user_id", userId)
     .maybeSingle();
-  return (rows as DbPostRow[]).map((r) => dbRowToVideoPost(r, prof as AuthorProfile | null));
+  return (rows as unknown as DbPostRow[]).map((r) => dbRowToVideoPost(r, prof as AuthorProfile | null));
 }
 
 export async function deletePost(id: string): Promise<{ error: string | null }> {
@@ -946,7 +946,7 @@ export async function fetchPostByIdResult(
       .eq("id", id)
       .maybeSingle();
     if (error) return { row: null, error: error.message };
-    return { row: (data as DbPostRow) ?? null, error: null };
+    return { row: (data as unknown as DbPostRow) ?? null, error: null };
   } catch (err) {
     return { row: null, error: err instanceof Error ? err.message : "fetch failed" };
   }

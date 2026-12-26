@@ -30,7 +30,7 @@ const SignUp = () => {
     // age here in the browser — it is never stored; only the yes/no result
     // (age_verified) is saved on the account.
     const ageCheck = checkDateOfBirth(dateOfBirth);
-    if (!ageCheck.ok) {
+    if (ageCheck.ok === false) {
       toast.error(
         ageCheck.reason === "underage" ? AGE_GATE_COPY.underageSignup : AGE_GATE_COPY.missingDob
       );
