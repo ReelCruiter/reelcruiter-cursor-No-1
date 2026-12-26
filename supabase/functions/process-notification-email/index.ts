@@ -8,6 +8,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 // Entry points:
 // - {"notification_id": "..."} processes one queued email (instant
 //   dispatch from the queue trigger).
+// - {"welcome": true} sends the one welcome email to the caller.
 // - {"process_due": true} drains every due outbox row. pg_cron calls
 //   this every minute (see migration 20261219220000_phase5_outbox_fix.sql);
 //   it is what sends delayed message emails.
@@ -360,6 +361,153 @@ type ProcessResult = {
   status?: number;
 };
 
+
+// One welcome email after sign-up (official wording 2026-12-23,
+// approved to build 2026-12-26). Mirrors welcomeEmailCopy in
+// src/lib/notificationEmailCopy.ts. Short, benefit subject, one
+// button, no founder story. Sent once: the profile row is claimed
+// by setting welcome_email_sent_at only while it is NULL, so
+// revisiting onboarding can never resend it. Accounts created
+// before approval never get one.
+const WELCOME_EMAIL_FROM = "2026-12-26T04:41:00Z";
+
+function welcomeCopy(role: "job_seeker" | "employer", recipientName: string | null) {
+  const first = firstNameOf(recipientName);
+  const greeting = first ? `Hi ${first},` : "Hi,";
+  if (role === "employer") {
+    const ctaUrl = `${SITE_URL}/upload?tab=hiring&mode=hiring`;
+    return {
+      subject: "See candidates before you interview them",
+      body: withFooter([
+        greeting,
+        "See who candidates really are before the interview.",
+        "Post your job, watch short candidate videos, and invite the right people to apply. Fewer wasted interviews, better choices for your guests.",
+        `Post a job: ${ctaUrl}`,
+        "Reelcruiter",
+      ]),
+      html: emailHtmlTemplate({
+        preheader: "See who candidates really are before the interview.",
+        eyebrow: "Welcome to Reelcruiter",
+        heading: "See candidates before you interview them",
+        recipientName,
+        paragraphs: [
+          "See who candidates really are before the interview.",
+          "Post your job, watch short candidate videos, and invite the right people to apply. Fewer wasted interviews, better choices for your guests.",
+        ],
+        ctaLabel: "Post a job",
+        ctaUrl,
+      }),
+    };
+  }
+  const ctaUrl = `${SITE_URL}/onboarding?mode=seeker`;
+  return {
+    subject: "Your profile is half done. Add your video.",
+    body: withFooter([
+      greeting,
+      "Show employers who you are, even before the first interview.",
+      "Upload your CV and we build half your profile for you. Then add a thirty second video so managers meet the real you, not just your last job title.",
+      `Finish my profile: ${ctaUrl}`,
+      "Reelcruiter",
+    ]),
+    html: emailHtmlTemplate({
+      preheader: "Show employers who you are, even before the first interview.",
+      eyebrow: "Welcome to Reelcruiter",
+      heading: "Your profile is half done. Add your video.",
+      recipientName,
+      paragraphs: [
+        "Show employers who you are, even before the first interview.",
+        "Upload your CV and we build half your profile for you. Then add a thirty second video so managers meet the real you, not just your last job title.",
+      ],
+      ctaLabel: "Finish my profile",
+      ctaUrl,
+    }),
+  };
+}
+
+async function processWelcome(
+  admin: ReturnType<typeof createClient>,
+  req: Request,
+): Promise<ProcessResult> {
+  const authHeader = req.headers.get("Authorization");
+  if (!authHeader) return { sent: false, error: "Unauthorized", status: 401 };
+  const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+  const anonKey =
+    Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? Deno.env.get("SUPABASE_ANON_KEY")!;
+  const userClient = createClient(supabaseUrl, anonKey, {
+    global: { headers: { Authorization: authHeader } },
+  });
+  const { data: userData, error: userError } = await userClient.auth.getUser();
+  const user = userData?.user;
+  if (userError || !user?.email) {
+    return { sent: false, error: "Unauthorized", status: 401 };
+  }
+  if (Date.parse(user.created_at) < Date.parse(WELCOME_EMAIL_FROM)) {
+    return { sent: false, skipped: true, reason: "account predates welcome email" };
+  }
+
+  const { data: profile, error: profileError } = await admin
+    .from("profiles")
+    .select("full_name, company_name, role, active_mode, email_notifications_enabled, welcome_email_sent_at")
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (profileError) {
+    // Migration not applied yet: stay silent, never break onboarding.
+    return { sent: false, skipped: true, reason: "welcome claim unavailable" };
+  }
+  if (!profile) return { sent: false, skipped: true, reason: "no profile yet" };
+  if (profile.welcome_email_sent_at) {
+    return { sent: false, skipped: true, reason: "already sent" };
+  }
+  if (profile.email_notifications_enabled === false) {
+    return { sent: false, skipped: true, reason: "user opted out" };
+  }
+
+  // Atomic claim: only the run that sets the timestamp may send.
+  const { data: claimed, error: claimError } = await admin
+    .from("profiles")
+    .update({ welcome_email_sent_at: new Date().toISOString() })
+    .eq("user_id", user.id)
+    .is("welcome_email_sent_at", null)
+    .select("user_id")
+    .maybeSingle();
+  if (claimError) return { sent: false, error: claimError.message, status: 502 };
+  if (!claimed) return { sent: false, skipped: true, reason: "claimed by another run" };
+
+  const metaRole = (user.user_metadata as { role?: string } | null)?.role;
+  const isEmployer =
+    profile.role === "employer" ||
+    profile.role === "hiring" ||
+    profile.active_mode === "hiring" ||
+    metaRole === "employer";
+  const copy = welcomeCopy(
+    isEmployer ? "employer" : "job_seeker",
+    profile.full_name ?? profile.company_name ?? null,
+  );
+
+  const resendKey = Deno.env.get("RESEND_API_KEY");
+  if (!resendKey) return { sent: false, reason: "RESEND_API_KEY missing", status: 502 };
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${resendKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      from: resolveFromAddress(),
+      to: [user.email],
+      subject: copy.subject,
+      text: copy.body,
+      html: copy.html,
+      headers: { "List-Unsubscribe": listUnsubscribeHeader() },
+    }),
+  });
+  if (!res.ok) {
+    const errText = await res.text();
+    return { sent: false, error: errText || `HTTP ${res.status}`, status: 502 };
+  }
+  return { sent: true };
+}
+
 async function markDone(
   admin: ReturnType<typeof createClient>,
   notificationId: string,
@@ -629,6 +777,14 @@ Deno.serve(async (req) => {
     const admin = createClient(supabaseUrl, serviceRoleKey);
 
     const body = await req.json().catch(() => ({}));
+
+    if (body.welcome === true) {
+      const result = await processWelcome(admin, req);
+      return new Response(JSON.stringify(result), {
+        status: result.status ?? 200,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
 
     if (body.process_due === true) {
       const summary = await processDue(admin);

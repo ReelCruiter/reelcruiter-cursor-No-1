@@ -360,3 +360,72 @@ export function notificationEmailCopy(
       return null;
   }
 }
+
+export type WelcomeEmailRole = "job_seeker" | "employer";
+
+/**
+ * The one welcome email after sign-up (official wording agreed
+ * 2026-12-23, approved to build 2026-12-26). One per side, short,
+ * benefit subject, one button, no founder story. This is the one
+ * exception to the invite/application/message email policy.
+ * Mirrored in the process-notification-email edge function.
+ */
+export function welcomeEmailCopy(
+  role: WelcomeEmailRole,
+  recipientName: string | null | undefined,
+  siteUrl: string,
+): NotificationEmailCopy {
+  const site = siteUrl.replace(/\/$/, "");
+  const first = firstNameOf(recipientName);
+  const greeting = first ? `Hi ${first},` : "Hi,";
+  if (role === "employer") {
+    const ctaUrl = withModeParam(`${site}/upload?tab=hiring`, "hiring");
+    return {
+      subject: "See candidates before you interview them",
+      body: withFooter(site, [
+        greeting,
+        "See who candidates really are before the interview.",
+        "Post your job, watch short candidate videos, and invite the right people to apply. Fewer wasted interviews, better choices for your guests.",
+        `Post a job: ${ctaUrl}`,
+        "Reelcruiter",
+      ]),
+      html: emailHtmlTemplate({
+        siteUrl: site,
+        preheader: "See who candidates really are before the interview.",
+        eyebrow: "Welcome to Reelcruiter",
+        heading: "See candidates before you interview them",
+        recipientName,
+        paragraphs: [
+          "See who candidates really are before the interview.",
+          "Post your job, watch short candidate videos, and invite the right people to apply. Fewer wasted interviews, better choices for your guests.",
+        ],
+        ctaLabel: "Post a job",
+        ctaUrl,
+      }),
+    };
+  }
+  const ctaUrl = withModeParam(`${site}/onboarding`, "seeker");
+  return {
+    subject: "Your profile is half done. Add your video.",
+    body: withFooter(site, [
+      greeting,
+      "Show employers who you are, even before the first interview.",
+      "Upload your CV and we build half your profile for you. Then add a thirty second video so managers meet the real you, not just your last job title.",
+      `Finish my profile: ${ctaUrl}`,
+      "Reelcruiter",
+    ]),
+    html: emailHtmlTemplate({
+      siteUrl: site,
+      preheader: "Show employers who you are, even before the first interview.",
+      eyebrow: "Welcome to Reelcruiter",
+      heading: "Your profile is half done. Add your video.",
+      recipientName,
+      paragraphs: [
+        "Show employers who you are, even before the first interview.",
+        "Upload your CV and we build half your profile for you. Then add a thirty second video so managers meet the real you, not just your last job title.",
+      ],
+      ctaLabel: "Finish my profile",
+      ctaUrl,
+    }),
+  };
+}

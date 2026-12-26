@@ -11,6 +11,7 @@ import {
   outboxRowDecision,
   resolveActorDisplayName,
   resolveFromAddress,
+  welcomeEmailCopy,
   withModeParam,
 } from "./notificationEmailCopy";
 
@@ -619,5 +620,43 @@ describe("email deep-link mode parameters", () => {
     expect(fn).toContain('withModeParam(`${SITE_URL}/my-jobs`, "hiring")');
     expect(fn).toContain("seekerJobUrl ?? seekerJobsUrl");
     expect(fn).toContain("hiringJobsUrl");
+  });
+});
+
+
+describe("welcome email (approved 2026-12-26)", () => {
+  it("job seeker welcome uses exact official subject, body and button", () => {
+    const copy = welcomeEmailCopy("job_seeker", "Emma Test", SITE);
+    expect(copy.subject).toBe("Your profile is half done. Add your video.");
+    expect(copy.body).toContain("Hi Emma,");
+    expect(copy.body).toContain("Show employers who you are, even before the first interview.");
+    expect(copy.body).toContain("Upload your CV and we build half your profile for you.");
+    expect(copy.html).toContain("Finish my profile");
+    expect(copy.html).toContain("reelcruiter-logo.png");
+    expect(copy.body).not.toContain("Muhammad Abbas");
+  });
+
+  it("employer welcome uses exact official subject, body and button", () => {
+    const copy = welcomeEmailCopy("employer", "Reelcruiter", SITE);
+    expect(copy.subject).toBe("See candidates before you interview them");
+    expect(copy.body).toContain("See who candidates really are before the interview.");
+    expect(copy.body).toContain("Post your job, watch short candidate videos");
+    expect(copy.html).toContain("Post a job");
+    expect(copy.body).not.toContain("Muhammad Abbas");
+  });
+
+  it("edge function mirrors welcome copy with an atomic once-only claim", () => {
+    const fn = readFileSync("supabase/functions/process-notification-email/index.ts", "utf8");
+    expect(fn).toContain("Your profile is half done. Add your video.");
+    expect(fn).toContain("See candidates before you interview them");
+    expect(fn).toContain("welcome_email_sent_at");
+    expect(fn).toContain('.is("welcome_email_sent_at", null)');
+    expect(fn).toContain("body.welcome === true");
+    expect(fn).toContain("account predates welcome email");
+    const migration = readFileSync(
+      "supabase/migrations/20261226060000_welcome_email.sql",
+      "utf8",
+    );
+    expect(migration).toContain("welcome_email_sent_at");
   });
 });

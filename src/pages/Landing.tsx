@@ -15,6 +15,7 @@ import {
   LANDING_DEMOS,
   LANDING_FAQS,
   LANDING_FINAL_CTA,
+  LANDING_FOUNDER_STORY,
   LANDING_HERO,
   LANDING_HERO_DEMO,
   LANDING_STEPS,
@@ -22,7 +23,7 @@ import {
 
 /**
  * Step 3.5 — video-first landing page: show, don't tell.
- * Hero demo video, 3-step visual strip, two example clips, 4-question
+ * Hero demo video, 3-step visual strip, two example clips, 6-question
  * FAQ. Copy lives in @/lib/landingContent (kept short and factual —
  * no invented quotes or numbers).
  */
@@ -149,7 +150,7 @@ export default function Landing() {
         </div>
       </section>
 
-      {/* FAQ — 4 questions, one-line answers */}
+      {/* FAQ — 6 questions, short answers */}
       <section id="faq" className="container max-w-2xl scroll-mt-16 py-12 lg:py-16">
         <h2 className="text-center font-heading text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
           Questions
@@ -167,6 +168,17 @@ export default function Landing() {
               </AccordionItem>
             ))}
           </Accordion>
+        </div>
+      </section>
+
+      {/* Founder story, approved exact text 2026-12-26 */}
+      <section className="container max-w-2xl pb-4 lg:pb-8">
+        <div className="rounded-2xl border border-border bg-card p-6 text-center shadow-sm sm:p-8">
+          <h2 className="font-heading text-2xl font-bold tracking-tight text-foreground">
+            {LANDING_FOUNDER_STORY.heading}
+          </h2>
+          <p className="mt-4 leading-relaxed text-muted-foreground">{LANDING_FOUNDER_STORY.body}</p>
+          <p className="mt-4 text-sm font-semibold text-foreground">{LANDING_FOUNDER_STORY.signoff}</p>
         </div>
       </section>
 

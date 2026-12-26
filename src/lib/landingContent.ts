@@ -12,9 +12,9 @@
 
 export const LANDING_HERO = {
   badge: "Video-first hiring",
-  headline: "Get hired with a 30-second video.",
+  headline: "Show employers who you are, even before the first interview.",
   subtext:
-    "Show employers who you are, even before the first interview. A CV can hide a great hire. A 30-second video cannot.",
+    "Upload your CV, we build half your profile, add a thirty second video. Managers meet the real you, not just your last job title.",
   ctaLabel: "Create free profile",
   ctaHref: "/signup",
 } as const;
@@ -26,7 +26,7 @@ export interface LandingStep {
 }
 
 export const LANDING_STEPS: LandingStep[] = [
-  { n: 1, title: "Create profile", line: "Add your CV and we draft your About." },
+  { n: 1, title: "Create profile", line: "Upload your CV. We build half your profile." },
   { n: 2, title: "Record video", line: "30 seconds, from your phone." },
   { n: 3, title: "Get replies", line: "Employers message you directly." },
 ];
@@ -54,7 +54,7 @@ export const LANDING_DEMOS: LandingDemo[] = [
     id: "employer",
     audience: "For employers",
     caption:
-      "See who they are before the interview. Spend less time on wrong choices.",
+      "See who candidates really are before the interview. Watch a short video, invite the right people to apply.",
     src: "/videos/employer-job.mp4",
     poster: "/videos/employer-job-poster.jpg",
     durationSeconds: 12,
@@ -85,14 +85,29 @@ export const LANDING_FAQS: LandingFaq[] = [
     a: "Others see your CV without phone and email. Only an employer you apply to sees your full CV with contact details.",
   },
   {
+    q: "Why video?",
+    a: "CVs all look similar now, and AI often chooses for the manager. A video is different. A real person from the team watches it and decides who fits. Reelcruiter keeps the decision human.",
+  },
+  {
+    q: "Can I share my profile?",
+    a: "Yes. Send your Reelcruiter profile link to any company or job seeker, on any platform. One link carries your video, your experience and who you are.",
+  },
+  {
     q: "How do I delete my account?",
     a: "In Settings → Delete account. We delete your account and personal data.",
   },
 ];
 
+/** Founder story, approved exact text 2026-12-26. Landing only, never welcome email. */
+export const LANDING_FOUNDER_STORY = {
+  heading: "Why I built Reelcruiter",
+  body: "I built Reelcruiter after hiring teams in London, then looking for work myself. In interviews I gave answers I thought they wanted, not who I really am. Good people get missed that way. A short video lets managers meet the real person first.",
+  signoff: "Muhammad Abbas, Founder of Reelcruiter",
+} as const;
+
 export const LANDING_FINAL_CTA = {
-  headline: "Ready when you are.",
-  line: "Your free profile takes a few minutes.",
+  headline: "Save time on both sides.",
+  line: "You already know each other before you meet, so you may not need multiple interviews.",
   ctaLabel: "Create free profile",
   ctaHref: "/signup",
 } as const;
@@ -110,6 +125,9 @@ export function landingCopyStrings(): string[] {
     ...LANDING_STEPS.flatMap((s) => [s.title, s.line]),
     ...LANDING_DEMOS.flatMap((d) => [d.audience, d.caption, EXAMPLE_VIDEO_LABEL]),
     ...LANDING_FAQS.flatMap((f) => [f.q, f.a]),
+    LANDING_FOUNDER_STORY.heading,
+    LANDING_FOUNDER_STORY.body,
+    LANDING_FOUNDER_STORY.signoff,
     LANDING_FINAL_CTA.headline,
     LANDING_FINAL_CTA.line,
     LANDING_FINAL_CTA.ctaLabel,
