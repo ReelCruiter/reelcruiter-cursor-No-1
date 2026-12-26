@@ -20,6 +20,22 @@ export function plainStatus(status: string | null | undefined): string {
   }
 }
 
+export type TicketStatusFilter = "Open" | "Done" | "all";
+
+/**
+ * Does a support/report row match the status filter? Compares the
+ * plain label case-insensitively: the filter state once started as
+ * lowercase "open" while plainStatus returns "Open", so "Open only"
+ * matched nothing and open tickets looked missing (2026-12-26).
+ */
+export function matchesTicketFilter(
+  status: string | null | undefined,
+  filter: string,
+): boolean {
+  if (filter === "all") return true;
+  return plainStatus(status).toLowerCase() === filter.trim().toLowerCase();
+}
+
 // Columns added by the admin migration. Before that migration is
 // applied live, selecting them errors and the whole list comes back
 // empty (users count 2 but list "Nothing here yet"). Retry without.

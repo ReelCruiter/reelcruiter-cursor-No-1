@@ -4,7 +4,10 @@ import Layout from "@/components/Layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
-import { checkIsAdmin, plainStatus, setUserBlocked, withoutNewColumns } from "@/lib/admin";
+import {
+  checkIsAdmin, matchesTicketFilter, plainStatus, setUserBlocked,
+  withoutNewColumns, type TicketStatusFilter,
+} from "@/lib/admin";
 import {
   applicationStatusLabel,
   buildActivity,
@@ -132,9 +135,9 @@ export default function Admin() {
   const [userQuery, setUserQuery] = useState("");
   const [userType, setUserType] = useState<UserTypeFilter>("all");
   const [userStatus, setUserStatus] = useState<UserStatusFilter>("all");
-  const [reportFilter, setReportFilter] = useState("open");
+  const [reportFilter, setReportFilter] = useState<TicketStatusFilter>("Open");
   const [supportQuery, setSupportQuery] = useState("");
-  const [supportFilter, setSupportFilter] = useState("open");
+  const [supportFilter, setSupportFilter] = useState<TicketStatusFilter>("Open");
   const [jobQuery, setJobQuery] = useState("");
   const [jobFilter, setJobFilter] = useState("all");
   const [appQuery, setAppQuery] = useState("");
@@ -365,11 +368,12 @@ export default function Admin() {
   });
   const filteredUsers = filterAdminUsers(users, userQuery, userType, userStatus);
   const filteredReports = reports.filter(
-    (r) => reportFilter === "all" || plainStatus(r.status) === reportFilter,
+    (r) => matchesTicketFilter(r.status, reportFilter),
   );
   const filteredSupport = support.filter((m) =>
-    (supportFilter === "all" || plainStatus(m.status) === supportFilter) &&
-    matchesSearch(m, supportQuery, ["subject", "message", "email", "name"]));
+    matchesTicketFilter(m.status, supportFilter) &&
+    matchesSearch(m, supportQuery,
+      ["subject", "message", "email", "name", "admin_notes"]));
   const filteredJobs = jobs.filter((j) =>
     (jobFilter === "all" || jobStateLabel(j) === jobFilter) &&
     matchesSearch(
@@ -659,7 +663,7 @@ export default function Admin() {
           <Section title={`Reports (${filteredReports.length} shown, ${openReports.length} open)`}>
             <div className="flex flex-wrap gap-2">
               <select aria-label="Report status" className="rounded-md border bg-background px-2 text-sm"
-                value={reportFilter} onChange={(e) => setReportFilter(e.target.value)}>
+                value={reportFilter} onChange={(e) => setReportFilter(e.target.value as TicketStatusFilter)}>
                 <option value="Open">Open only</option>
                 <option value="Done">Done only</option>
                 <option value="all">All reports</option>
@@ -790,7 +794,7 @@ export default function Admin() {
               <Input className="min-w-52 flex-1" placeholder="Search subject, message or email"
                 value={supportQuery} onChange={(e) => setSupportQuery(e.target.value)} />
               <select aria-label="Support status" className="rounded-md border bg-background px-2 text-sm"
-                value={supportFilter} onChange={(e) => setSupportFilter(e.target.value)}>
+                value={supportFilter} onChange={(e) => setSupportFilter(e.target.value as TicketStatusFilter)}>
                 <option value="Open">Open only</option>
                 <option value="Done">Done only</option>
                 <option value="all">All messages</option>
@@ -798,6 +802,7 @@ export default function Admin() {
               <Button size="sm" variant="outline" onClick={() => exportCsv("support", filteredSupport, [
                 ["created_at", "Date"], ["name", "Name"], ["email", "Email"],
                 ["subject", "Subject"], ["message", "Message"], ["status", "Status"],
+                ["admin_notes", "Reply"], ["replied_at", "Replied at"],
               ])}>Export CSV</Button>
             </div>
             {filteredSupport.length === 0
@@ -823,9 +828,20 @@ export default function Admin() {
                           Attachments: {attachments.map((a: Row) => a.name || "file").join(", ")}
                         </p>
                       )}
-                      {m.replied_at && (
-                        <p className="text-muted-foreground">Replied {formatDateTime(m.replied_at)}</p>
-                      )}
+                      {m.admin_notes ? (
+                        <div className="mt-1 rounded-lg bg-emerald-50 p-2 dark:bg-emerald-950/40">
+                          <p className="font-medium">
+                            Your reply{m.replied_at
+                              ? ` · ${formatDateTime(m.replied_at)}` : ""}
+                          </p>
+                          <p className="whitespace-pre-wrap">{m.admin_notes}</p>
+                        </div>
+                      ) : m.replied_at ? (
+                        <p className="text-muted-foreground">
+                          Replied {formatDateTime(m.replied_at)}. The reply
+                          text was not saved for older replies.
+                        </p>
+                      ) : null}
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <Input className="min-w-52 flex-1"

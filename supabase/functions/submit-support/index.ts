@@ -195,7 +195,7 @@ Deno.serve(async (req) => {
       }
       const admin = createClient(supabaseUrl, serviceRoleKey);
       const { data: row, error: rowError } = await admin
-        .from(kind).select("id,email,subject,message").eq("id", id).single();
+        .from(kind).select("id,email,subject,message,admin_notes").eq("id", id).single();
       if (rowError || !row?.email) {
         return new Response(JSON.stringify({ error: "That message was not found." }), {
           status: 404,
@@ -246,8 +246,16 @@ Deno.serve(async (req) => {
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
+      // Save the reply text on the ticket (admin_notes) so the
+      // dashboard shows what was sent, not only the replied date.
+      // Earlier replies are kept above the new one.
+      const repliedAt = new Date().toISOString();
+      const savedReply = [
+        typeof row.admin_notes === "string" ? row.admin_notes.trim() : "",
+        reply,
+      ].filter(Boolean).join("\n\n---\n\n");
       await admin.from(kind).update({
-        status: "done", replied_at: new Date().toISOString(),
+        status: "done", replied_at: repliedAt, admin_notes: savedReply,
       }).eq("id", id);
       await userClient.rpc("admin_log_action", {
         p_action: "support_reply_sent", p_target_type: kind,
