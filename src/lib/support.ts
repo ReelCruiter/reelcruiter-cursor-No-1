@@ -5,7 +5,7 @@ export async function submitSupportMessage(input: {
   subject: string;
   message: string;
   attachments?: SupportAttachmentMeta[];
-}): Promise<{ error: string | null }> {
+}): Promise<{ error: string | null; reference?: string }> {
   const { data, error } = await supabase.functions.invoke("submit-support", {
     body: {
       subject: input.subject.trim(),
@@ -18,10 +18,10 @@ export async function submitSupportMessage(input: {
     return { error: error.message || "Could not send your message" };
   }
 
-  const payload = data as { error?: string } | null;
+  const payload = data as { error?: string; reference?: string } | null;
   if (payload?.error) {
     return { error: payload.error };
   }
 
-  return { error: null };
+  return { error: null, reference: payload?.reference };
 }

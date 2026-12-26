@@ -675,3 +675,21 @@ describe("welcome email (approved 2026-12-26)", () => {
     expect(migration).toContain("welcome_email_sent_at");
   });
 });
+
+describe("support auto-reply", () => {
+  it("both support routes send a branded confirmation with reference and 48 hours", () => {
+    for (const name of ["submit-support", "submit-contact"]) {
+      const src = readFileSync(`supabase/functions/${name}/index.ts`, "utf8");
+      expect(src).toContain("We received your message");
+      expect(src).toContain("within 48 hours");
+      expect(src).toContain("Your reference:");
+      expect(src).toContain("emergency services");
+      expect(src).toContain("replyWithinHours: 48");
+      expect(src).toContain("reelcruiter-logo.png");
+    }
+    const settings = readFileSync("src/pages/Settings.tsx", "utf8");
+    expect(settings).toContain("within 48 hours");
+    const contact = readFileSync("src/pages/legal/Contact.tsx", "utf8");
+    expect(contact).toContain("Message received. Thank you.");
+  });
+});
