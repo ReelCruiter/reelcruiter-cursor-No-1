@@ -196,6 +196,23 @@ describe("admin dashboard wiring guards", () => {
     }
   });
 
+  it("stray cleanup drops only the wrong admin objects", () => {
+    const sql = readFileSync(
+      "supabase/migrations/20261226140000_admin_stray_cleanup.sql", "utf8",
+    );
+    expect(sql).toContain("DROP TABLE IF EXISTS public.admin_audit_logs;");
+    for (const col of ["id", "email", "is_active", "last_seen_at", "updated_at"]) {
+      expect(sql).toContain(`DROP COLUMN IF EXISTS ${col}`);
+    }
+    // Real objects and columns must survive.
+    expect(sql).not.toContain("DROP TABLE IF EXISTS public.admin_audit_log;");
+    for (const col of ["user_id", "created_at", "role", "permissions",
+      "access_expires_at"]) {
+      expect(sql).not.toContain(`DROP COLUMN IF EXISTS ${col}`);
+    }
+    expect(sql).not.toMatch(/CASCADE/i);
+  });
+
   it("support reply checks admin in the edge function", () => {
     const fn = readFileSync("supabase/functions/submit-support/index.ts", "utf8");
     expect(fn).toContain("admin_reply");
