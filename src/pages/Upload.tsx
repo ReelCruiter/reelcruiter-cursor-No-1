@@ -387,7 +387,7 @@ const OpenToWorkForm = () => {
           rows={3}
           value={fields.caption}
           onChange={(e) => setField("caption", e.target.value)}
-          placeholder="e.g. Open to senior product designer roles in remote teams"
+          placeholder="e.g. Open to cafe and restaurant work in Amsterdam"
         />
       </FormSection>
 
@@ -395,7 +395,7 @@ const OpenToWorkForm = () => {
         <Input
           value={fields.hashtags}
           onChange={(e) => setField("hashtags", e.target.value)}
-          placeholder="opentowork productdesign remote"
+          placeholder="barista hospitality amsterdam"
         />
       </FormSection>
 
