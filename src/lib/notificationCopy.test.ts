@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   countUnreadNotifications,
@@ -254,7 +254,22 @@ describe("withdrawnNotificationFor (mirrors the database trigger)", () => {
     expect(push).toContain(
       'row.type === "application" || row.type === "application_withdrawn"',
     );
-    expect(push).not.toContain("Unauthorized");
+    // Dispatch is service-caller only: user JWTs get a 401.
+    expect(push).toContain("Unauthorized");
+    expect(push).toContain("function isServiceCaller(req: Request)");
+    expect(push).toContain("if (!isServiceCaller(req))");
+    expect(push).toContain('"x-cron-secret"');
+    expect(push).toContain('req.headers.get("apikey")');
+    expect(push).toContain("SUPABASE_SERVICE_ROLE_KEY");
+    // Atomic claim: first insert wins, duplicates skip, outcome recorded.
+    expect(push).toContain('.from("notification_push_outbox")');
+    expect(push).toContain("ignoreDuplicates: true");
+    expect(push).toContain('reason: "claimed by another run"');
+    expect(push).toContain("sent_count: sentCount");
+    expect(push).toContain("last_error: lastError");
+    expect(push.indexOf("notification_push_outbox")).toBeLessThan(
+      push.indexOf("webpush.sendNotification"),
+    );
     // Visible copy carries no long dashes (Muhammad rule).
     expect(push).not.toMatch(/[—–]/);
     expect(push).toContain("applied for ${preview}");
@@ -274,6 +289,18 @@ describe("withdrawnNotificationFor (mirrors the database trigger)", () => {
     // Follow pushes land on the actor profile by id, never by name.
     expect(push).toContain("url = `/user/${row.actor_id}`");
     expect(push).not.toContain("/user/${actorName}");
+  });
+
+  it("client never dispatches notification email/push, welcome stays", () => {
+    const listener = readFileSync("src/components/NotificationListener.tsx", "utf8");
+    expect(listener).not.toContain("dispatchNotificationEmail");
+    expect(listener).not.toContain("dispatchNotificationPush");
+    expect(listener).toContain("toast(headline");
+    const email = readFileSync("src/lib/notificationEmail.ts", "utf8");
+    expect(email).not.toContain("dispatchNotificationEmail");
+    expect(email).toContain("dispatchWelcomeEmail");
+    expect(email).toContain("{ welcome: true }");
+    expect(existsSync("src/lib/notificationPush.ts")).toBe(false);
   });
 
   it("invite headline names the person and their company", () => {

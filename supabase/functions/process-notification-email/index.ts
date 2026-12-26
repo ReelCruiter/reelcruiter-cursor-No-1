@@ -37,8 +37,35 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cron-secret",
 };
+
+
+// Only server-side callers (database triggers / pg_cron) may dispatch
+// notifications. A signed-in user's JWT or the anon/publishable key is
+// NOT enough: that let any user trigger email/push for any
+// notification_id. Accept the service role key as bearer token or
+// apikey header, or the shared cron secret header.
+function timingSafeEqual(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+function isServiceCaller(req: Request): boolean {
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  const auth = req.headers.get("Authorization") ?? "";
+  const bearer = auth.toLowerCase().startsWith("bearer ")
+    ? auth.slice(7).trim()
+    : "";
+  if (timingSafeEqual(bearer, serviceRoleKey)) return true;
+  if (timingSafeEqual(req.headers.get("apikey")?.trim() ?? "", serviceRoleKey)) {
+    return true;
+  }
+  const cronSecret = Deno.env.get("CRON_SECRET") ?? "";
+  return timingSafeEqual(req.headers.get("x-cron-secret")?.trim() ?? "", cronSecret);
+}
 
 const SITE_URL = (Deno.env.get("SITE_URL") ?? "https://reelcruiter.com").replace(/\/$/, "");
 
@@ -782,6 +809,16 @@ Deno.serve(async (req) => {
       const result = await processWelcome(admin, req);
       return new Response(JSON.stringify(result), {
         status: result.status ?? 200,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    // Welcome above is the only user-authenticated entry point (it
+    // sends to the caller only, claimed once). Notification dispatch
+    // and the drain are service-caller only.
+    if (!isServiceCaller(req)) {
+      return new Response(JSON.stringify({ error: "Unauthorized" }), {
+        status: 401,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }

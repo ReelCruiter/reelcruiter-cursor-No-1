@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
   skills: [] as unknown[],
   hasResume: false as boolean | Error,
   cvView: { kind: "locked" } as { kind: string; ref?: string },
+  whatsapp: null as string | null,
+  rpcCalls: [] as unknown[][],
 }));
 
 vi.mock("react-router-dom", () => ({
@@ -136,6 +138,10 @@ vi.mock("@/integrations/supabase/client", () => ({
         }),
       }),
     }),
+    rpc: async (...args: unknown[]) => {
+      mocks.rpcCalls.push(args);
+      return { data: mocks.whatsapp, error: null };
+    },
   },
 }));
 
@@ -191,6 +197,8 @@ beforeEach(() => {
   mocks.skills = [{ id: "s1", name: "Espresso" }];
   mocks.hasResume = true;
   mocks.cvView = { kind: "locked" };
+  mocks.whatsapp = null;
+  mocks.rpcCalls = [];
 });
 
 /**
@@ -288,5 +296,34 @@ describe("UserProfile public candidate profile", () => {
     // Unset availability and empty languages render neither line nor card.
     expect(screen.queryByText("Can start now")).not.toBeInTheDocument();
     expect(screen.queryByText("Languages")).not.toBeInTheDocument();
+  });
+
+  it("merges company WhatsApp from the signed-in RPC, not the public row", async () => {
+    mocks.hasResume = false;
+    mocks.posts = [];
+    mocks.whatsapp = "+31 6 1234 5678";
+    mocks.profileRow = {
+      full_name: "Emma Employer",
+      avatar_url: null,
+      bio: "We hire baristas",
+      location: "Amsterdam, Netherlands",
+      company_location: "Amsterdam, Netherlands",
+      role: "employer",
+      active_mode: "hiring",
+      company_name: "Cafe Emma",
+      company_description: "A cafe",
+      languages: [],
+      availability: null,
+      intro_video_url: null,
+      last_active_at: null,
+      // Deliberately no company_whatsapp: public_profiles has none.
+    };
+    render(<UserProfile />);
+    const link = await screen.findByRole("link", { name: "Open WhatsApp" });
+    expect(link).toHaveAttribute("href", "https://wa.me/31612345678");
+    expect(mocks.rpcCalls).toContainEqual([
+      "get_company_whatsapp",
+      { p_user_id: "11111111-2222-3333-4444-555555555555" },
+    ]);
   });
 });

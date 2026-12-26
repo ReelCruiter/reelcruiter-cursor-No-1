@@ -592,7 +592,7 @@ export async function fetchAuthorProfiles(
   const authors: Record<string, AuthorProfile> = {};
   for (const chunk of chunkIds(userIds)) {
     const { data: profs } = await supabase
-      .from("profiles")
+      .from("public_profiles")
       .select(AUTHOR_SELECT)
       .in("user_id", chunk);
     (profs || []).forEach((p) => {
@@ -620,13 +620,13 @@ export async function fetchAuthorMeta(
   }
   for (const chunk of chunkIds(userIds)) {
     const first = await supabase
-      .from("profiles")
+      .from("public_profiles")
       .select("user_id, languages, availability, availability_date, intro_video_url")
       .in("user_id", chunk);
     let data = first.data as MetaRow[] | null;
     if (first.error) {
       const fallback = await supabase
-        .from("profiles")
+        .from("public_profiles")
         .select("user_id, intro_video_url")
         .in("user_id", chunk);
       data = fallback.data as MetaRow[] | null;
@@ -918,7 +918,7 @@ export async function fetchUserPosts(userId: string): Promise<VideoPost[]> {
     .order("created_at", { ascending: false });
   if (error || !rows) return [];
   const { data: prof } = await supabase
-    .from("profiles")
+    .from("public_profiles")
     .select("user_id, full_name, avatar_url, role, company_name, company_logo_url, active_mode")
     .eq("user_id", userId)
     .maybeSingle();

@@ -186,7 +186,7 @@ const Notifications = () => {
     const actorIds = Array.from(new Set(rows.map((r) => r.actor_id)));
     if (actorIds.length > 0) {
       const { data: profiles } = await supabase
-        .from("profiles")
+        .from("public_profiles")
         .select("user_id, full_name, company_name, avatar_url")
         .in("user_id", actorIds);
       const map: Record<string, ActorProfile> = {};
@@ -256,7 +256,7 @@ const Notifications = () => {
           }
           if (!actors[row.actor_id]) {
             const { data } = await supabase
-              .from("profiles")
+              .from("public_profiles")
               .select("user_id, full_name, company_name, avatar_url")
               .eq("user_id", row.actor_id)
               .maybeSingle();

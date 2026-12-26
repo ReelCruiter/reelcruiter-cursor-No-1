@@ -362,7 +362,7 @@ export function useConversations() {
 
     const [{ data: profiles }, { data: unreadRows }] = await Promise.all([
       supabase
-        .from("profiles")
+        .from("public_profiles")
         .select("user_id, full_name, avatar_url, company_name, company_logo_url, active_mode")
         .in("user_id", otherIds),
       supabase

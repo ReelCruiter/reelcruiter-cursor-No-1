@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import Layout from "@/components/Layout";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
-import { isAdminEmail, plainStatus, withoutNewColumns } from "@/lib/admin";
+import { checkIsAdmin, plainStatus, setUserBlocked, withoutNewColumns } from "@/lib/admin";
 import { kindOrFilter } from "@/lib/feedData";
 import { toast } from "sonner";
 
@@ -87,11 +87,12 @@ export default function Admin() {
 
   useEffect(() => {
     void (async () => {
-      const { data, error } = await supabase.auth.getUser();
-      if (error) setLoadErrors([`Sign-in check: ${error.message}`]);
-      const ok = isAdminEmail(data.user?.email);
-      setAllowed(ok);
-      if (ok) await load();
+      // Server-side is_admin() RPC (admin_users UUID allowlist), never
+      // an email claim. Fails closed: any error means not allowed.
+      const { isAdmin, error } = await checkIsAdmin(db);
+      if (error) setLoadErrors([`Admin check: ${error}`]);
+      setAllowed(isAdmin);
+      if (isAdmin) await load();
     })();
   }, [load]);
 
@@ -166,14 +167,19 @@ export default function Admin() {
         </Section>
 
         <Section title="Users">
+          <p className="text-sm text-muted-foreground">
+            Blocked users are hidden and cannot post, apply or message.
+          </p>
           {users.length === 0 ? empty : users.map((u) => (
             <div key={u.id} className="flex flex-wrap items-center gap-2 border-t pt-2 text-sm">
               <span className="flex-1"><b>{u.full_name || u.company_name || "No name"}</b>
                 {u.location ? ` · ${u.location}` : ""}{u.admin_blocked ? " · Blocked" : ""}</span>
               <Button size="sm" variant="outline" onClick={() => confirmAct(
-                u.admin_blocked ? "Unblock this user?" : "Block this user? They stay in the app but marked blocked.",
+                u.admin_blocked
+                  ? "Unblock this user? They will be visible again and can post, apply and message."
+                  : "Block this user? They will be hidden and cannot post, apply or message.",
                 u.admin_blocked ? "User unblocked" : "User blocked",
-                () => db.from("profiles").update({ admin_blocked: !u.admin_blocked }).eq("id", u.id))}>
+                () => setUserBlocked(db, u.user_id, !u.admin_blocked))}>
                 {u.admin_blocked ? "Unblock" : "Block"}</Button>
               <Button size="sm" variant="destructive" onClick={() => {
                 const typed = window.prompt("Delete this user for good? Type DELETE");

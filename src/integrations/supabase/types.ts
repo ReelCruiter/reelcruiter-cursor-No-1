@@ -844,9 +844,45 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      public_profiles: {
+        Row: {
+          active_mode: string | null
+          availability: string | null
+          availability_date: string | null
+          avatar_url: string | null
+          bio: string | null
+          company_description: string | null
+          company_facebook: string | null
+          company_industry: string | null
+          company_instagram: string | null
+          company_linkedin: string | null
+          company_location: string | null
+          company_logo_url: string | null
+          company_name: string | null
+          company_size: string | null
+          company_tiktok: string | null
+          company_twitter: string | null
+          company_website: string | null
+          company_youtube: string | null
+          created_at: string | null
+          full_name: string | null
+          has_resume: boolean | null
+          intro_video_url: string | null
+          languages: string[] | null
+          last_active_at: string | null
+          location: string | null
+          role: string | null
+          updated_at: string | null
+          user_id: string | null
+        }
+        Relationships: []
+      }
     }
     Functions: {
+      admin_set_user_blocked: {
+        Args: { p_blocked: boolean; p_user_id: string }
+        Returns: undefined
+      }
       can_view_candidate_contact: {
         Args: { candidate_id: string }
         Returns: boolean
@@ -854,6 +890,14 @@ export type Database = {
       candidate_cv_access: {
         Args: { candidate_id: string }
         Returns: Json
+      }
+      get_company_whatsapp: {
+        Args: { p_user_id: string }
+        Returns: string
+      }
+      is_admin: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
       }
       employer_has_feature: {
         Args: { p_feature: string; p_user: string }

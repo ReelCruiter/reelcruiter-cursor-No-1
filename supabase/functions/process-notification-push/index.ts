@@ -3,8 +3,35 @@ import webpush from "npm:web-push@3.6.7";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cron-secret",
 };
+
+
+// Only server-side callers (database triggers / pg_cron) may dispatch
+// notifications. A signed-in user's JWT or the anon/publishable key is
+// NOT enough: that let any user trigger email/push for any
+// notification_id. Accept the service role key as bearer token or
+// apikey header, or the shared cron secret header.
+function timingSafeEqual(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+function isServiceCaller(req: Request): boolean {
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  const auth = req.headers.get("Authorization") ?? "";
+  const bearer = auth.toLowerCase().startsWith("bearer ")
+    ? auth.slice(7).trim()
+    : "";
+  if (timingSafeEqual(bearer, serviceRoleKey)) return true;
+  if (timingSafeEqual(req.headers.get("apikey")?.trim() ?? "", serviceRoleKey)) {
+    return true;
+  }
+  const cronSecret = Deno.env.get("CRON_SECRET") ?? "";
+  return timingSafeEqual(req.headers.get("x-cron-secret")?.trim() ?? "", cronSecret);
+}
 
 const SITE_URL = Deno.env.get("SITE_URL") ?? "https://reelcruiter.com";
 
@@ -151,6 +178,13 @@ Deno.serve(async (req) => {
   }
 
   try {
+    if (!isServiceCaller(req)) {
+      return new Response(JSON.stringify({ error: "Unauthorized" }), {
+        status: 401,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     const publicKey = Deno.env.get("VAPID_PUBLIC_KEY");
     const privateKey = Deno.env.get("VAPID_PRIVATE_KEY");
     if (!publicKey || !privateKey) {
@@ -192,6 +226,40 @@ Deno.serve(async (req) => {
 
     const row = notification as NotificationRow;
 
+    // Atomic claim: the first run to insert the outbox row owns this
+    // notification's push; overlapping trigger/cron/client retries
+    // insert nothing (ignoreDuplicates) and skip, so one notification
+    // can never push twice. Fail closed if the claim cannot be made.
+    const { data: claimed, error: claimError } = await admin
+      .from("notification_push_outbox")
+      .upsert(
+        { notification_id: notificationId },
+        { onConflict: "notification_id", ignoreDuplicates: true },
+      )
+      .select("notification_id");
+    if (claimError) {
+      return new Response(JSON.stringify({ error: claimError.message }), {
+        status: 502,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    if (!claimed?.length) {
+      return new Response(
+        JSON.stringify({ skipped: true, reason: "claimed by another run" }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
+    const finishClaim = async (sentCount: number, lastError: string | null) => {
+      await admin
+        .from("notification_push_outbox")
+        .update({
+          sent_at: new Date().toISOString(),
+          sent_count: sentCount,
+          last_error: lastError,
+        })
+        .eq("notification_id", notificationId);
+    };
+
     const { data: profile } = await admin
       .from("profiles")
       .select("push_notifications_enabled, full_name, company_name, active_mode")
@@ -199,6 +267,7 @@ Deno.serve(async (req) => {
       .maybeSingle();
 
     if (profile?.push_notifications_enabled === false) {
+      await finishClaim(0, "user opted out");
       return new Response(JSON.stringify({ skipped: true, reason: "user opted out" }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
@@ -210,6 +279,7 @@ Deno.serve(async (req) => {
       .eq("user_id", row.recipient_id);
 
     if (!subs?.length) {
+      await finishClaim(0, "no subscriptions");
       return new Response(JSON.stringify({ skipped: true, reason: "no subscriptions" }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
@@ -268,6 +338,7 @@ Deno.serve(async (req) => {
     });
 
     let sent = 0;
+    let lastError: string | null = null;
     for (const sub of subs) {
       try {
         await webpush.sendNotification(
@@ -280,12 +351,15 @@ Deno.serve(async (req) => {
         sent += 1;
       } catch (err) {
         const status = (err as { statusCode?: number }).statusCode;
+        lastError =
+          (err as Error).message || (status ? `HTTP ${status}` : "push failed");
         if (status === 404 || status === 410) {
           await admin.from("push_subscriptions").delete().eq("id", sub.id);
         }
       }
     }
 
+    await finishClaim(sent, lastError);
     return new Response(JSON.stringify({ sent, total: subs.length }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });

@@ -4,8 +4,6 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/authCache";
 import { isDecisionNotification, notificationHeadline, notificationPath, type AppNotificationType } from "@/lib/notificationCopy";
-import { dispatchNotificationEmail } from "@/lib/notificationEmail";
-import { dispatchNotificationPush } from "@/lib/notificationPush";
 import { syncPushSubscriptionOnLogin } from "@/lib/pushNotifications";
 
 type NotificationRow = {
@@ -46,11 +44,10 @@ const NotificationListener = () => {
           if (!row?.id || seen.current.has(row.id)) return;
           seen.current.add(row.id);
 
-          void dispatchNotificationEmail(row.id);
-          void dispatchNotificationPush(row.id);
-
+          // Email/push dispatch is server-side only (service caller);
+          // the client only shows the in-app toast.
           const { data: actor } = await supabase
-            .from("profiles")
+            .from("public_profiles")
             .select("full_name, company_name, active_mode")
             .eq("user_id", row.actor_id)
             .maybeSingle();

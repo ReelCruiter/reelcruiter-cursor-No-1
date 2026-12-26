@@ -124,7 +124,7 @@ const PostDetail = () => {
     if (!hasPendingInvite || !post?.userId) return;
     let cancelled = false;
     void supabase
-      .from("profiles")
+      .from("public_profiles")
       .select("full_name, company_name")
       .eq("user_id", post.userId)
       .maybeSingle()
@@ -252,7 +252,7 @@ const PostDetail = () => {
         return;
       }
       const { data: prof } = await supabase
-        .from("profiles")
+        .from("public_profiles")
         .select("user_id, full_name, avatar_url, role, company_name, company_logo_url, active_mode")
         .eq("user_id", row.user_id)
         .maybeSingle();

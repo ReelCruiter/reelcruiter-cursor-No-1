@@ -130,11 +130,11 @@ async function runCandidateQuery(
  * is deliberately NOT a condition: a dual-mode candidate who
  * switched to hiring mode must stay in the directory (their
  * profile renders as a candidate to employers too, see
- * profileView.ts). The resume_url clause filters on presence
- * only; the column is never selected, so no CV path travels.
+ * profileView.ts). The has_resume clause is the public view's
+ * boolean only; no CV path exists on public_profiles.
  */
 export function candidateSignalFilter(openToWorkAuthorIds: readonly string[]): string {
-  const clauses = ["role.eq.job_seeker", "resume_url.not.is.null"];
+  const clauses = ["role.eq.job_seeker", "has_resume.eq.true"];
   const ids = [...new Set(openToWorkAuthorIds)].filter(Boolean);
   if (ids.length > 0) {
     clauses.push(`user_id.in.(${ids.map((id) => `"${id}"`).join(",")})`);
@@ -159,7 +159,7 @@ export async function fetchCandidatePage(offset: number): Promise<CandidatePageR
   const filter = candidateSignalFilter(await fetchOpenToWorkAuthorIds());
   return runCandidateQuery((select) =>
     supabase
-      .from("profiles")
+      .from("public_profiles")
       .select(select, { count: "exact" })
       .or(filter)
       .order("updated_at", { ascending: false })
@@ -177,7 +177,7 @@ export async function fetchCandidateScan(): Promise<CandidateScanResult> {
   const filter = candidateSignalFilter(await fetchOpenToWorkAuthorIds());
   const result = await runCandidateQuery((select) =>
     supabase
-      .from("profiles")
+      .from("public_profiles")
       .select(select, { count: "exact" })
       .or(filter)
       .order("updated_at", { ascending: false })
