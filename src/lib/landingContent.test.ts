@@ -93,7 +93,21 @@ describe("landing content (Step 3.5)", () => {
   });
 
   it("carries the approved founder story and time-saving final CTA", () => {
-    expect(LANDING_FOUNDER_STORY.body).toContain("hiring teams in London");
+    // Expanded 2026-12-26: Muhammad said the short version did not
+    // explain the story. Specifics must stay: London manager who
+    // hired people, then job seeker refused after a pressured
+    // interview, then video before interview.
+    const story = LANDING_FOUNDER_STORY.paragraphs.join(" ");
+    expect(story).toContain("ten years in London");
+    expect(story).toContain("HR and Operations Manager");
+    expect(story).toContain("I hired many people");
+    expect(story).toContain("moved to Amsterdam and looked for work myself");
+    expect(story).toContain("hotel shift manager job");
+    expect(story).toContain("instead of being myself");
+    expect(story).toContain("they refused me");
+    expect(story).toContain("A CV can hide a good person");
+    expect(story).toContain("before any interview");
+    expect(story).toContain("one nervous interview does not hide a good hire");
     expect(LANDING_FOUNDER_STORY.signoff).toBe("Muhammad Abbas, Founder of Reelcruiter");
     expect(LANDING_FINAL_CTA.headline).toBe("Save time on both sides.");
     expect(LANDING_FINAL_CTA.line).toContain("may not need multiple interviews");
@@ -103,10 +117,13 @@ describe("landing content (Step 3.5)", () => {
     expect(byQ["Can I share my profile?"]).not.toMatch(/sign up/i);
   });
 
-  it("employer demo carries the shortlist benefit line", () => {
+  it("employer demo caption matches the employer video", () => {
+    // The employer clip shows a manager presenting his job and
+    // workplace to camera. Muhammad flagged 2026-12-26 that the old
+    // caption (watch candidates, invite them) did not match it.
     const employer = LANDING_DEMOS.find((d) => d.id === "employer");
     expect(employer?.caption).toBe(
-      "See who candidates really are before the interview. Watch a short video, invite the right people to apply.",
+      "Show your job and your workplace. Candidates meet you before they apply.",
     );
   });
 
@@ -114,9 +131,11 @@ describe("landing content (Step 3.5)", () => {
     // The pre-3.5 page carried several hundred words of body copy
     // (problem cards, benefit lists, testimonials, 6 FAQs).
     // 2026-12-26 approved official wording adds Why video and
-    // share-profile FAQs plus the founder story block. Still far
+    // share-profile FAQs plus the founder story block. Later that
+    // day Muhammad asked for the founder story expanded because
+    // people did not get it, adding about 90 words. Still far
     // below the pre-3.5 page.
-    expect(landingWordCount()).toBeLessThanOrEqual(330);
+    expect(landingWordCount()).toBeLessThanOrEqual(430);
   });
 
   it("contains no invented stats or testimonial-style claims", () => {
