@@ -258,12 +258,47 @@ export const GROQ_MODEL_CHAIN = [
   "meta-llama/llama-4-scout-17b-16e-instruct",
 ];
 export const OPENAI_MODEL_CHAIN = ["gpt-4o-mini"];
+/** Cerebras backup (2026-12-26): same GPT-OSS 120B weights, Cerebras
+ * model id has no "openai/" prefix. Only used when Groq fails AND a
+ * CEREBRAS_API_KEY secret exists, so no key means no spend. */
+export const CEREBRAS_MODEL_CHAIN = ["gpt-oss-120b"];
+
+export type AiProviderLabel = "Groq" | "Cerebras" | "OpenAI";
+
+/**
+ * Provider order for CV analysis: Groq first, Cerebras backup second,
+ * OpenAI last. A provider is included only when its API key exists.
+ * AI_PROVIDER=cerebras/openai pins that provider alone; =groq keeps
+ * the Cerebras backup. Mirrored in the edge function: keep in sync.
+ */
+export function orderAiProviders(input: {
+  explicitProvider?: string | null;
+  hasGroqKey: boolean;
+  hasCerebrasKey: boolean;
+  hasOpenAiKey: boolean;
+}): AiProviderLabel[] {
+  const explicit = (input.explicitProvider ?? "").trim().toLowerCase();
+  if (explicit === "cerebras") return input.hasCerebrasKey ? ["Cerebras"] : [];
+  if (explicit === "openai" || explicit === "chatgpt") {
+    return input.hasOpenAiKey ? ["OpenAI"] : [];
+  }
+  const order: AiProviderLabel[] = [];
+  if (input.hasGroqKey) order.push("Groq");
+  if (input.hasCerebrasKey) order.push("Cerebras");
+  if (explicit !== "groq" && input.hasOpenAiKey) order.push("OpenAI");
+  return order;
+}
 
 export function buildModelChain(
   providerLabel: string,
   envModel?: string | null
 ): string[] {
-  const defaults = providerLabel === "Groq" ? GROQ_MODEL_CHAIN : OPENAI_MODEL_CHAIN;
+  const defaults =
+    providerLabel === "Groq"
+      ? GROQ_MODEL_CHAIN
+      : providerLabel === "Cerebras"
+        ? CEREBRAS_MODEL_CHAIN
+        : OPENAI_MODEL_CHAIN;
   const override = typeof envModel === "string" ? envModel.trim() : "";
   const chain = override ? [override, ...defaults] : [...defaults];
   return [...new Set(chain)];

@@ -377,6 +377,16 @@ describe("Step 1.1 reliable AI bio generation", () => {
     expect(fn).toContain("attempts: failure.attempts");
   });
 
+  it("edge function falls back to Cerebras only when its key exists", () => {
+    const fn = readFileSync("supabase/functions/analyze-resume/index.ts", "utf8");
+    expect(fn).toContain('Deno.env.get("CEREBRAS_API_KEY")');
+    expect(fn).toContain("https://api.cerebras.ai/v1");
+    expect(fn).toContain('"gpt-oss-120b"');
+    expect(fn).toContain("orderAiProviders({");
+    expect(fn).toContain("for (const ai of aiConfigs)");
+    expect(fn).toContain("provider failed, trying backup");
+  });
+
   it("edge function resolves the CV from the real storage layout", () => {
     const fn = readFileSync("supabase/functions/analyze-resume/index.ts", "utf8");
     // Real layout: profiles.resume_url holds a public URL into the
