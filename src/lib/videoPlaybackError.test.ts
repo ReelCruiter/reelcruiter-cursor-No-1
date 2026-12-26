@@ -3,6 +3,7 @@ import {
   classifyMediaErrorCode,
   classifyPlayRejection,
   mediaErrorCodeOf,
+  nextVideoRetryStage,
 } from "./videoPlaybackError";
 import { videoAccessState } from "./videoAccess";
 
@@ -80,5 +81,13 @@ describe("videoAccessState with unsupported videos", () => {
     expect(videoAccessState({ accessBlocked: true, error: false, playbackFailed: false })).toBe("locked");
     expect(videoAccessState({ accessBlocked: false, error: true, playbackFailed: false })).toBe("error");
     expect(videoAccessState({ accessBlocked: false, error: false, playbackFailed: false })).toBe("ready");
+  });
+});
+
+describe("nextVideoRetryStage", () => {
+  it("re-signs, then blob-fetches, then fails honestly", () => {
+    expect(nextVideoRetryStage(0)).toBe("resign");
+    expect(nextVideoRetryStage(1)).toBe("blob");
+    expect(nextVideoRetryStage(2)).toBe("failed");
   });
 });

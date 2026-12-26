@@ -74,3 +74,10 @@ export function mediaErrorCodeOf(
   const code = el?.error?.code;
   return typeof code === "number" ? code : null;
 }
+
+export type VideoRetryStage = "resign" | "blob" | "failed";
+/** Direct signed-stream failure: re-sign once, then fetch as blob
+ * (bypasses range/faststart issues), then honest failure. */
+export function nextVideoRetryStage(attempt: number): VideoRetryStage {
+  return attempt <= 0 ? "resign" : attempt === 1 ? "blob" : "failed";
+}

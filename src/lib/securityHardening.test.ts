@@ -5,6 +5,10 @@ const a = readFileSync(
   "supabase/migrations/20261226120000_security_hardening_a.sql",
   "utf8",
 );
+const c = readFileSync(
+  "supabase/migrations/20261226070000_post_videos_read_policy.sql",
+  "utf8",
+);
 const b = readFileSync(
   "supabase/migrations/20261226120100_security_hardening_b.sql",
   "utf8",
@@ -36,6 +40,11 @@ describe("security hardening migrations", () => {
     expect(a).toContain("guard_job_application");
     expect(a).toContain("guard_message");
     expect(a).toContain("chat attachments participant read");
+  });
+  it("post-videos signed-in read re-asserted for signing", () => {
+    expect(c).toContain('"post videos signed-in read"');
+    expect(c).toContain("FOR SELECT TO authenticated");
+    expect(c).toContain("bucket_id = 'post-videos'");
   });
   it("phase B restricts profiles to own row", () => {
     expect(b).toContain("auth.uid() = user_id");
