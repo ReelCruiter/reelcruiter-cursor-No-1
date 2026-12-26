@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import Layout from "@/components/Layout";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
-import { isAdminEmail, plainStatus } from "@/lib/admin";
+import { isAdminEmail, plainStatus, withoutNewColumns } from "@/lib/admin";
 import { toast } from "sonner";
 
 // CEO dashboard. Button hiding is not security: the database
@@ -15,8 +15,16 @@ async function count(table: string): Promise<number> {
   return c ?? 0;
 }
 async function list(table: string, cols: string): Promise<Row[]> {
-  const { data } = await db.from(table).select(cols).order("created_at", { ascending: false }).limit(50);
-  return data ?? [];
+  const query = (c: string) =>
+    db.from(table).select(c).order("created_at", { ascending: false }).limit(50);
+  const first = await query(cols);
+  if (!first.error) return first.data ?? [];
+  // Live tables are posts / job_applications / support_messages /
+  // user_reports / contact_inquiries / profiles. If a column from
+  // the admin migration is not live yet, load without it instead
+  // of showing an empty list.
+  const retry = await query(withoutNewColumns(cols));
+  return retry.data ?? [];
 }
 
 export default function Admin() {

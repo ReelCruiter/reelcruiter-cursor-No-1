@@ -1,4 +1,9 @@
 -- CEO admin dashboard: server-side allowlist + RLS.
+-- Live tables only: profiles, posts (jobs), job_applications,
+-- user_reports, support_messages, contact_inquiries.
+-- There is no public.jobs / applications / support_tickets table.
+-- Safe to run again: every step is IF NOT EXISTS / OR REPLACE.
+BEGIN;
 -- Only these two accounts are admin. Hiding the button in the app is
 -- not the security; every policy below checks is_admin() in the DB.
 CREATE OR REPLACE FUNCTION public.is_admin()
@@ -52,3 +57,5 @@ $$;
 REVOKE ALL ON FUNCTION public.admin_delete_user(uuid) FROM public;
 GRANT EXECUTE ON FUNCTION public.admin_delete_user(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.is_admin() TO authenticated;
+
+COMMIT;
