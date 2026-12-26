@@ -31,6 +31,10 @@ export interface ReelcruiterDataExport {
   messages: unknown[];
   /** Notifications addressed to this user (most recent first, capped). */
   notifications: unknown[];
+  certificates: unknown[];
+  saved_jobs: unknown[];
+  follows: unknown[];
+  support_messages: unknown[];
   files: ExportFileLink[];
   notes: string[];
 }
@@ -49,6 +53,10 @@ export interface ExportParts {
   conversations: unknown[];
   messages: unknown[];
   notifications?: unknown[];
+  certificates?: unknown[];
+  savedJobs?: unknown[];
+  follows?: unknown[];
+  supportMessages?: unknown[];
   files: ExportFileLink[];
   exportedAt?: string;
 }
@@ -69,6 +77,10 @@ export function assembleExportData(parts: ExportParts): ReelcruiterDataExport {
     conversations: parts.conversations,
     messages: parts.messages,
     notifications: parts.notifications ?? [],
+    certificates: parts.certificates ?? [],
+    saved_jobs: parts.savedJobs ?? [],
+    follows: parts.follows ?? [],
+    support_messages: parts.supportMessages ?? [],
     files: parts.files,
     notes: [
       "File links are signed and stop working about one hour after export. Download the files themselves if you want to keep them.",

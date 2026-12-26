@@ -40,7 +40,7 @@ describe("legal pages (Step 1.4)", () => {
       expect(page).toContain("individual");
       expect(page).toContain("/contact");
     }
-    expect(privacy).toContain("19 December 2026");
+    expect(privacy).toContain("26 December 2026");
     // Step 4.3 rewrote the Fees clause, so Terms carries the newer date.
     expect(terms).toContain("19 December 2026");
     expect(privacy).toContain("EU (Ireland)");
@@ -71,7 +71,9 @@ describe("legal pages (Step 1.4)", () => {
     // The 18+ rule gives its reason instead of reading like adult content.
     expect(privacy).toContain("accounts are for adults");
     expect(privacy).not.toContain("for people aged");
-    expect(privacy).toContain("Supabase");
+    for (const name of ["Supabase", "Vercel", "Resend", "Groq", "Cerebras", "push service", "Namecheap Private Email"]) {
+      expect(privacy).toContain(name);
+    }
     expect(privacy).toContain("Autoriteit Persoonsgegevens");
     // The old policy promised controls that did not exist; the new text
     // must not promise a visibility setting that was never built.

@@ -11,7 +11,9 @@ const corsHeaders = {
  * user id), then app rows, then the auth user itself. Every cleanup step is
  * best-effort: a failure in one table/bucket is logged and deletion
  * continues, so a half-cleaned account can never block the final auth
- * deletion. Runs entirely server-side with the service role; no keys ever
+ * deletion. If any cleanup step fails, deletion stops before the
+ * sign-in is removed and the user is told to try again, so success is
+ * never reported for a half-deleted account. Runs entirely server-side with the service role; no keys ever
  * reach the browser.
  */
 Deno.serve(async (req) => {
@@ -69,10 +71,19 @@ Deno.serve(async (req) => {
         if (removeError) problems.push(`storage remove ${bucket}: ${removeError.message}`);
       }
     };
-    // CVs live in resumes/<userId>/…, intro + post + experience videos in
-    // post-videos/<userId>/… (intro videos under an intro/ subfolder).
-    await deleteStorageFolder("resumes", userId);
-    await deleteStorageFolder("post-videos", userId);
+    // Every bucket that can hold this user's files, under <userId>/…:
+    // CVs, intro/post/experience videos, profile photos, chat files and
+    // support attachments.
+    for (const bucket of [
+      "resumes",
+      "post-videos",
+      "post-media",
+      "avatars",
+      "chat-attachments",
+      "support-attachments",
+    ]) {
+      await deleteStorageFolder(bucket, userId);
+    }
 
     // --- App data. Posts first so applications to them cascade away.
     const tryDelete = async (label: string, run: () => PromiseLike<{ error: { message: string } | null }>) => {
@@ -84,6 +95,10 @@ Deno.serve(async (req) => {
       }
     };
 
+    await tryDelete("comment_likes", () => admin.from("comment_likes").delete().eq("user_id", userId));
+    await tryDelete("post_comments", () => admin.from("post_comments").delete().eq("user_id", userId));
+    await tryDelete("post_likes", () => admin.from("post_likes").delete().eq("user_id", userId));
+    await tryDelete("saved_jobs", () => admin.from("saved_jobs").delete().eq("user_id", userId));
     await tryDelete("posts", () => admin.from("posts").delete().eq("user_id", userId));
     await tryDelete("job_applications", () => admin.from("job_applications").delete().eq("applicant_id", userId));
     await tryDelete("experiences", () => admin.from("experiences").delete().eq("user_id", userId));
@@ -97,9 +112,27 @@ Deno.serve(async (req) => {
     await tryDelete("user_blocks", () => admin.from("user_blocks").delete().or(`blocker_user_id.eq.${userId},blocked_user_id.eq.${userId}`));
     await tryDelete("user_reports", () => admin.from("user_reports").delete().eq("reporter_user_id", userId));
     await tryDelete("support_messages", () => admin.from("support_messages").delete().eq("user_id", userId));
+    await tryDelete("user_certificates", () => admin.from("user_certificates").delete().eq("user_id", userId));
+    await tryDelete("push_subscriptions", () => admin.from("push_subscriptions").delete().eq("user_id", userId));
+    await tryDelete("conversation_deletes", () => admin.from("conversation_deletes").delete().eq("user_id", userId));
+    await tryDelete("job_invites", () =>
+      admin.from("job_invites").delete().or(`candidate_id.eq.${userId},employer_id.eq.${userId}`)
+    );
+    await tryDelete("employer_usage", () => admin.from("employer_usage").delete().eq("employer_id", userId));
+    if (userData.user.email) {
+      await tryDelete("contact_inquiries", () =>
+        admin.from("contact_inquiries").delete().eq("email", userData.user.email!)
+      );
+    }
 
     if (problems.length) {
+      // Do not claim success and do not delete the sign-in yet: the user
+      // can try again and the cleanup above is safe to repeat.
       console.error("[delete-account] partial cleanup problems", { userId, problems });
+      return new Response(
+        JSON.stringify({ error: "Some of your data could not be deleted. Please try again." }),
+        { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
     }
 
     // Finally delete the auth user

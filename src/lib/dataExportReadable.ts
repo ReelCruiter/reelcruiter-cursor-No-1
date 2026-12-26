@@ -108,6 +108,10 @@ export interface ReadableExportInput {
   invites: ReadableInvite[];
   conversations: ReadableConversation[];
   notifications: ReadableNotification[];
+  certificates?: { name: string; issuer: string; year: string }[];
+  savedJobs?: { jobTitle: string; savedAt: string | null }[];
+  following?: string[];
+  supportMessages?: { text: string; at: string | null }[];
   files: ExportFileLink[];
 }
 
@@ -389,6 +393,23 @@ function notificationsSection(input: ReadableExportInput): string {
   return section("Your notifications", `<ul>${items}</ul>`);
 }
 
+function extrasSection(input: ReadableExportInput): string {
+  const parts: string[] = [];
+  if (input.certificates?.length) {
+    parts.push(`<h3>Your certificates</h3><ul>${input.certificates.map((c) => `<li><strong>${escapeHtml(c.name)}</strong>${c.issuer ? `, ${escapeHtml(c.issuer)}` : ""}${c.year ? ` (${escapeHtml(c.year)})` : ""}</li>`).join("")}</ul>`);
+  }
+  if (input.savedJobs?.length) {
+    parts.push(`<h3>Jobs you saved</h3><ul>${input.savedJobs.map((j) => `<li>${escapeHtml(j.jobTitle)} <span class="meta">${escapeHtml(formatFriendlyDate(j.savedAt))}</span></li>`).join("")}</ul>`);
+  }
+  if (input.following?.length) {
+    parts.push(`<h3>People and companies you follow</h3><p>${input.following.map(escapeHtml).join(", ")}</p>`);
+  }
+  if (input.supportMessages?.length) {
+    parts.push(`<h3>Messages you sent to support</h3><ul>${input.supportMessages.map((m) => `<li>${escapeHtml(m.text)} <span class="meta">${escapeHtml(formatFriendlyDateTime(m.at))}</span></li>`).join("")}</ul>`);
+  }
+  return parts.length ? section("More of your data", parts.join("")) : "";
+}
+
 function filesSection(input: ReadableExportInput): string {
   const linked = input.files.filter((f) => f.url);
   if (!linked.length) return "";
@@ -464,6 +485,7 @@ ${invitesSection(input)}
 ${otherPostsSection(input)}
 ${messagesSection(input)}
 ${notificationsSection(input)}
+${extrasSection(input)}
 ${filesSection(input)}
 ${aboutDataSection()}
 <footer>Reelcruiter, your data in plain words. Questions: support@reelcruiter.com</footer>
