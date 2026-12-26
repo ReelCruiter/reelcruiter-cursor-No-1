@@ -17,6 +17,7 @@ export default function Contact() {
   const [honeypot, setHoneypot] = useState("");
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
+  const [reference, setReference] = useState("");
 
   useEffect(() => {
     void supabase.auth.getUser().then(({ data }) => {
@@ -38,7 +39,7 @@ export default function Contact() {
     }
 
     setLoading(true);
-    const { error } = await submitContactInquiry({
+    const { error, reference: ref } = await submitContactInquiry({
       name,
       email,
       subject: "Contact",
@@ -52,6 +53,7 @@ export default function Contact() {
       return;
     }
 
+    setReference(ref ?? "");
     setSent(true);
             setMessage("");
   };
@@ -59,12 +61,14 @@ export default function Contact() {
   return (
     <LegalLayout title="Contact us">
       <p>
-        Questions? Send us a message. We reply to your email.
+        Questions? Send us a message. We reply to your email within 48 hours.
       </p>
 
       {sent ? (
         <div className="mt-8 rounded-2xl border border-border bg-card p-6 space-y-3">
-          <p className="font-semibold text-foreground">Message sent. We will reply to your email.</p>
+          <p className="font-semibold text-foreground">Message received. Thank you.</p>
+          <p className="text-sm">We will reply to your email within 48 hours. Most messages get a reply sooner. Please check your inbox for our confirmation email{reference ? <> with reference <strong>{reference}</strong></> : ""}. You do not need to send your message again.</p>
+          <p className="text-sm">Urgent safety issue? If someone is in danger, contact your local emergency services first.</p>
           <p className="text-sm">
             If you need help with your account, you can also use{" "}
             <Link to="/settings" className="text-primary font-semibold hover:underline">

@@ -244,7 +244,7 @@ const Settings = () => {
       attachments = upload.attachments;
     }
 
-    const { error } = await submitSupportMessage({
+    const { error, reference } = await submitSupportMessage({
       subject: "Help",
       message: message.trim(),
       attachments,
@@ -254,7 +254,7 @@ const Settings = () => {
       toast.error(error);
       return;
     }
-    toast.success("Message sent. We will reply to your email.");
+    toast.success(`Message received${reference ? ` (${reference})` : ""}. We will reply to your email within 48 hours. Check your inbox for our confirmation email.`);
     setSupportOpen(false);
     resetSupportForm();
   };
