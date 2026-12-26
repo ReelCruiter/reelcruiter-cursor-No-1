@@ -13,7 +13,7 @@ import {
   primaryTab,
 } from "@/lib/navTabs";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { requestTabSwitch } from "@/lib/tabNavigation";
+import { tabLinkClick } from "@/lib/tabNavigation";
 
 const AppSidebar = () => {
   const location = useLocation();
@@ -106,10 +106,7 @@ const AppSidebar = () => {
               key={link.key}
               to={link.to}
               replace
-              onClick={(e) => {
-                e.preventDefault();
-                requestTabSwitch(link.to);
-              }}
+              onClick={(e) => tabLinkClick(e, link.to)}
               className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
                 isActive
                   ? "bg-primary text-primary-foreground"

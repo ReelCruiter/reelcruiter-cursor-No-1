@@ -43,6 +43,7 @@ import {
 } from "@/lib/notificationPreferences";
 import { supabase } from "@/integrations/supabase/client";
 import { clearAuthStorage } from "@/lib/authCache";
+import { formatAuthError } from "@/lib/authErrors";
 import { submitSupportMessage } from "@/lib/support";
 import { uploadSupportAttachments } from "@/lib/supportAttachments";
 import SupportAttachmentField from "@/components/SupportAttachmentField";
@@ -208,7 +209,7 @@ const Settings = () => {
     const { error } = await supabase.auth.updateUser({ password: newPassword });
     setPwLoading(false);
     if (error) {
-      toast.error(error.message);
+      toast.error(formatAuthError(error));
       return;
     }
     toast.success("Password updated");

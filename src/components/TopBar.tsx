@@ -18,7 +18,7 @@ import {
   topBarSearchMode,
 } from "@/lib/navTabs";
 import { cn } from "@/lib/utils";
-import { requestTabSwitch } from "@/lib/tabNavigation";
+import { requestTabSwitch, tabLinkClick } from "@/lib/tabNavigation";
 
 /**
  * Step 4.1 top bar: logo, the search field, and the profile
@@ -183,10 +183,7 @@ const TopBar = () => {
         <Link
           to="/profile"
           replace
-          onClick={(e) => {
-            e.preventDefault();
-            requestTabSwitch("/profile");
-          }}
+          onClick={(e) => tabLinkClick(e, "/profile")}
           className="shrink-0 ml-auto lg:ml-0 flex items-center h-10 rounded-full focus:outline-none focus:ring-2 focus:ring-primary/30"
           aria-label={`Profile, ${displayName}`}
         >

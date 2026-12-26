@@ -25,9 +25,11 @@ import { toast } from "sonner";
 interface Props {
   targetUserId: string;
   targetUserName: string;
+  /** Called when the menu closes (Messages hides its wrapper). */
+  onClose?: () => void;
 }
 
-const BlockReportMenu = ({ targetUserId, targetUserName }: Props) => {
+const BlockReportMenu = ({ targetUserId, targetUserName, onClose }: Props) => {
   const [blocked, setBlocked] = useState(false);
   const [statusLoading, setStatusLoading] = useState(true);
   const [reportOpen, setReportOpen] = useState(false);
@@ -97,7 +99,7 @@ const BlockReportMenu = ({ targetUserId, targetUserName }: Props) => {
 
   return (
     <>
-      <DropdownMenu>
+      <DropdownMenu onOpenChange={(open) => { if (!open) onClose?.(); }}>
         <DropdownMenuTrigger asChild>
           <button
             type="button"

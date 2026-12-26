@@ -16,15 +16,23 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useProfileStore } from "@/lib/profileStore";
 import { uploadResumeFile } from "@/lib/uploadResumeFile";
+import { RESUME_ACCEPT, resumeFileError } from "@/lib/resumeFormats";
 
 interface ResumePdfCardProps {
   url: string;
   fileName?: string;
   /** Own profile vs viewing someone else */
   variant?: "own" | "public";
+  /**
+   * Which copy `url` points at. "blurred" is the public preview
+   * copy with phone and email hidden, so the card must never
+   * call it the full CV. Defaults to blurred for public viewers:
+   * claiming full access we do not have is the unsafe direction.
+   */
+  access?: "full" | "blurred";
 }
 
-const ResumePdfCard = ({ url, fileName = "Resume.pdf", variant = "public" }: ResumePdfCardProps) => {
+const ResumePdfCard = ({ url, fileName = "Resume.pdf", variant = "public", access = "blurred" }: ResumePdfCardProps) => {
   const isOwn = variant === "own";
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
@@ -34,13 +42,9 @@ const ResumePdfCard = ({ url, fileName = "Resume.pdf", variant = "public" }: Res
 
   const onReplaceFile = async (f: File | null) => {
     if (!f) return;
-    const isPdf = /\.(pdf|docx|txt|html?|jpe?g|png)$/i.test(f.name) || f.type === "application/pdf" || f.type.startsWith("image/");
-    if (!isPdf) {
-      toast.error("Choose a PDF, Word, text or photo CV.");
-      return;
-    }
-    if (f.size > 10 * 1024 * 1024) {
-      toast.error("Your CV must be smaller than 10 MB.");
+    const fileError = resumeFileError(f);
+    if (fileError) {
+      toast.error(fileError);
       return;
     }
 
@@ -71,7 +75,7 @@ const ResumePdfCard = ({ url, fileName = "Resume.pdf", variant = "public" }: Res
   return (
     <section
       className="mt-5 relative overflow-hidden rounded-2xl border-2 border-primary/30 bg-gradient-to-br from-primary/[0.12] via-background to-primary/[0.06] card-shadow ring-1 ring-primary/10"
-      aria-label={isOwn ? "Your resume PDF" : "Candidate resume PDF"}
+      aria-label={isOwn ? "Your CV" : access === "full" ? "Candidate full CV" : "Candidate CV, phone and email hidden"}
     >
       <div
         className="absolute -right-8 -top-8 h-32 w-32 rounded-full bg-primary/10 blur-2xl pointer-events-none"
@@ -98,13 +102,15 @@ const ResumePdfCard = ({ url, fileName = "Resume.pdf", variant = "public" }: Res
               )}
 
               <h2 className="font-heading font-extrabold text-lg sm:text-xl text-foreground leading-tight">
-                {isOwn ? "Your full CV is live here" : "Want the full story in writing?"}
+                {isOwn ? "Your full CV is live here" : access === "full" ? "Their full CV" : "Read their CV"}
               </h2>
 
               <p className="text-sm text-muted-foreground mt-1.5 leading-relaxed">
                 {isOwn
                   ? "Others see your CV without phone and email. Only an employer you apply to sees your full CV with contact details."
-                  : "If you like to read, preview their full resume in one click. No download needed."}
+                  : access === "full"
+                    ? "This candidate applied to your job, so you can read their full CV with contact details."
+                    : "You can read this CV here. Phone and email stay hidden until this candidate applies to your job."}
               </p>
 
               <p className="text-xs font-medium text-foreground/60 mt-2 truncate">
@@ -167,7 +173,7 @@ const ResumePdfCard = ({ url, fileName = "Resume.pdf", variant = "public" }: Res
             <input
               ref={fileInputRef}
               type="file"
-              accept="application/pdf,.pdf,.docx,.odt,.rtf,.txt,.html,.htm,image/jpeg,image/png,.jpg,.jpeg,.png"
+              accept={RESUME_ACCEPT}
               className="hidden"
               onChange={(e) => {
                 onReplaceFile(e.target.files?.[0] || null);

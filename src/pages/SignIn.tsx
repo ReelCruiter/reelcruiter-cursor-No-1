@@ -58,12 +58,12 @@ const SignIn = () => {
       await clearAuthStorage();
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) {
-        toast.error(error.message);
+        toast.error(formatAuthError(error));
         return;
       }
       window.location.replace(returnPath);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Unexpected error");
+      toast.error(err instanceof Error ? formatAuthError(err) : "Something went wrong. Please try again.");
     } finally {
       setLoading(false);
     }

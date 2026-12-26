@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   extractTextFromDocx,
@@ -33,6 +34,26 @@ describe("resume formats", () => {
     expect(resumeFileKind({ name: "cv.jpg", type: "image/jpeg" })).toBe("image");
     expect(resumeFileError(new File(["x"], "cv.pages"))).toMatch(/Pages.*export it as PDF/i);
     expect(resumeFileError(new File([], "cv.pdf"))).toMatch(/empty/);
+  });
+
+  it("shared validator accepts odt/rtf and one size limit everywhere", () => {
+    expect(resumeFileError(new File(["x"], "cv.odt"))).toBeNull();
+    expect(resumeFileError(new File(["x"], "cv.rtf"))).toBeNull();
+    const twelveMb = new File([new Uint8Array(12 * 1024 * 1024)], "cv.pdf");
+    expect(resumeFileError(twelveMb)).toBeNull();
+    const sixteenMb = new File([new Uint8Array(16 * 1024 * 1024)], "cv.pdf");
+    expect(resumeFileError(sixteenMb)).toMatch(/max 15 MB/);
+    // No component keeps its own format/size rules any more.
+    for (const component of [
+      "src/components/ResumePdfCard.tsx",
+      "src/components/ResumeUploadBlock.tsx",
+      "src/components/JobSeekerResumeSection.tsx",
+    ]) {
+      const source = readFileSync(component, "utf8");
+      expect(source, component).toContain("resumeFileError(f)");
+      expect(source, component).toContain("accept={RESUME_ACCEPT}");
+      expect(source, component).not.toContain("10 * 1024 * 1024");
+    }
   });
 
   it("DOCX: header contact + body experience parse", async () => {

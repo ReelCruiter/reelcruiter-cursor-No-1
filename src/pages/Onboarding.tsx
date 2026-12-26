@@ -10,6 +10,8 @@ import { dispatchWelcomeEmail } from "@/lib/notificationEmail";
 import { supabase } from "@/integrations/supabase/client";
 import { awaitCurrentUserId } from "@/lib/authCache";
 import { useProfileStore } from "@/lib/profileStore";
+import { setActiveMode } from "@/lib/userMode";
+import { onboardingUploadPath } from "@/lib/uploadTabLinks";
 import { toast } from "sonner";
 import { CheckCircle2, FileText, User, Video } from "lucide-react";
 
@@ -124,9 +126,14 @@ export default function Onboarding() {
         }
         if (error) throw error;
       }
+      // Land on the side they signed up for: an employer goes to
+      // the Post a job tab in hiring mode, not seeker tabs.
+      if (role) await setActiveMode(role === "employer" ? "hiring" : "job_seeker");
       // Hard navigation — same pattern as sign-in. Client-side navigate after
       // onboarding can leave a blank screen until refresh (lazy route + state).
-      window.location.replace(skipVideo ? "/feed" : "/upload");
+      window.location.replace(
+        skipVideo ? "/feed" : onboardingUploadPath(role ?? "job_seeker"),
+      );
     } catch {
       toast.error("Could not save your profile. Please try again.");
       setLoading(false);

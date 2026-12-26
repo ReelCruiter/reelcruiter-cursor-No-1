@@ -3,6 +3,7 @@ import Layout from "@/components/Layout";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { isAdminEmail, plainStatus, withoutNewColumns } from "@/lib/admin";
+import { kindOrFilter } from "@/lib/feedData";
 import { toast } from "sonner";
 
 // CEO dashboard. Button hiding is not security: the database
@@ -10,21 +11,34 @@ import { toast } from "sonner";
 type Row = Record<string, any>;
 const db = supabase as any;
 
-async function count(table: string): Promise<number> {
-  const { count: c } = await db.from(table).select("id", { count: "exact", head: true });
-  return c ?? 0;
+type Loaded<T> = { value: T; error: string | null };
+
+async function count(table: string, orFilter?: string): Promise<Loaded<number>> {
+  let query = db.from(table).select("id", { count: "exact", head: true });
+  if (orFilter) query = query.or(orFilter);
+  const { count: c, error } = await query;
+  // A failed count must not read as a real zero.
+  return { value: c ?? 0, error: error ? `${table} count: ${error.message}` : null };
 }
-async function list(table: string, cols: string): Promise<Row[]> {
-  const query = (c: string) =>
-    db.from(table).select(c).order("created_at", { ascending: false }).limit(50);
+async function list(
+  table: string,
+  cols: string,
+  orFilter?: string,
+): Promise<Loaded<Row[]>> {
+  const query = (c: string) => {
+    let q = db.from(table).select(c).order("created_at", { ascending: false }).limit(50);
+    if (orFilter) q = q.or(orFilter);
+    return q;
+  };
   const first = await query(cols);
-  if (!first.error) return first.data ?? [];
+  if (!first.error) return { value: first.data ?? [], error: null };
   // Live tables are posts / job_applications / support_messages /
   // user_reports / contact_inquiries / profiles. If a column from
   // the admin migration is not live yet, load without it instead
   // of showing an empty list.
   const retry = await query(withoutNewColumns(cols));
-  return retry.data ?? [];
+  if (!retry.error) return { value: retry.data ?? [], error: null };
+  return { value: [], error: `${table} list: ${retry.error.message}` };
 }
 
 export default function Admin() {
@@ -36,24 +50,45 @@ export default function Admin() {
   const [reports, setReports] = useState<Row[]>([]);
   const [support, setSupport] = useState<Row[]>([]);
   const [contact, setContact] = useState<Row[]>([]);
+  const [loadErrors, setLoadErrors] = useState<string[]>([]);
 
   const load = useCallback(async () => {
+    // Jobs means hiring posts only, not every post in the feed
+    // (open-to-work, workplace and community posts are not jobs).
+    const jobsOnly = kindOrFilter("hiring");
     const [u, j, a, r, s, c] = await Promise.all([
-      count("profiles"), count("posts"), count("job_applications"),
+      count("profiles"), count("posts", jobsOnly), count("job_applications"),
       count("user_reports"), count("support_messages"), count("contact_inquiries"),
     ]);
-    setNumbers({ Users: u, Jobs: j, Applications: a, Reports: r, Support: s, Contact: c });
-    setUsers(await list("profiles", "id,user_id,full_name,company_name,role,location,admin_blocked,created_at"));
-    setJobs(await list("posts", "id,job_title,city,hidden_from_feed,is_public,created_at"));
-    setApps(await list("job_applications", "id,status,created_at"));
-    setReports(await list("user_reports", "id,reason,description,status,created_at"));
-    setSupport(await list("support_messages", "id,email,subject,message,status,created_at"));
-    setContact(await list("contact_inquiries", "id,name,email,subject,message,status,created_at"));
+    setNumbers({
+      Users: u.value, Jobs: j.value, Applications: a.value,
+      Reports: r.value, Support: s.value, Contact: c.value,
+    });
+    const [users, jobs, apps, reports, support, contact] = await Promise.all([
+      list("profiles", "id,user_id,full_name,company_name,role,location,admin_blocked,created_at"),
+      list("posts", "id,job_title,city,hidden_from_feed,is_public,created_at", jobsOnly),
+      list("job_applications", "id,status,created_at"),
+      list("user_reports", "id,reason,description,status,created_at"),
+      list("support_messages", "id,email,subject,message,status,created_at"),
+      list("contact_inquiries", "id,name,email,subject,message,status,created_at"),
+    ]);
+    setUsers(users.value);
+    setJobs(jobs.value);
+    setApps(apps.value);
+    setReports(reports.value);
+    setSupport(support.value);
+    setContact(contact.value);
+    setLoadErrors(
+      [u, j, a, r, s, c, users, jobs, apps, reports, support, contact]
+        .map((x) => x.error)
+        .filter((e): e is string => Boolean(e)),
+    );
   }, []);
 
   useEffect(() => {
     void (async () => {
-      const { data } = await supabase.auth.getUser();
+      const { data, error } = await supabase.auth.getUser();
+      if (error) setLoadErrors([`Sign-in check: ${error.message}`]);
       const ok = isAdminEmail(data.user?.email);
       setAllowed(ok);
       if (ok) await load();
@@ -62,7 +97,7 @@ export default function Admin() {
 
   const act = async (label: string, run: () => Promise<{ error: any }>) => {
     const { error } = await run();
-    if (error) toast.error("Could not do it. Try again.");
+    if (error) toast.error(`Could not do it: ${error.message ?? "unknown error"}`);
     else { toast.success(label); await load(); }
   };
   const confirmAct = (text: string, label: string, run: () => Promise<{ error: any }>) => {
@@ -85,6 +120,14 @@ export default function Admin() {
         <h1 className="text-2xl font-bold">Admin</h1>
         <p className="text-sm text-muted-foreground">Users, jobs, reports and support in one place.</p>
 
+        {loadErrors.length > 0 && (
+          <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm space-y-1">
+            <p className="font-semibold">Some admin data could not load. Numbers below may be wrong.</p>
+            {loadErrors.map((e) => <p key={e}>{e}</p>)}
+            <Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
+          </div>
+        )}
+
         <div className="grid grid-cols-3 gap-2">
           {Object.entries(numbers).map(([k, v]) => (
             <div key={k} className="rounded-xl border p-3 text-center">
@@ -95,8 +138,8 @@ export default function Admin() {
 
         <Section title="Support messages">
           {support.length === 0 && contact.length === 0 ? empty : null}
-          {[...support.map((m) => ({ ...m, kind: "support_messages" })),
-            ...contact.map((m) => ({ ...m, kind: "contact_inquiries" }))].map((m) => (
+          {[...support.map((m): Row => ({ ...m, kind: "support_messages" })),
+            ...contact.map((m): Row => ({ ...m, kind: "contact_inquiries" }))].map((m) => (
             <div key={m.kind + m.id} className="border-t pt-2 text-sm">
               <b>{m.subject || "Message"}</b> · {plainStatus(m.status)}<br />
               {m.name ? `${m.name} · ` : ""}{m.email}<br />{m.message}
@@ -140,7 +183,7 @@ export default function Admin() {
           ))}
         </Section>
 
-        <Section title="Jobs and posts">
+        <Section title="Jobs">
           {jobs.length === 0 ? empty : jobs.map((j) => (
             <div key={j.id} className="flex flex-wrap items-center gap-2 border-t pt-2 text-sm">
               <span className="flex-1"><b>{j.job_title}</b>{j.city ? ` · ${j.city}` : ""}

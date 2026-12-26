@@ -184,9 +184,19 @@ self.addEventListener("notificationclick", (event) => {
   const absolute = new URL(targetPath, self.location.origin).href;
 
   event.waitUntil(
-    clients.matchAll({ type: "window", includeUncontrolled: true }).then((windowClients) => {
+    clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (windowClients) => {
       for (const client of windowClients) {
         if (client.url.startsWith(self.location.origin) && "focus" in client) {
+          // Go to the page the notification is about, not just
+          // whatever page happens to be open already.
+          if ("navigate" in client) {
+            try {
+              const navigated = await client.navigate(absolute);
+              if (navigated) return navigated.focus();
+            } catch {
+              /* fall through to focusing the open window */
+            }
+          }
           return client.focus();
         }
       }

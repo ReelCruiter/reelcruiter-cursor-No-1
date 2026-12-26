@@ -599,7 +599,7 @@ const UserProfile = () => {
             visitors get a sign-in card and never a CV path or link. */}
         {cvView.kind === "full" && (
           <>
-            <ResumePdfCard url={cvView.ref} fileName={resumeFileName(cvView.ref)} variant="public" />
+            <ResumePdfCard url={cvView.ref} fileName={resumeFileName(cvView.ref)} variant="public" access="full" />
             {/* Pilot unlock: applying makes phone/email visible
                 in the UI for the hiring viewer, not only inside
                 the downloaded file (audit 2026-12-25). */}
@@ -615,7 +615,7 @@ const UserProfile = () => {
         )}
         {cvView.kind === "blurred" && (
           <>
-            <ResumePdfCard url={cvView.ref} fileName="Resume preview.pdf" variant="public" />
+            <ResumePdfCard url={cvView.ref} fileName="Resume preview.pdf" variant="public" access="blurred" />
             <p className="mt-2 text-xs text-muted-foreground leading-relaxed">
               You see this CV without phone and email. If this candidate applies to your job, you see the full CV with contact details.
             </p>

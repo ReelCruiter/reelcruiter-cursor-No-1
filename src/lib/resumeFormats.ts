@@ -26,7 +26,7 @@ export function isSupportedResumeFile(file: { name: string; type: string }): boo
   return resumeFileKind(file) !== "unknown";
 }
 
-const MAX_RESUME_BYTES = 15 * 1024 * 1024;
+export const MAX_RESUME_BYTES = 15 * 1024 * 1024;
 export function resumeFileError(file: File): string | null {
   if (!isSupportedResumeFile(file)) {
     // Name the format and the fix instead of a generic refusal:
@@ -36,7 +36,7 @@ export function resumeFileError(file: File): string | null {
       return "That is an old Word (.doc) file we cannot read. Please save it as PDF or .docx and upload again.";
     if (name.endsWith(".pages"))
       return "Apple Pages files cannot be read here. Please export it as PDF and upload again.";
-    return "Please upload a PDF, Word (.docx), text or photo CV.";
+    return "Please upload a PDF, Word (.docx), OpenDocument (.odt), RTF, text or photo CV.";
   }
   if (file.size > MAX_RESUME_BYTES) return "That CV file is too large (max 15 MB).";
   if (file.size === 0) return "That file is empty. Please choose your CV again.";

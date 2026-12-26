@@ -5,7 +5,7 @@ import { useUnreadNotificationCount } from "@/lib/notificationsCount";
 import { formatBadgeCount } from "@/lib/notificationCopy";
 import { useUserMode } from "@/lib/userMode";
 import { bottomTabs, isFeedTabActive, isPrimaryTabActive } from "@/lib/navTabs";
-import { requestTabSwitch } from "@/lib/tabNavigation";
+import { tabLinkClick } from "@/lib/tabNavigation";
 
 const Navbar = () => {
   const location = useLocation();
@@ -59,10 +59,7 @@ const Navbar = () => {
               key={link.key}
               to={link.to}
               replace
-              onClick={(e) => {
-                e.preventDefault();
-                requestTabSwitch(link.to);
-              }}
+              onClick={(e) => tabLinkClick(e, link.to)}
               className={`flex flex-col items-center justify-center gap-0.5 flex-1 min-w-0 py-1 rounded-lg transition-colors ${
                 isActive ? "text-primary" : "text-muted-foreground"
               }`}

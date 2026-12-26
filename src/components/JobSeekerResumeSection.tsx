@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useProfileStore } from "@/lib/profileStore";
 import { ensureBlurredCvCopy, uploadResumeFile } from "@/lib/uploadResumeFile";
+import { RESUME_ACCEPT, resumeFileError } from "@/lib/resumeFormats";
 import { Label } from "@/components/ui/label";
 import FormSection from "@/components/FormSection";
 import {
@@ -85,13 +86,9 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
 
   const onFile = async (f: File | null) => {
     if (!f) return;
-    const isPdf = /\.(pdf|docx|txt|html?|jpe?g|png)$/i.test(f.name) || f.type === "application/pdf" || f.type.startsWith("image/");
-    if (!isPdf) {
-      toast.error("Choose a PDF, Word, text or photo CV.");
-      return;
-    }
-    if (f.size > 10 * 1024 * 1024) {
-      toast.error("Your CV must be smaller than 10 MB.");
+    const fileError = resumeFileError(f);
+    if (fileError) {
+      toast.error(fileError);
       return;
     }
 
@@ -288,7 +285,7 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
       <input
         ref={fileInputRef}
         type="file"
-        accept="application/pdf,.pdf,.docx,.odt,.rtf,.txt,.html,.htm,image/jpeg,image/png,.jpg,.jpeg,.png"
+        accept={RESUME_ACCEPT}
         className="hidden"
         onChange={(e) => {
           onFile(e.target.files?.[0] || null);
