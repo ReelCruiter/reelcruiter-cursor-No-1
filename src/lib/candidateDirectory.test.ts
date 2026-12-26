@@ -89,10 +89,12 @@ describe("candidate paging (10 at a time)", () => {
     expect(src).toContain("candidateSignalFilter(await fetchOpenToWorkAuthorIds())");
   });
 
-  it("Feed wires the Load more button and showing line", () => {
+  it("Feed wires the Load more button", () => {
     const feed = readFileSync("src/pages/Feed.tsx", "utf8");
     expect(feed).toContain("Load more candidates");
-    expect(feed).toContain("candidateShowingLabel");
+    // The "Showing X of Y" count line was deleted in the plain-copy
+    // audit (PR #104); Feed must not bring it back.
+    expect(feed).not.toContain("candidateShowingLabel");
     expect(feed).toContain("useCandidateDirectoryStore");
     expect(feed).not.toContain(".limit(60)");
   });
