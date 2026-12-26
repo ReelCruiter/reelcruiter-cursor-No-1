@@ -7,7 +7,7 @@ const H = ({ children }: { children: React.ReactNode }) => (
 export default function Privacy() {
   return (
     <LegalLayout title="Privacy Policy">
-      <p><strong>Last updated:</strong> 19 December 2026</p>
+      <p><strong>Last updated:</strong> 26 December 2026</p>
 
       <H>Who we are</H>
       <p>
@@ -44,9 +44,13 @@ export default function Privacy() {
       <H>Who processes data for us</H>
       <p>
         We use service providers ("processors") only to run Reelcruiter, under data-processing
-        agreements: <strong>Supabase</strong> (database, authentication, file storage and account
-        emails) and <strong>Vercel</strong> (website hosting). Your data is stored in the{" "}
-        <strong>EU (Ireland)</strong>.
+        agreements: <strong>Supabase</strong> (database, sign-in and file storage),{" "}
+        <strong>Vercel</strong> (website hosting), <strong>Resend</strong> (sign-up, password,
+        welcome, invite, application and message emails), <strong>Groq</strong> (reading the text
+        of a CV you upload, to fill in your profile), <strong>Cerebras</strong> (backup CV
+        reading, only if we switch it on), your browser's <strong>push service</strong> (phone
+        and browser alerts), and <strong>Namecheap Private Email</strong> (our support mailbox).
+        Your account data is stored in the <strong>EU (Ireland)</strong>.
       </p>
 
       <H>How long we keep it</H>
@@ -61,7 +65,7 @@ export default function Privacy() {
       <H>Notifications</H>
       <p>
         We send push notifications about activity on your account, such as messages, new followers,
-        job applications, likes, and comments. Email is used only for job invites, new applications,
+        job applications, likes, and comments. Email is used only for one welcome email, job invites, new applications,
         and unread messages. When you sign up, you consent to these service communications as
         described in our Terms. Notifications are enabled by default; you may opt out anytime under
         Settings → Notifications.

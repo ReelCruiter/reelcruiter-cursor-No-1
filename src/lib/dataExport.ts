@@ -224,7 +224,27 @@ async function fetchExport(): Promise<FetchedExport> {
       .select("id, actor_id, type, post_id, message, created_at")
       .eq("recipient_id", userId)
       .order("created_at", { ascending: false })
-      .limit(200)
+  );
+
+  const certificates = await rows(
+    supabase.from("user_certificates").select("*").eq("user_id", userId).order("created_at")
+  );
+  const savedJobs = await rows(
+    supabase.from("saved_jobs").select("post_id, created_at").eq("user_id", userId).order("created_at")
+  );
+  const follows = await rows(
+    supabase
+      .from("user_follows")
+      .select("follower_id, following_id, created_at")
+      .or(`follower_id.eq.${userId},following_id.eq.${userId}`)
+      .order("created_at")
+  );
+  const supportMessages = await rows(
+    supabase
+      .from("support_messages")
+      .select("subject, message, status, created_at")
+      .eq("user_id", userId)
+      .order("created_at")
   );
 
   // Names and job titles for the readable file, from public fields only.
@@ -232,6 +252,7 @@ async function fetchExport(): Promise<FetchedExport> {
   const inviteJobIds = (invitesReceived as Record_[]).map((i) => str(i.job_id));
   const notificationPostIds = (notifications as Record_[]).map((n) => str(n.post_id));
   const relatedPosts = await fetchPostsById([
+    ...(savedJobs as Record_[]).map((j) => str(j.post_id)),
     ...sentPostIds,
     ...inviteJobIds,
     ...notificationPostIds,
@@ -247,6 +268,9 @@ async function fetchExport(): Promise<FetchedExport> {
     ...(invitesReceived as Record_[]).map((i) => str(i.employer_id)),
     ...(notifications as Record_[]).map((n) => str(n.actor_id)),
     ...counterpartIds,
+    ...(follows as Record_[]).map((f) =>
+      str(f.follower_id) === userId ? str(f.following_id) : str(f.follower_id)
+    ),
     ...[...relatedPosts.values()].map((p) => str(p.user_id)),
   ]);
 
@@ -296,6 +320,10 @@ async function fetchExport(): Promise<FetchedExport> {
     conversations,
     messages,
     notifications,
+    certificates,
+    savedJobs,
+    follows,
+    supportMessages,
     files,
     exportedAt,
   });
@@ -419,6 +447,22 @@ async function fetchExport(): Promise<FetchedExport> {
           str(ownPostsById.get(str(n.post_id))?.job_title)
       ),
       at: strOrNull(n.created_at),
+    })),
+    certificates: (certificates as Record_[]).map((c) => ({
+      name: str(c.name),
+      issuer: str(c.issuer),
+      year: str(c.year),
+    })),
+    savedJobs: (savedJobs as Record_[]).map((j) => ({
+      jobTitle: str(relatedPosts.get(str(j.post_id))?.job_title) || "A job that is no longer listed",
+      savedAt: strOrNull(j.created_at),
+    })),
+    following: (follows as Record_[])
+      .filter((f) => str(f.follower_id) === userId)
+      .map((f) => personName(people.get(str(f.following_id)), "Another user")),
+    supportMessages: (supportMessages as Record_[]).map((m) => ({
+      text: str(m.message),
+      at: strOrNull(m.created_at),
     })),
     files,
   };
