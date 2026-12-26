@@ -32,6 +32,7 @@ import ProfileVideosEmptyState from "@/components/ProfileVideosEmptyState";
 import { accountDisplayName } from "@/lib/avatarDisplay";
 import { getCurrentUser } from "@/lib/authCache";
 import { experienceDisplayTitle } from "@/lib/experienceDates";
+import { primaryTab } from "@/lib/navTabs";
 
 const normalizeUrl = (u: string) => {
   const v = u.trim();
@@ -326,7 +327,7 @@ const Profile = () => {
 
         {/* ===== Primary CTA (JobToday signature button) ===== */}
         <Link
-          to={isHiring ? "/upload?mode=hiring" : "/feed"}
+          to={isHiring ? "/upload?mode=hiring" : primaryTab(false).to}
           className="mt-4 flex items-center justify-center gap-2 w-full bg-primary text-primary-foreground rounded-full py-3.5 text-sm font-bold tracking-tag hover:opacity-95 transition-opacity card-shadow"
         >
           {isHiring ? <><Plus className="w-4 h-4" /> Post a job</> : <><Search className="w-4 h-4" /> Find a job</>}

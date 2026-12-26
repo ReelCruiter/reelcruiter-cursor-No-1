@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   FEED_FILTERS_TARGET,
@@ -171,5 +172,14 @@ describe("nextTopBarHidden", () => {
 
   it("does not hide for small downward moves near the top", () => {
     expect(nextTopBarHidden(10, 60, false)).toBe(false);
+  });
+});
+
+describe("Find a job button", () => {
+  it("opens the Jobs segment, not the plain Feed", () => {
+    const profile = readFileSync("src/pages/Profile.tsx", "utf8");
+    expect(profile).toContain("primaryTab(false).to");
+    expect(profile).not.toContain('isHiring ? "/upload?mode=hiring" : "/feed"');
+    expect(primaryTab(false).to).toBe("/feed?segment=jobs");
   });
 });
