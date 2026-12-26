@@ -171,7 +171,7 @@ export const fetchFollowers = async (userId: string): Promise<FollowUser[]> => {
   const ids = (follows ?? []).map((f) => f.follower_id);
   if (ids.length === 0) return [];
   const { data: profiles } = await supabase
-    .from("profiles")
+    .from("public_profiles")
     .select("user_id, full_name, avatar_url, bio, company_name, company_logo_url, active_mode")
     .in("user_id", ids);
   return (profiles ?? []).map((p: any) => collapseProfile(p as ProfileRow));
@@ -185,7 +185,7 @@ export const fetchFollowing = async (userId: string): Promise<FollowUser[]> => {
   const ids = (follows ?? []).map((f) => f.following_id);
   if (ids.length === 0) return [];
   const { data: profiles } = await supabase
-    .from("profiles")
+    .from("public_profiles")
     .select("user_id, full_name, avatar_url, bio, company_name, company_logo_url, active_mode")
     .in("user_id", ids);
   return (profiles ?? []).map((p: any) => collapseProfile(p as ProfileRow));

@@ -9,14 +9,16 @@ import { recordEmployerUsage } from "@/lib/employerUsage";
  * contains their contact details) must never travel with the public profile
  * payload. It is fetched separately, only after the access check in
  * `fetchCandidateContactAccess` passes. Never add contact fields
- * (phone/email/date-of-birth/resume) to this list.
+ * (phone/email/date-of-birth/resume) to this list. `company_whatsapp`
+ * is also absent: it is not on the public_profiles view and is fetched
+ * separately for signed-in viewers via the get_company_whatsapp RPC.
  */
 export const PUBLIC_PROFILE_SELECT =
-  "full_name, avatar_url, bio, location, role, active_mode, company_name, company_description, company_logo_url, company_website, company_industry, company_size, company_location, company_linkedin, company_twitter, company_instagram, company_facebook, company_tiktok, company_youtube, company_whatsapp, intro_video_url, last_active_at, languages, availability, availability_date";
+  "full_name, avatar_url, bio, location, role, active_mode, company_name, company_description, company_logo_url, company_website, company_industry, company_size, company_location, company_linkedin, company_twitter, company_instagram, company_facebook, company_tiktok, company_youtube, intro_video_url, last_active_at, languages, availability, availability_date";
 
 /** Fields when loading/saving your own profile. */
 export const OWN_PROFILE_SELECT =
-  `${PUBLIC_PROFILE_SELECT}, resume_url, resume_blurred_url, company_website, company_industry, company_size, bio_user_edited, blur_phone_on_cv, age_verified`;
+  `${PUBLIC_PROFILE_SELECT}, company_whatsapp, resume_url, resume_blurred_url, company_website, company_industry, company_size, bio_user_edited, blur_phone_on_cv, age_verified`;
 
 /**
  * Application statuses that keep an employer's CV access open (Step 1.2).
@@ -82,12 +84,6 @@ export async function fetchCandidateContactAccess(candidateId: string): Promise<
 }
 
 /**
- * Fetch a candidate's stored CV reference (storage path or legacy public
- * URL). Call ONLY after `fetchCandidateContactAccess` returned true — the
- * storage policy still refuses the actual file bytes to anyone else, but
- * the path itself should not be handed out before the check.
- */
-/**
  * Does this candidate have a stored CV? Boolean only, via the
  * `candidate_has_resume` RPC: the CV path itself must never
  * reach viewers who have not passed the access check. Used as
@@ -107,16 +103,6 @@ export async function fetchCandidateHasResume(candidateId: string): Promise<bool
     // the other candidate signals still decide the view.
     return false;
   }
-}
-
-export async function fetchCandidateResumeRef(candidateId: string): Promise<string> {
-  const { data, error } = await supabase
-    .from("profiles")
-    .select("resume_url")
-    .eq("user_id", candidateId)
-    .maybeSingle();
-  if (error || !data?.resume_url) return "";
-  return data.resume_url;
 }
 
 /**
@@ -173,9 +159,9 @@ export function cvViewFromAccessPayload(data: unknown): CandidateCvView {
  * (migration 20261220200000), which returns the original path only to
  * the owner or an employer with an active application, the blurred
  * preview path to any other signed-in viewer, and no path otherwise.
- * The storage policy enforces the same split server-side. Before the
- * migration is applied, falls back to the old Step 1.2 behaviour
- * (full CV after the access check, locked otherwise) so nothing leaks.
+ * The storage policy enforces the same split server-side. There is no
+ * direct profiles.resume_url fallback: an RPC error fails closed as
+ * locked, so a CV path can never be read around the access check.
  */
 export async function fetchCandidateCvView(candidateId: string): Promise<CandidateCvView> {
   const { data: userData } = await supabase.auth.getUser();
@@ -185,25 +171,18 @@ export async function fetchCandidateCvView(candidateId: string): Promise<Candida
   const { data, error } = await supabase.rpc("candidate_cv_access", {
     candidate_id: candidateId,
   });
-  if (!error && data) {
-    const view = cvViewFromAccessPayload(data);
-    if (view.kind === "full" && viewerId !== candidateId) {
-      // Paid-era gate (silent while the paywall is off): the full CV
-      // needs contactUnlock; without it the employer keeps the
-      // blurred preview even after the candidate applied. The RPC
-      // and storage policy enforce the same rule server-side.
-      const entitled = canUseEmployerFeature("contactUnlock");
-      if (entitled) recordEmployerUsage("contact_unlocks");
-      return applyCvEntitlement(view, entitled);
-    }
-    return view;
+  if (error || !data) return { kind: "locked" };
+  const view = cvViewFromAccessPayload(data);
+  if (view.kind === "full" && viewerId !== candidateId) {
+    // Paid-era gate (silent while the paywall is off): the full CV
+    // needs contactUnlock; without it the employer keeps the
+    // blurred preview even after the candidate applied. The RPC
+    // and storage policy enforce the same rule server-side.
+    const entitled = canUseEmployerFeature("contactUnlock");
+    if (entitled) recordEmployerUsage("contact_unlocks");
+    return applyCvEntitlement(view, entitled);
   }
-
-  // RPC missing (migration not applied yet): old gated behaviour.
-  const allowed = await fetchCandidateContactAccess(candidateId).catch(() => false);
-  if (!allowed) return { kind: "locked" };
-  const ref = await fetchCandidateResumeRef(candidateId).catch(() => "");
-  return ref ? { kind: "full", ref } : { kind: "none" };
+  return view;
 }
 
 function isMissingColumn(error: { message?: string; code?: string } | null, column: string): boolean {
@@ -249,12 +228,20 @@ export function isMissingAvailabilityDateColumn(
 
 /**
  * Load a profile row, with fallback when `company_location` is not migrated yet.
+ * Other users are read from the public_profiles view (no resume_url,
+ * company_whatsapp, age or admin columns; blocked users hidden). The
+ * default `profiles` source is for the signed-in user's own row only.
  */
-export async function fetchProfileRow(userId: string, fields: string) {
+export async function fetchProfileRow(
+  userId: string,
+  fields: string,
+  source: "profiles" | "public_profiles" = "profiles",
+) {
   const withCompanyLocation = `${fields}, company_location`;
 
-  let result = await supabase
-    .from("profiles")
+  // Cast: the generated types cannot express the profiles/public_profiles union.
+  let result = await (supabase as any)
+    .from(source)
     .select(withCompanyLocation)
     .eq("user_id", userId)
     .maybeSingle();
@@ -283,7 +270,7 @@ export async function fetchProfileRow(userId: string, fields: string) {
           f !== "availability_date"
       )
       .join(", ");
-    result = await supabase.from("profiles").select(legacyFields).eq("user_id", userId).maybeSingle();
+    result = await (supabase as any).from(source).select(legacyFields).eq("user_id", userId).maybeSingle();
   }
 
   return result;

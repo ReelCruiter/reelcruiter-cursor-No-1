@@ -142,7 +142,7 @@ const Messages = () => {
 
       const otherId = conv.user1_id === currentUserId ? conv.user2_id : conv.user1_id;
       const { data: profile } = await supabase
-        .from("profiles")
+        .from("public_profiles")
         .select("full_name, avatar_url, company_name, company_logo_url, active_mode")
         .eq("user_id", otherId)
         .maybeSingle();

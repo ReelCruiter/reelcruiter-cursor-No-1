@@ -35,13 +35,15 @@ describe("Step 1.2 public profile select", () => {
     for (const ok of ["full_name", "bio", "location", "intro_video_url"]) {
       expect(fields).toContain(ok);
     }
-    // Employer-published business contact stays public (Muhammad's decision).
-    expect(fields).toContain("company_whatsapp");
+    // WhatsApp is signed-in only via get_company_whatsapp RPC: it is
+    // not on public_profiles and must not be in the public select.
+    expect(fields).not.toContain("company_whatsapp");
   });
 
-  it("own-profile select still includes resume_url", () => {
+  it("own-profile select still includes resume_url and company_whatsapp", () => {
     const fields = OWN_PROFILE_SELECT.split(",").map((f) => f.trim());
     expect(fields).toContain("resume_url");
+    expect(fields).toContain("company_whatsapp");
   });
 });
 

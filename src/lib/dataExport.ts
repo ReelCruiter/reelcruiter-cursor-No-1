@@ -104,7 +104,7 @@ async function fetchProfilesByUserId(
   if (!unique.length) return map;
   const profiles = await rows(
     supabase
-      .from("profiles")
+      .from("public_profiles")
       .select("user_id, full_name, company_name, role, active_mode")
       .in("user_id", unique)
   );

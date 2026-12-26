@@ -75,11 +75,11 @@ describe("candidate paging (10 at a time)", () => {
   });
 
   it("candidate filter follows signals, never the owner's active mode", () => {
-    expect(candidateSignalFilter([])).toBe("role.eq.job_seeker,resume_url.not.is.null");
+    expect(candidateSignalFilter([])).toBe("role.eq.job_seeker,has_resume.eq.true");
     expect(candidateSignalFilter(["u1", "u2", "u1"])).toBe(
-      'role.eq.job_seeker,resume_url.not.is.null,user_id.in.("u1","u2")',
+      'role.eq.job_seeker,has_resume.eq.true,user_id.in.("u1","u2")',
     );
-    expect(candidateSignalFilter([""])).toBe("role.eq.job_seeker,resume_url.not.is.null");
+    expect(candidateSignalFilter([""])).toBe("role.eq.job_seeker,has_resume.eq.true");
     expect(candidateSignalFilter(["u1"])).not.toContain("active_mode");
   });
 
@@ -87,6 +87,11 @@ describe("candidate paging (10 at a time)", () => {
     const src = readFileSync("src/lib/candidateDirectory.ts", "utf8");
     expect(src).not.toContain('.eq("active_mode"');
     expect(src).toContain("candidateSignalFilter(await fetchOpenToWorkAuthorIds())");
+    // Other users come from the public view only: no direct profiles
+    // read and no resume_url filter can leak a CV path.
+    expect(src).toContain('.from("public_profiles")');
+    expect(src).not.toContain('.from("profiles")');
+    expect(src).not.toContain("resume_url");
   });
 
   it("Feed wires the Load more button", () => {

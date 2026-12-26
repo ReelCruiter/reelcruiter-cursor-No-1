@@ -177,6 +177,9 @@ const UserProfile = () => {
   const [profileLoadFailed, setProfileLoadFailed] = useState(false);
   const [profileReloadKey, setProfileReloadKey] = useState(0);
   const [profile, setProfile] = useState<PublicProfile | null>(null);
+  // company_whatsapp is not on public_profiles: signed-in viewers get
+  // it from the get_company_whatsapp RPC and it is merged at render.
+  const [companyWhatsapp, setCompanyWhatsapp] = useState<string | null>(null);
   const [userPosts, setUserPosts] = useState<VideoPost[]>([]);
   const [userExperiences, setUserExperiences] = useState<Experience[]>([]);
   const [userSkills, setUserSkills] = useState<{ id: string; name: string }[]>([]);
@@ -232,7 +235,7 @@ const UserProfile = () => {
           // RPC) must never leave the page stuck or crashed. The
           // view determination then runs on whatever signals loaded.
           const [{ data: prof, error: profErr }, posts, exps, skillsRes, resumeExists] = await Promise.all([
-            fetchProfileRow(userId, PUBLIC_PROFILE_SELECT).catch((err) => ({ data: null, error: err })),
+            fetchProfileRow(userId, PUBLIC_PROFILE_SELECT, "public_profiles").catch((err) => ({ data: null, error: err })),
             fetchUserPosts(userId).catch(() => [] as VideoPost[]),
             fetchUserExperiences(userId).catch(() => [] as Experience[]),
             Promise.resolve(
@@ -325,6 +328,28 @@ const UserProfile = () => {
       if (cancelled) return;
       setCvView(view);
     })();
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, currentUserId]);
+
+  // WhatsApp is signed-in only: the RPC returns null signed-out, and
+  // we do not even call it without a signed-in viewer.
+  useEffect(() => {
+    if (!userId || !currentUserId) {
+      setCompanyWhatsapp(null);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const { data, error } = await supabase.rpc("get_company_whatsapp", {
+        p_user_id: userId,
+      });
+      if (cancelled) return;
+      setCompanyWhatsapp(!error && typeof data === "string" ? data : null);
+    })().catch(() => {
+      if (!cancelled) setCompanyWhatsapp(null);
+    });
     return () => {
       cancelled = true;
     };
@@ -926,7 +951,11 @@ const UserProfile = () => {
                 </div>
               </div>
             )}
-            {profile && <CompanySocialLinks profile={profile} />}
+            {profile && (
+              <CompanySocialLinks
+                profile={{ ...profile, company_whatsapp: companyWhatsapp }}
+              />
+            )}
           </Section>
         )}
 

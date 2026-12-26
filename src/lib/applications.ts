@@ -215,7 +215,7 @@ export async function fetchMyApplications(): Promise<MyApplication[]> {
   const profiles: Record<string, { full_name: string | null; avatar_url: string | null }> = {};
   if (ownerIds.length) {
     const { data: profs } = await supabase
-      .from("profiles")
+      .from("public_profiles")
       .select("user_id, full_name, avatar_url, company_name, company_logo_url")
       .in("user_id", ownerIds);
     (profs || []).forEach((p: any) => {
@@ -513,7 +513,7 @@ export async function fetchApplicationsForPost(postId: string): Promise<{
   const profiles: Record<string, { full_name: string | null; avatar_url: string | null }> = {};
   if (applicantIds.length) {
     const { data: profs } = await supabase
-      .from("profiles")
+      .from("public_profiles")
       .select("user_id, full_name, avatar_url")
       .in("user_id", applicantIds);
     (profs || []).forEach((p: any) => {
@@ -582,7 +582,7 @@ export async function fetchReceivedApplications(): Promise<ReceivedApplication[]
   const profiles: Record<string, { full_name: string | null; avatar_url: string | null }> = {};
   if (applicantIds.length) {
     const { data: profs } = await supabase
-      .from("profiles")
+      .from("public_profiles")
       .select("user_id, full_name, avatar_url")
       .in("user_id", applicantIds);
     (profs || []).forEach((p) => {

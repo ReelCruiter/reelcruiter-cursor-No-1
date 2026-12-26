@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import Layout from "@/components/Layout";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
-import { isAdminEmail, plainStatus, withoutNewColumns } from "@/lib/admin";
+import { checkIsAdmin, plainStatus, setUserBlocked, withoutNewColumns } from "@/lib/admin";
 import { kindOrFilter } from "@/lib/feedData";
 import { toast } from "sonner";
 
@@ -65,7 +65,7 @@ export default function Admin() {
       Reports: r.value, Support: s.value, Contact: c.value,
     });
     const [users, jobs, apps, reports, support, contact] = await Promise.all([
-      list("profiles", "id,user_id,full_name,company_name,role,location,admin_blocked,created_at"),
+      list("profiles", "id,user_id,full_name,company_name,role,location,is_suspended,created_at"),
       list("posts", "id,job_title,city,hidden_from_feed,is_public,created_at", jobsOnly),
       list("job_applications", "id,status,created_at"),
       list("user_reports", "id,reason,description,status,created_at"),
@@ -87,11 +87,12 @@ export default function Admin() {
 
   useEffect(() => {
     void (async () => {
-      const { data, error } = await supabase.auth.getUser();
-      if (error) setLoadErrors([`Sign-in check: ${error.message}`]);
-      const ok = isAdminEmail(data.user?.email);
-      setAllowed(ok);
-      if (ok) await load();
+      // Server-side is_admin() RPC (admin_users UUID allowlist), never
+      // an email claim. Fails closed: any error means not allowed.
+      const { isAdmin, error } = await checkIsAdmin(db);
+      if (error) setLoadErrors([`Admin check: ${error}`]);
+      setAllowed(isAdmin);
+      if (isAdmin) await load();
     })();
   }, [load]);
 
@@ -166,15 +167,20 @@ export default function Admin() {
         </Section>
 
         <Section title="Users">
+          <p className="text-sm text-muted-foreground">
+            Blocked users are hidden and cannot post, apply or message.
+          </p>
           {users.length === 0 ? empty : users.map((u) => (
             <div key={u.id} className="flex flex-wrap items-center gap-2 border-t pt-2 text-sm">
               <span className="flex-1"><b>{u.full_name || u.company_name || "No name"}</b>
-                {u.location ? ` · ${u.location}` : ""}{u.admin_blocked ? " · Blocked" : ""}</span>
+                {u.location ? ` · ${u.location}` : ""}{u.is_suspended ? " · Blocked" : ""}</span>
               <Button size="sm" variant="outline" onClick={() => confirmAct(
-                u.admin_blocked ? "Unblock this user?" : "Block this user? They stay in the app but marked blocked.",
-                u.admin_blocked ? "User unblocked" : "User blocked",
-                () => db.from("profiles").update({ admin_blocked: !u.admin_blocked }).eq("id", u.id))}>
-                {u.admin_blocked ? "Unblock" : "Block"}</Button>
+                u.is_suspended
+                  ? "Unblock this user? They will be visible again and can post, apply and message."
+                  : "Block this user? They will be hidden and cannot post, apply or message.",
+                u.is_suspended ? "User unblocked" : "User blocked",
+                () => setUserBlocked(db, u.user_id, !u.is_suspended))}>
+                {u.is_suspended ? "Unblock" : "Block"}</Button>
               <Button size="sm" variant="destructive" onClick={() => {
                 const typed = window.prompt("Delete this user for good? Type DELETE");
                 if (typed === "DELETE") void act("User deleted", () => db.rpc("admin_delete_user", { target_user_id: u.user_id }));

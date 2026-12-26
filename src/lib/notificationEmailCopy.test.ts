@@ -424,6 +424,21 @@ describe("edge function and migration mirror this module", () => {
     expect(fn).toContain("not_before");
   });
 
+  it("edge function dispatch is service-caller only, welcome stays user-auth", () => {
+    expect(fn).toContain("function isServiceCaller(req: Request)");
+    expect(fn).toContain('"x-cron-secret"');
+    expect(fn).toContain('req.headers.get("apikey")');
+    expect(fn).toContain("SUPABASE_SERVICE_ROLE_KEY");
+    expect(fn).toContain('error: "Unauthorized"');
+    // Welcome (user-auth, sends to caller only) is handled before the gate.
+    expect(fn.indexOf("body.welcome === true")).toBeLessThan(
+      fn.indexOf("if (!isServiceCaller(req))"),
+    );
+    expect(fn.indexOf("if (!isServiceCaller(req))")).toBeLessThan(
+      fn.indexOf("body.process_due === true"),
+    );
+  });
+
   it("edge function closes rows whose type is no longer emailable", () => {
     expect(fn).toContain('await markDone(admin, notificationId, "type not emailable");');
   });
