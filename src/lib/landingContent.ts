@@ -54,7 +54,7 @@ export const LANDING_DEMOS: LandingDemo[] = [
     id: "employer",
     audience: "For employers",
     caption:
-      "See who candidates really are before the interview. Watch a short video, invite the right people to apply.",
+      "Show your job and your workplace. Candidates meet you before they apply.",
     src: "/videos/employer-job.mp4",
     poster: "/videos/employer-job-poster.jpg",
     durationSeconds: 12,
@@ -98,10 +98,19 @@ export const LANDING_FAQS: LandingFaq[] = [
   },
 ];
 
-/** Founder story, approved exact text 2026-12-26. Landing only, never welcome email. */
+/**
+ * Founder story. Landing only, never welcome email.
+ * Expanded 2026-12-26 at Muhammad's request: the short version did
+ * not explain the story. Plain English, his real history only.
+ */
 export const LANDING_FOUNDER_STORY = {
   heading: "Why I built Reelcruiter",
-  body: "I built Reelcruiter after hiring teams in London, then looking for work myself. In interviews I gave answers I thought they wanted, not who I really am. Good people get missed that way. A short video lets managers meet the real person first.",
+  paragraphs: [
+    "For ten years in London I worked in a bakery cafe, from team member to HR and Operations Manager. I hired many people, handled difficult customers again and again, and trained my team what to do when a customer was upset.",
+    "Then I moved to Amsterdam and looked for work myself. I interviewed for a hotel shift manager job. I felt pressure. I tried to give answers I thought they wanted, instead of being myself. I messed up some answers, and they refused me.",
+    "Maybe I was not the right fit. But I knew I could do that job. I have also seen people interview well, get hired, then fail in one real situation at work.",
+    "That is why I built Reelcruiter. A CV can hide a good person. Candidates show who they really are on a short video, before any interview. The manager meets the real person first. So one nervous interview does not hide a good hire.",
+  ],
   signoff: "Muhammad Abbas, Founder of Reelcruiter",
 } as const;
 
@@ -126,7 +135,7 @@ export function landingCopyStrings(): string[] {
     ...LANDING_DEMOS.flatMap((d) => [d.audience, d.caption, EXAMPLE_VIDEO_LABEL]),
     ...LANDING_FAQS.flatMap((f) => [f.q, f.a]),
     LANDING_FOUNDER_STORY.heading,
-    LANDING_FOUNDER_STORY.body,
+    ...LANDING_FOUNDER_STORY.paragraphs,
     LANDING_FOUNDER_STORY.signoff,
     LANDING_FINAL_CTA.headline,
     LANDING_FINAL_CTA.line,

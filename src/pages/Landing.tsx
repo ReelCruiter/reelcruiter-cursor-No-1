@@ -177,7 +177,11 @@ export default function Landing() {
           <h2 className="font-heading text-2xl font-bold tracking-tight text-foreground">
             {LANDING_FOUNDER_STORY.heading}
           </h2>
-          <p className="mt-4 leading-relaxed text-muted-foreground">{LANDING_FOUNDER_STORY.body}</p>
+          {LANDING_FOUNDER_STORY.paragraphs.map((paragraph) => (
+            <p key={paragraph} className="mt-4 leading-relaxed text-muted-foreground">
+              {paragraph}
+            </p>
+          ))}
           <p className="mt-4 text-sm font-semibold text-foreground">{LANDING_FOUNDER_STORY.signoff}</p>
         </div>
       </section>
