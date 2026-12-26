@@ -268,6 +268,9 @@ describe("withdrawnNotificationFor (mirrors the database trigger)", () => {
     // Withdrawn keeps the person-first rule: the actor is the candidate.
     expect(push).toContain('row.type === "application_withdrawn"');
     expect(push).not.toContain("actorHiring ? actorProfile?.company_name");
+    // Follow pushes land on the actor profile by id, never by name.
+    expect(push).toContain("url = `/user/${row.actor_id}`");
+    expect(push).not.toContain("/user/${actorName}");
   });
 
   it("invite headline names the person and their company", () => {

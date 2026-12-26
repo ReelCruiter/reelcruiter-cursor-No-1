@@ -51,6 +51,7 @@ import {
   fetchCandidateHasResume,
 } from "@/lib/profileFields";
 import { profileViewForOtherViewer } from "@/lib/profileView";
+import { isUuidLike } from "@/lib/routeAliases";
 import { fetchUserPosts, brandPostForEmployer, employerProfileByline } from "@/lib/posts";
 import InviteToApplyDialog from "@/components/InviteToApplyDialog";
 import { useUserMode } from "@/lib/userMode";
@@ -170,6 +171,11 @@ const UserProfile = () => {
   const [tab, setTab] = useState<ProfileTab>("experience");
   const [listMode, setListMode] = useState<"followers" | "following" | null>(null);
   const [loadingProfile, setLoadingProfile] = useState(true);
+  // A failed fetch is not a missing user: transient errors retry
+  // automatically, then offer Try again instead of claiming the
+  // profile does not exist (2026-12-26 live recheck).
+  const [profileLoadFailed, setProfileLoadFailed] = useState(false);
+  const [profileReloadKey, setProfileReloadKey] = useState(0);
   const [profile, setProfile] = useState<PublicProfile | null>(null);
   const [userPosts, setUserPosts] = useState<VideoPost[]>([]);
   const [userExperiences, setUserExperiences] = useState<Experience[]>([]);
@@ -206,39 +212,60 @@ const UserProfile = () => {
     let cancelled = false;
     (async () => {
       setLoadingProfile(true);
+      setProfileLoadFailed(false);
+      // A malformed id (a name pasted into /user/...) can never
+      // match a profile: show the honest not-found face without
+      // querying uuid columns with junk.
+      if (!isUuidLike(userId)) {
+        setProfile(null);
+        setUserPosts([]);
+        setLoadingProfile(false);
+        return;
+      }
       try {
-        // Every input falls back on failure instead of rejecting
-        // the batch: one failed lookup (for example the CV signal
-        // RPC) must never leave the page stuck or crashed. The
-        // view determination then runs on whatever signals loaded.
-        const [{ data: prof, error: profErr }, posts, exps, skillsRes, resumeExists] = await Promise.all([
-          fetchProfileRow(userId, PUBLIC_PROFILE_SELECT).catch(() => ({ data: null, error: null })),
-          fetchUserPosts(userId).catch(() => [] as VideoPost[]),
-          fetchUserExperiences(userId).catch(() => [] as Experience[]),
-          Promise.resolve(
-            supabase.from("user_skills").select("id, name").eq("user_id", userId).order("created_at", { ascending: true }),
-          ).catch(() => ({ data: [] as { id: string; name: string }[], error: null })),
-          fetchCandidateHasResume(userId).catch(() => false),
-        ]);
-        if (cancelled) return;
-        if (profErr) console.error("UserProfile profile fetch error", profErr);
-
-        setHasResume(resumeExists);
-        setProfile(prof ?? null);
-        setUserPosts(posts);
-        setUserExperiences(exps);
-        setUserSkills(
-          (skillsRes.data || []).map((row: { id: string; name: string }) => ({
-            id: row.id,
-            name: row.name,
-          }))
-        );
+        // Transient failures (cold start, flaky network) retry
+        // twice before the page admits defeat: one failed fetch
+        // must never read as "this user does not exist".
+        for (let attempt = 0; attempt < 3; attempt++) {
+          // Every input falls back on failure instead of rejecting
+          // the batch: one failed lookup (for example the CV signal
+          // RPC) must never leave the page stuck or crashed. The
+          // view determination then runs on whatever signals loaded.
+          const [{ data: prof, error: profErr }, posts, exps, skillsRes, resumeExists] = await Promise.all([
+            fetchProfileRow(userId, PUBLIC_PROFILE_SELECT).catch((err) => ({ data: null, error: err })),
+            fetchUserPosts(userId).catch(() => [] as VideoPost[]),
+            fetchUserExperiences(userId).catch(() => [] as Experience[]),
+            Promise.resolve(
+              supabase.from("user_skills").select("id, name").eq("user_id", userId).order("created_at", { ascending: true }),
+            ).catch(() => ({ data: [] as { id: string; name: string }[], error: null })),
+            fetchCandidateHasResume(userId).catch(() => false),
+          ]);
+          if (cancelled) return;
+          if (profErr && !prof && posts.length === 0 && attempt < 2) {
+            await new Promise((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
+            if (cancelled) return;
+            continue;
+          }
+          if (profErr) console.error("UserProfile profile fetch error", profErr);
+          setProfileLoadFailed(!!profErr && !prof);
+          setHasResume(resumeExists);
+          setProfile(prof ?? null);
+          setUserPosts(posts);
+          setUserExperiences(exps);
+          setUserSkills(
+            (skillsRes.data || []).map((row: { id: string; name: string }) => ({
+              id: row.id,
+              name: row.name,
+            }))
+          );
+          break;
+        }
       } finally {
         if (!cancelled) setLoadingProfile(false);
       }
     })();
     return () => { cancelled = true; };
-  }, [userId]);
+  }, [userId, profileReloadKey]);
 
   const fallback = userPosts[0];
   const role = profile?.role || (fallback?.tag === "hiring" ? "hiring" : "job_seeker");
@@ -383,6 +410,26 @@ const UserProfile = () => {
     return (
       <Layout>
         <div className="container py-20 text-center text-muted-foreground">Loading profile…</div>
+      </Layout>
+    );
+  }
+
+  if (!profile && userPosts.length === 0 && profileLoadFailed) {
+    return (
+      <Layout>
+        <div className="container py-20 min-h-[60dvh] flex flex-col items-center justify-center text-center">
+          <p className="text-lg text-muted-foreground">Couldn&apos;t load this profile</p>
+          <p className="text-sm text-muted-foreground mt-2">Check your connection and try again.</p>
+          <button
+            onClick={() => setProfileReloadKey((key) => key + 1)}
+            className="mt-4 text-primary hover:underline text-sm"
+          >
+            Try again
+          </button>
+          <button onClick={() => navigate("/feed", { replace: true })} className="mt-2 text-muted-foreground hover:underline text-sm">
+            Back to Feed
+          </button>
+        </div>
       </Layout>
     );
   }

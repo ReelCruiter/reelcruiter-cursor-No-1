@@ -930,14 +930,30 @@ export async function deletePost(id: string): Promise<{ error: string | null }> 
   return { error: error?.message || null };
 }
 
+/**
+ * Fetch one post, keeping "the fetch failed" apart from "no
+ * such post": a transient error must never read as a deleted
+ * post on the detail page (2026-12-26).
+ */
+export async function fetchPostByIdResult(
+  id: string,
+): Promise<{ row: DbPostRow | null; error: string | null }> {
+  try {
+    const { data, error } = await supabase
+      .from("posts")
+      .select(FEED_POST_SELECT)
+      .eq("id", id)
+      .maybeSingle();
+    if (error) return { row: null, error: error.message };
+    return { row: (data as DbPostRow) ?? null, error: null };
+  } catch (err) {
+    return { row: null, error: err instanceof Error ? err.message : "fetch failed" };
+  }
+}
+
 export async function fetchPostById(id: string): Promise<DbPostRow | null> {
-  const { data, error } = await supabase
-    .from("posts")
-    .select(FEED_POST_SELECT)
-    .eq("id", id)
-    .maybeSingle();
-  if (error || !data) return null;
-  return data as DbPostRow;
+  const { row } = await fetchPostByIdResult(id);
+  return row;
 }
 
 export interface UpdatePostInput {

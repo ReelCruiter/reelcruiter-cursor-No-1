@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { resolveRouteAlias, ROUTE_ALIAS_PATHS } from "@/lib/routeAliases";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/components/ThemeProvider";
@@ -50,6 +51,17 @@ const RouteErrorBoundary = ({ children }: { children: React.ReactNode }) => {
   return <ErrorBoundary key={location.pathname}>{children}</ErrorBoundary>;
 };
 
+/**
+ * Legacy/guessed addresses (/candidates, /jobs, /alerts,
+ * /profile/:id, ...) redirect to the real page instead of the
+ * 404 screen, keeping ?mode= and the hash (lib/routeAliases).
+ */
+const AliasRedirect = () => {
+  const location = useLocation();
+  const target = resolveRouteAlias(location.pathname, location.search, location.hash);
+  return <Navigate to={target ?? "/"} replace />;
+};
+
 const App = () => (
   <ErrorBoundary>
     <ThemeProvider>
@@ -87,6 +99,15 @@ const App = () => (
                 <Route path="/cookies" element={<Cookies />} />
                 <Route path="/about" element={<About />} />
                 <Route path="/contact" element={<Contact />} />
+                {ROUTE_ALIAS_PATHS.map((path) => (
+                  <Route key={path} path={path} element={<AliasRedirect />} />
+                ))}
+                <Route path="/profile/:userId" element={<AliasRedirect />} />
+                <Route path="/users/:userId" element={<AliasRedirect />} />
+                <Route path="/job/:id" element={<AliasRedirect />} />
+                <Route path="/jobs/:id" element={<AliasRedirect />} />
+                <Route path="/posts/:id" element={<AliasRedirect />} />
+                <Route path="/my-jobs/:postId" element={<AliasRedirect />} />
                 <Route path="*" element={<NotFound />} />
               </Routes>
             </Suspense>

@@ -29,6 +29,25 @@ describe("resolvePostDetailView", () => {
     ).toBe("ready");
   });
 
+  it("shows error, not missing, when this id's fetch failed", () => {
+    expect(
+      resolvePostDetailView({
+        hasPost: false,
+        fetchSettledForId: "job-1",
+        fetchFailedForId: "job-1",
+        id: "job-1",
+      }),
+    ).toBe("error");
+    expect(
+      resolvePostDetailView({
+        hasPost: true,
+        fetchSettledForId: "job-1",
+        fetchFailedForId: "job-1",
+        id: "job-1",
+      }),
+    ).toBe("ready");
+  });
+
   it("treats a missing route id as loading, never missing", () => {
     expect(
       resolvePostDetailView({ hasPost: false, fetchSettledForId: null, id: undefined }),

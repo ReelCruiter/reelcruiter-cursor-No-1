@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("react-router-dom", () => ({
-  useParams: () => ({ userId: "cand-1" }),
+  useParams: () => ({ userId: "11111111-2222-3333-4444-555555555555" }),
   useNavigate: () => vi.fn(),
   Link: ({ children, to }: { children: React.ReactNode; to: string }) => (
     <a href={to}>{children}</a>
@@ -141,7 +141,7 @@ vi.mock("@/integrations/supabase/client", () => ({
 
 const basePost = {
   id: "post-1",
-  userId: "cand-1",
+  userId: "11111111-2222-3333-4444-555555555555",
   userName: "Ali Hassan",
   userAvatar: "",
   userTitle: "",
