@@ -29,6 +29,7 @@ const VerifyEmail = lazyWithRetry(() => import("./pages/VerifyEmail.tsx"));
 const Onboarding = lazyWithRetry(() => import("./pages/Onboarding.tsx"));
 const Settings = lazyWithRetry(() => import("./pages/Settings.tsx"));
 const SavedJobs = lazyWithRetry(() => import("./pages/SavedJobs.tsx"));
+const Admin = lazyWithRetry(() => import("./pages/Admin.tsx"));
 const Applications = lazyWithRetry(() => import("./pages/Applications.tsx"));
 const MyJobs = lazyWithRetry(() => import("./pages/MyJobs.tsx"));
 const JobApplications = lazyWithRetry(() => import("./pages/JobApplications.tsx"));
@@ -91,6 +92,7 @@ const App = () => (
                 <Route path="/verify-email" element={<VerifyEmail />} />
                 <Route path="/settings" element={<RequireAuth><Settings /></RequireAuth>} />
                 <Route path="/saved" element={<RequireAuth><SavedJobs /></RequireAuth>} />
+                <Route path="/admin" element={<RequireAuth><Admin /></RequireAuth>} />
                 <Route path="/applications" element={<RequireAuth><Applications /></RequireAuth>} />
                 <Route path="/my-jobs" element={<RequireAuth><MyJobs /></RequireAuth>} />
                 <Route path="/my-jobs/:postId/applications" element={<RequireAuth><JobApplications /></RequireAuth>} />

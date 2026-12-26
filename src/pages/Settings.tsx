@@ -50,6 +50,7 @@ import { toast } from "sonner";
 import InviteDialog from "@/components/InviteDialog";
 import ModeSwitcher from "@/components/ModeSwitcher";
 import { promptInstall, usePwaInstallStore } from "@/lib/pwaInstallStore";
+import { isAdminEmail } from "@/lib/admin";
 import {
   detectInstallPlatform,
   isStandaloneMode,
@@ -69,6 +70,8 @@ const Settings = () => {
 
   // Support
   const [supportOpen, setSupportOpen] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+  useEffect(() => { void supabase.auth.getUser().then(({data}) => setIsAdmin(isAdminEmail(data.user?.email))); }, []);
     const [message, setMessage] = useState("");
   const [supportFiles, setSupportFiles] = useState<File[]>([]);
   const [supportLoading, setSupportLoading] = useState(false);
@@ -393,6 +396,14 @@ const Settings = () => {
                 </p>
               </div>
             )}
+          </Section>
+        )}
+
+        {isAdmin && (
+          <Section title="Owner">
+            <Row icon={<LifeBuoy className="w-4 h-4" />} label="Admin"
+              description="Users, jobs, reports and support"
+              onClick={() => navigate("/admin")} />
           </Section>
         )}
 
