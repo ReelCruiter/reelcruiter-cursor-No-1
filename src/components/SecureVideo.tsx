@@ -3,7 +3,7 @@ import { Lock, RotateCcw, VideoOff } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { seekToFirstFrame, useSecureVideoUrl } from "@/lib/videoUrl";
 import { videoAccessState } from "@/lib/videoAccess";
-import { classifyMediaErrorCode, mediaErrorCodeOf } from "@/lib/videoPlaybackError";
+import { classifyMediaErrorCode, mediaErrorCodeOf, nextVideoRetryStage } from "@/lib/videoPlaybackError";
 
 type Props = Omit<React.VideoHTMLAttributes<HTMLVideoElement>, "src"> & {
   src: string;
@@ -56,16 +56,16 @@ const SecureVideo = forwardRef<HTMLVideoElement, Props>(function SecureVideo(
   },
   ref
 ) {
-  const { url, loading, error, accessBlocked, retry } = useSecureVideoUrl(src, { streamDirectly });
+  const { url, loading, error, accessBlocked, retry, retryAsBlob } = useSecureVideoUrl(src, { streamDirectly });
   const navigate = useNavigate();
   const [playbackFailed, setPlaybackFailed] = useState(false);
   const [unsupported, setUnsupported] = useState(false);
-  const autoRetriedRef = useRef(false);
+  const autoRetriedRef = useRef(0);
 
   useEffect(() => {
     setPlaybackFailed(false);
     setUnsupported(false);
-    autoRetriedRef.current = false;
+    autoRetriedRef.current = 0;
   }, [src]);
 
   const guard = [
@@ -79,7 +79,7 @@ const SecureVideo = forwardRef<HTMLVideoElement, Props>(function SecureVideo(
 
   const handleRetry = () => {
     setPlaybackFailed(false);
-    autoRetriedRef.current = false;
+    autoRetriedRef.current = 0;
     retry();
   };
 
@@ -209,13 +209,11 @@ const SecureVideo = forwardRef<HTMLVideoElement, Props>(function SecureVideo(
           return;
         }
         if (kind === "ignore") return;
-        if (!autoRetriedRef.current) {
-          // One automatic re-sign (e.g. the signed URL expired mid-session).
-          autoRetriedRef.current = true;
-          retry();
-        } else {
-          setPlaybackFailed(true);
-        }
+        const stage = nextVideoRetryStage(autoRetriedRef.current);
+        autoRetriedRef.current += 1;
+        if (stage === "resign") retry();
+        else if (stage === "blob") retryAsBlob();
+        else setPlaybackFailed(true);
       }}
       {...rest}
     />

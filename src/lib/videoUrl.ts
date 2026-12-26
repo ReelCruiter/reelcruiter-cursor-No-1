@@ -228,6 +228,7 @@ export function useSecureVideoUrl(
   /** Signing failed because there is no signed-in session (Step 1.2). */
   accessBlocked: boolean;
   retry: () => void;
+  retryAsBlob: () => void;
 } {
   const streamDirectly = options?.streamDirectly ?? false;
   const [url, setUrl] = useState<string>("");
@@ -235,6 +236,7 @@ export function useSecureVideoUrl(
   const [error, setError] = useState<boolean>(false);
   const [accessBlocked, setAccessBlocked] = useState<boolean>(false);
   const [nonce, setNonce] = useState(0);
+  const [forceBlob, setForceBlob] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -270,7 +272,7 @@ export function useSecureVideoUrl(
         return;
       }
 
-      if (streamDirectly) {
+      if (streamDirectly && !forceBlob) {
         setUrl(signed);
         setLoading(false);
         return;
@@ -296,7 +298,7 @@ export function useSecureVideoUrl(
       cancelled = true;
       if (createdBlob) URL.revokeObjectURL(createdBlob);
     };
-  }, [originalUrl, streamDirectly, nonce]);
+  }, [originalUrl, streamDirectly, nonce, forceBlob]);
 
-  return { url, loading, error, accessBlocked, retry: () => setNonce((n) => n + 1) };
+  return { url, loading, error, accessBlocked, retry: () => { setForceBlob(false); setNonce((n) => n + 1); }, retryAsBlob: () => { setForceBlob(true); setNonce((n) => n + 1); } };
 }
