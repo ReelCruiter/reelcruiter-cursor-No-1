@@ -110,6 +110,6 @@ describe("validatePayFields", () => {
       period: "hour",
     });
     expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.error).toMatch(/number/);
+    if (res.ok === false) expect(res.error).toMatch(/number/);
   });
 });

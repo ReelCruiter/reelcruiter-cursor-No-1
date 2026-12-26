@@ -21,6 +21,13 @@ export default tseslint.config(
       ...reactHooks.configs.recommended.rules,
       "react-refresh/only-export-components": ["warn", { allowConstantExport: true }],
       "@typescript-eslint/no-unused-vars": "off",
+      // Ratchet (2026-12-26): 99 pre-existing `any` uses in 12 files,
+      // mostly Supabase row mapping in profileStore/applications.
+      // Rewriting them all at once is risky, so this is a warning for
+      // now and CI caps total warnings at the current baseline, so
+      // the count cannot grow. Burn them down file by file, lower
+      // the CI cap as they go, then restore this to "error".
+      "@typescript-eslint/no-explicit-any": "warn",
     },
   },
 );

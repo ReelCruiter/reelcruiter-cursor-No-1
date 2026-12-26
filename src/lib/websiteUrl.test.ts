@@ -35,7 +35,7 @@ describe("validateProfileSave", () => {
   it("refuses an empty name instead of saving", () => {
     const res = validateProfileSave({ name: "   " });
     expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.error).toMatch(/name/);
+    if (res.ok === false) expect(res.error).toMatch(/name/);
   });
 
   it("refuses an invalid company website", () => {

@@ -27,7 +27,7 @@ function resolveReturnPath(stateFrom: unknown): string {
   try {
     const stored = postLoginReturnPath(sessionStorage.getItem(RETURN_STORAGE_KEY));
     if (stored) return stored;
-  } catch {}
+  } catch { /* best effort: ignore failure */ }
   return POST_LOGIN_PATH;
 }
 
@@ -46,7 +46,7 @@ const SignIn = () => {
     noteAuthLanding();
     try {
       sessionStorage.removeItem(RETURN_STORAGE_KEY);
-    } catch {}
+    } catch { /* best effort: ignore failure */ }
     return <Navigate to={returnPath} replace />;
   }
 
@@ -75,7 +75,7 @@ const SignIn = () => {
       if (returnPath !== POST_LOGIN_PATH) {
         sessionStorage.setItem(RETURN_STORAGE_KEY, returnPath);
       }
-    } catch {}
+    } catch { /* best effort: ignore failure */ }
     const { error } = await supabase.auth.signInWithOAuth({
       provider,
       options: { redirectTo: window.location.origin + "/signin" },

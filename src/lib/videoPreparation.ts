@@ -176,7 +176,7 @@ export class VideoPreparation implements VideoPreparationHandle {
     }
     if (this.cancelled) return result;
     this.result = result;
-    if (result.ok) {
+    if (result.ok === true) {
       this.status = "ready";
       this.error = null;
       this.fraction = 1;

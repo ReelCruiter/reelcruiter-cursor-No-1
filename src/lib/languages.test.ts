@@ -84,7 +84,7 @@ describe("addLanguage", () => {
     const full = ALL_LANGUAGES.slice(0, MAX_LANGUAGES);
     const result = addLanguage(full, "Klingon");
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.reason).toBe("cap");
+    if (result.ok === false) expect(result.reason).toBe("cap");
     expect(result.languages).toHaveLength(MAX_LANGUAGES);
   });
 

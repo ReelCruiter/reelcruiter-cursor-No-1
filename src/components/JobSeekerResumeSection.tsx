@@ -70,7 +70,6 @@ const JobSeekerResumeSection = ({ variant }: JobSeekerResumeSectionProps) => {
   useEffect(() => {
     if (!hasResume || hasPreviewCopy || isPublishing) return;
     void preparePreview();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasResume, hasPreviewCopy, isPublishing]);
 
   const showPublicPreview = () => {

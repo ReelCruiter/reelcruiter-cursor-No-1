@@ -379,12 +379,12 @@ export async function analyzeResumeWithAi(
   // bio) get one retry after a short pause. Quota / not-configured failures
   // are not retried — a retry cannot fix billing or missing setup.
   let outcome = await invokeAnalyzeResume(cvText, parsed, options?.resumePath);
-  if (!outcome.ok && RETRYABLE.has(outcome.errorCode)) {
+  if (outcome.ok === false && RETRYABLE.has(outcome.errorCode)) {
     await new Promise((resolve) => setTimeout(resolve, 800));
     outcome = await invokeAnalyzeResume(cvText, parsed, options?.resumePath);
   }
 
-  if (!outcome.ok) {
+  if (outcome.ok === false) {
     logCvParseMetrics({ textLength: cvText.length, bio: false, skills: parsed.skills.length, experiences: parsed.experiences.length, languages: parsed.languages?.length ?? 0, location: Boolean(parsed.city), source: "fallback", errorCode: outcome.errorCode });
     return fallback(outcome.errorCode);
   }

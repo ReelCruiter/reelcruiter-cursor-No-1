@@ -324,7 +324,7 @@ export async function probeVideoElement(
     );
     try {
       video.pause();
-    } catch {}
+    } catch { /* best effort: ignore failure */ }
   }
 
   return { durationSeconds, playable, width, height };
@@ -358,9 +358,9 @@ export async function probeVideoFile(file: File): Promise<VideoProbeResult> {
     return fallback;
   } finally {
     if (url) {
-      try { URL.revokeObjectURL(url); } catch {}
+      try { URL.revokeObjectURL(url); } catch { /* best effort: ignore failure */ }
     }
-    try { video.pause(); video.removeAttribute("src"); video.load(); } catch {}
+    try { video.pause(); video.removeAttribute("src"); video.load(); } catch { /* best effort: ignore failure */ }
   }
 }
 

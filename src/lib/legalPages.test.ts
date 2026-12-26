@@ -71,7 +71,7 @@ describe("legal pages (Step 1.4)", () => {
     // The 18+ rule gives its reason instead of reading like adult content.
     expect(privacy).toContain("accounts are for adults");
     expect(privacy).not.toContain("for people aged");
-    for (const name of ["Supabase", "Vercel", "Resend", "Groq", "Cerebras", "push service", "Namecheap Private Email"]) {
+    for (const name of ["Supabase", "Vercel", "Resend", "Groq", "Cerebras", "OpenAI", "push service", "Namecheap Private Email"]) {
       expect(privacy).toContain(name);
     }
     expect(privacy).toContain("Autoriteit Persoonsgegevens");

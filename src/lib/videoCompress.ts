@@ -63,7 +63,7 @@ const pickMimeType = (): string => {
   for (const m of candidates) {
     try {
       if ((MediaRecorder as any).isTypeSupported?.(m)) return m;
-    } catch {}
+    } catch { /* best effort: ignore failure */ }
   }
   return "";
 };
@@ -96,7 +96,7 @@ function attachAudioTrack(
       void ctx.resume().catch(() => {});
       return {
         detach: () => {
-          try { source.disconnect(); } catch {}
+          try { source.disconnect(); } catch { /* best effort: ignore failure */ }
           void ctx.close().catch(() => {});
         },
         // A context created after the file-picker gesture can stay
@@ -173,8 +173,8 @@ async function compressVideoFileInternal(
   };
   const cleanup = () => {
     attachedAudio.detach();
-    try { URL.revokeObjectURL(url); } catch {}
-    try { video.pause(); video.removeAttribute("src"); video.load(); } catch {}
+    try { URL.revokeObjectURL(url); } catch { /* best effort: ignore failure */ }
+    try { video.pause(); video.removeAttribute("src"); video.load(); } catch { /* best effort: ignore failure */ }
   };
 
   try {
@@ -248,16 +248,16 @@ async function compressVideoFileInternal(
       if (finished) return;
       finished = true;
       cancelAnimationFrame(rafId);
-      try { video.pause(); } catch {}
+      try { video.pause(); } catch { /* best effort: ignore failure */ }
       if (recorder.state !== "inactive") {
-        try { recorder.stop(); } catch {}
+        try { recorder.stop(); } catch { /* best effort: ignore failure */ }
       }
     };
 
     const startedAt = Date.now();
     let maxCurrentTime = 0;
     const draw = () => {
-      try { ctx.drawImage(video, 0, 0, w, h); } catch {}
+      try { ctx.drawImage(video, 0, 0, w, h); } catch { /* best effort: ignore failure */ }
       if (video.currentTime > maxCurrentTime) {
         maxCurrentTime = video.currentTime;
       }

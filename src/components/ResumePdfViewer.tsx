@@ -107,7 +107,7 @@ const ResumePdfViewer = ({ url, fileName }: ResumePdfViewerProps) => {
           ctx.imageSmoothingEnabled = true;
           ctx.imageSmoothingQuality = "high";
 
-          await page.render({ canvasContext: ctx, viewport, canvas, intent: "display" }).promise;
+          await page.render({ canvasContext: ctx, viewport, intent: "display" }).promise;
           if (cancelled) return;
 
           const wrapper = document.createElement("div");

@@ -60,7 +60,7 @@ export default function AgeGate() {
 
   const confirm = async () => {
     const result = checkDateOfBirth(dateOfBirth);
-    if (!result.ok) {
+    if (result.ok === false) {
       if (result.reason === "underage") {
         setUnderageAttempts((count) => count + 1);
         setUnderage(true);

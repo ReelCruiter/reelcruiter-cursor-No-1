@@ -24,7 +24,7 @@ export function validateProfileSave(fields: ProfileSaveFields): ProfileValidatio
     return { ok: false, error: "Please add your name before saving." };
   }
   const website = normalizeWebsiteUrl(fields.companyWebsite);
-  if (!website.ok) {
+  if (website.ok === false) {
     return { ok: false, error: website.error };
   }
   return { ok: true, name, companyWebsite: website.url };

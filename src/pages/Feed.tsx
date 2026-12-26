@@ -291,7 +291,6 @@ const Feed = () => {
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
     // captureAnchor reads refs and the store only.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const restoreTimersRef = useRef<number[]>([]);
   useLayoutEffect(() => {
@@ -300,7 +299,6 @@ const Feed = () => {
       restoreTimersRef.current.forEach((t) => window.clearTimeout(t));
       restoreTimersRef.current = [];
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Candidate directory mode: browse (server pages of 10) when
@@ -441,7 +439,6 @@ const Feed = () => {
     }, 450);
     restoreTimersRef.current.push(retry);
     // findAnchorElement reads the DOM only.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [feedLoaded, visiblePosts.length, visibleSeekers.length, seekersLoading, viewKey]);
 
   const clearFilters = () => {
