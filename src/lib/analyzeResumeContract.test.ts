@@ -21,6 +21,7 @@ import {
   canonicalCompanyKey,
   experienceYearDedupeKey,
   mergeProfileLookupResults,
+  orderAiProviders,
   normalizeExperienceDate,
   runPostAiSaves,
   decodeJwtSubject,
@@ -285,6 +286,23 @@ describe("Step 1.1 analyze-resume contract", () => {
       "meta-llama/llama-4-scout-17b-16e-instruct",
     ]);
     expect(buildModelChain("OpenAI")).toEqual(["gpt-4o-mini"]);
+    expect(buildModelChain("Cerebras")).toEqual(["gpt-oss-120b"]);
+  });
+
+  it("orders Groq first, Cerebras backup second, only with keys present", () => {
+    const all = { hasGroqKey: true, hasCerebrasKey: true, hasOpenAiKey: true };
+    expect(orderAiProviders(all)).toEqual(["Groq", "Cerebras", "OpenAI"]);
+    // No Cerebras key: no backup, no spend, Groq behaviour unchanged.
+    expect(orderAiProviders({ ...all, hasCerebrasKey: false })).toEqual(["Groq", "OpenAI"]);
+    expect(orderAiProviders({ hasGroqKey: true, hasCerebrasKey: false, hasOpenAiKey: false })).toEqual(["Groq"]);
+    // Cerebras alone works when Groq key is missing.
+    expect(orderAiProviders({ hasGroqKey: false, hasCerebrasKey: true, hasOpenAiKey: false })).toEqual(["Cerebras"]);
+    expect(orderAiProviders({ hasGroqKey: false, hasCerebrasKey: false, hasOpenAiKey: false })).toEqual([]);
+    // Explicit pins.
+    expect(orderAiProviders({ ...all, explicitProvider: "groq" })).toEqual(["Groq", "Cerebras"]);
+    expect(orderAiProviders({ ...all, explicitProvider: "cerebras" })).toEqual(["Cerebras"]);
+    expect(orderAiProviders({ ...all, explicitProvider: "openai" })).toEqual(["OpenAI"]);
+    expect(orderAiProviders({ ...all, hasCerebrasKey: false, explicitProvider: "cerebras" })).toEqual([]);
   });
 
   it("puts an env model override first in the chain without duplicates", () => {

@@ -261,9 +261,40 @@ const GROQ_MODEL_CHAIN = [
   "meta-llama/llama-4-scout-17b-16e-instruct",
 ];
 const OPENAI_MODEL_CHAIN = ["gpt-4o-mini"];
+/** Cerebras backup (2026-12-26): same GPT-OSS 120B weights, Cerebras
+ * model id has no "openai/" prefix. Only used when Groq fails AND a
+ * CEREBRAS_API_KEY secret exists, so no key means no spend. Mirrors
+ * CEREBRAS_MODEL_CHAIN / orderAiProviders in
+ * src/lib/analyzeResumeContract.ts: keep in sync. */
+const CEREBRAS_MODEL_CHAIN = ["gpt-oss-120b"];
+
+type AiProviderLabel = "Groq" | "Cerebras" | "OpenAI";
+
+function orderAiProviders(input: {
+  explicitProvider?: string | null;
+  hasGroqKey: boolean;
+  hasCerebrasKey: boolean;
+  hasOpenAiKey: boolean;
+}): AiProviderLabel[] {
+  const explicit = (input.explicitProvider ?? "").trim().toLowerCase();
+  if (explicit === "cerebras") return input.hasCerebrasKey ? ["Cerebras"] : [];
+  if (explicit === "openai" || explicit === "chatgpt") {
+    return input.hasOpenAiKey ? ["OpenAI"] : [];
+  }
+  const order: AiProviderLabel[] = [];
+  if (input.hasGroqKey) order.push("Groq");
+  if (input.hasCerebrasKey) order.push("Cerebras");
+  if (explicit !== "groq" && input.hasOpenAiKey) order.push("OpenAI");
+  return order;
+}
 
 function buildModelChain(providerLabel: string, envModel?: string | null): string[] {
-  const defaults = providerLabel === "Groq" ? GROQ_MODEL_CHAIN : OPENAI_MODEL_CHAIN;
+  const defaults =
+    providerLabel === "Groq"
+      ? GROQ_MODEL_CHAIN
+      : providerLabel === "Cerebras"
+        ? CEREBRAS_MODEL_CHAIN
+        : OPENAI_MODEL_CHAIN;
   const override = typeof envModel === "string" ? envModel.trim() : "";
   const chain = override ? [override, ...defaults] : [...defaults];
   return [...new Set(chain)];
@@ -388,52 +419,43 @@ async function runModelChain<T>(
   };
 }
 
-function getAiConfig(): AiConfig | null {
-  const provider = (Deno.env.get("AI_PROVIDER") ?? "").trim().toLowerCase();
-
-  if (provider === "groq") {
-    const apiKey = Deno.env.get("GROQ_API_KEY");
-    if (!apiKey) return null;
+function getAiConfigs(): AiConfig[] {
+  const explicitProvider = Deno.env.get("AI_PROVIDER");
+  const keys: Record<AiProviderLabel, string | undefined> = {
+    Groq: Deno.env.get("GROQ_API_KEY") ?? undefined,
+    Cerebras: Deno.env.get("CEREBRAS_API_KEY") ?? undefined,
+    OpenAI: Deno.env.get("OPENAI_API_KEY") ?? undefined,
+  };
+  const order = orderAiProviders({
+    explicitProvider,
+    hasGroqKey: Boolean(keys.Groq),
+    hasCerebrasKey: Boolean(keys.Cerebras),
+    hasOpenAiKey: Boolean(keys.OpenAI),
+  });
+  return order.map((providerLabel) => {
+    if (providerLabel === "Groq") {
+      return {
+        apiKey: keys.Groq as string,
+        baseUrl: "https://api.groq.com/openai/v1",
+        models: buildModelChain("Groq", Deno.env.get("GROQ_MODEL") ?? Deno.env.get("AI_MODEL")),
+        providerLabel,
+      };
+    }
+    if (providerLabel === "Cerebras") {
+      return {
+        apiKey: keys.Cerebras as string,
+        baseUrl: "https://api.cerebras.ai/v1",
+        models: buildModelChain("Cerebras", Deno.env.get("CEREBRAS_MODEL")),
+        providerLabel,
+      };
+    }
     return {
-      apiKey,
-      baseUrl: "https://api.groq.com/openai/v1",
-      models: buildModelChain("Groq", Deno.env.get("GROQ_MODEL") ?? Deno.env.get("AI_MODEL")),
-      providerLabel: "Groq",
-    };
-  }
-
-  if (provider === "openai" || provider === "chatgpt") {
-    const apiKey = Deno.env.get("OPENAI_API_KEY");
-    if (!apiKey) return null;
-    return {
-      apiKey,
+      apiKey: keys.OpenAI as string,
       baseUrl: "https://api.openai.com/v1",
       models: buildModelChain("OpenAI", Deno.env.get("OPENAI_MODEL") ?? Deno.env.get("AI_MODEL")),
-      providerLabel: "OpenAI",
+      providerLabel,
     };
-  }
-
-  const groqKey = Deno.env.get("GROQ_API_KEY");
-  if (groqKey) {
-    return {
-      apiKey: groqKey,
-      baseUrl: "https://api.groq.com/openai/v1",
-      models: buildModelChain("Groq", Deno.env.get("GROQ_MODEL") ?? Deno.env.get("AI_MODEL")),
-      providerLabel: "Groq",
-    };
-  }
-
-  const openAiKey = Deno.env.get("OPENAI_API_KEY");
-  if (openAiKey) {
-    return {
-      apiKey: openAiKey,
-      baseUrl: "https://api.openai.com/v1",
-      models: buildModelChain("OpenAI", Deno.env.get("OPENAI_MODEL") ?? Deno.env.get("AI_MODEL")),
-      providerLabel: "OpenAI",
-    };
-  }
-
-  return null;
+  });
 }
 
 /**
@@ -1917,8 +1939,8 @@ Deno.serve(async (req) => {
       }
     }
 
-    const ai = getAiConfig();
-    if (!ai) {
+    const aiConfigs = getAiConfigs();
+    if (aiConfigs.length === 0) {
       return new Response(JSON.stringify({ error: "AI analysis is not configured", code: "not_configured" }), {
         status: 503,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -2092,6 +2114,7 @@ Deno.serve(async (req) => {
       .filter(Boolean)
       .join("\n");
 
+    // Provider chain: Groq first, Cerebras backup if its key exists.
     // Model chain: each model gets up to two attempts. A
     // model-unavailable response (Groq 404 model_not_found, 400 invalid
     // model) moves to the next model; transient failures (5xx, network,
@@ -2103,194 +2126,208 @@ Deno.serve(async (req) => {
     // produced (the 2026-12-21 failure threw away a good bio because
     // experiences came back empty).
     let bestPartial: CvAiResult = { ...EMPTY_CV_AI_RESULT };
-    const chainResult = await runModelChain<CvAiResult>(
-      ai.models,
-      async (model, ctx) => {
-        const messages: Array<{ role: string; content: string }> = [
-          { role: "system", content: SYSTEM_PROMPT },
-          { role: "user", content: userContent },
-        ];
-        if (ctx.feedback) {
-          messages.push({
-            role: "user",
-            content: `Your previous response needs one fix: ${ctx.feedback}. Respond again with ONLY the full JSON object: a fresh first-person bio of 2-3 complete sentences (40-70 words, never more than 100) based on the CV facts, in completely new wording that does not copy the CV, plus 6-8 skills, the current_role title (or "" if unclear), the experience_level (or "" if unclear), the languages array, the city and country from the CV contact line ("" when not stated), and the experiences array listing every job from the CV work history with title, company and dates.`,
-          });
-        }
-
-        let res: Response;
-        try {
-          res = await fetch(`${ai.baseUrl}/chat/completions`, {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${ai.apiKey}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              model,
-              messages,
-              response_format: { type: "json_object" },
-              temperature: 0.2,
-              max_tokens: 1200,
-            }),
-            signal: AbortSignal.timeout(25000),
-          });
-        } catch (err) {
-          const error =
-            err instanceof Error ? err.message : "network error reaching the AI provider";
-          console.error("[analyze-resume] provider fetch failed", {
-            attempt: ctx.attempt,
-            provider: ai.providerLabel,
-            model,
-            error: error.slice(0, 300),
-          });
-          return { kind: "transient", error };
-        }
-
-        if (!res.ok) {
-          const errBody = await res.text();
-          const lower = errBody.toLowerCase();
-          const isQuota =
-            res.status === 429 ||
-            res.status === 402 ||
-            lower.includes("quota") ||
-            lower.includes("rate_limit") ||
-            lower.includes("insufficient") ||
-            lower.includes("billing") ||
-            lower.includes("credits");
-          const isProviderAuth = res.status === 401 || res.status === 403;
-          const modelUnavailable = isModelUnavailableError(res.status, errBody);
-          const code = isQuota
-            ? "provider_quota"
-            : isProviderAuth
-              ? "provider_auth"
-              : modelUnavailable
-                ? "model_not_found"
-                : "provider_error";
-          const error = errBody || `${ai.providerLabel} HTTP ${res.status}`;
-          // Log the real provider failure (provider, model, status,
-          // code + truncated body, never the API key) so Supabase logs
-          // show the actual cause of every attempt.
-          console.error("[analyze-resume] provider rejected request", {
-            attempt: ctx.attempt,
-            provider: ai.providerLabel,
-            model,
-            status: res.status,
-            code,
-            body: errBody.slice(0, 500),
-          });
-          if (isQuota) return { kind: "fatal", error, code, providerStatus: res.status };
-          if (isProviderAuth) return { kind: "fatal", error, code, providerStatus: res.status };
-          if (modelUnavailable) {
-            return { kind: "model_unavailable", error, providerStatus: res.status };
+    let chainResult: ModelChainResult<CvAiResult> | null = null;
+    let totalAttempts = 0;
+    let lastProviderLabel = "";
+    for (const ai of aiConfigs) {
+      lastProviderLabel = ai.providerLabel;
+      chainResult = await runModelChain<CvAiResult>(
+        ai.models,
+        async (model, ctx) => {
+          const messages: Array<{ role: string; content: string }> = [
+            { role: "system", content: SYSTEM_PROMPT },
+            { role: "user", content: userContent },
+          ];
+          if (ctx.feedback) {
+            messages.push({
+              role: "user",
+              content: `Your previous response needs one fix: ${ctx.feedback}. Respond again with ONLY the full JSON object: a fresh first-person bio of 2-3 complete sentences (40-70 words, never more than 100) based on the CV facts, in completely new wording that does not copy the CV, plus 6-8 skills, the current_role title (or "" if unclear), the experience_level (or "" if unclear), the languages array, the city and country from the CV contact line ("" when not stated), and the experiences array listing every job from the CV work history with title, company and dates.`,
+            });
           }
-          if (res.status >= 500) return { kind: "transient", error, providerStatus: res.status };
-          if (isProviderJsonValidationError(res.status, errBody)) {
-            // Generation failed JSON validation on this model
-            // (live 2026-12-25, gpt-oss-120b HTTP 400): retry with
-            // feedback, then the chain moves to the next model.
-            // Quota/auth above stay fatal and are never masked.
-            console.error("[analyze-resume] provider json validation failed, retrying chain", {
+
+          let res: Response;
+          try {
+            res = await fetch(`${ai.baseUrl}/chat/completions`, {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${ai.apiKey}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                model,
+                messages,
+                response_format: { type: "json_object" },
+                temperature: 0.2,
+                max_tokens: 1200,
+              }),
+              signal: AbortSignal.timeout(25000),
+            });
+          } catch (err) {
+            const error =
+              err instanceof Error ? err.message : "network error reaching the AI provider";
+            console.error("[analyze-resume] provider fetch failed", {
+              attempt: ctx.attempt,
+              provider: ai.providerLabel,
+              model,
+              error: error.slice(0, 300),
+            });
+            return { kind: "transient", error };
+          }
+
+          if (!res.ok) {
+            const errBody = await res.text();
+            const lower = errBody.toLowerCase();
+            const isQuota =
+              res.status === 429 ||
+              res.status === 402 ||
+              lower.includes("quota") ||
+              lower.includes("rate_limit") ||
+              lower.includes("insufficient") ||
+              lower.includes("billing") ||
+              lower.includes("credits");
+            const isProviderAuth = res.status === 401 || res.status === 403;
+            const modelUnavailable = isModelUnavailableError(res.status, errBody);
+            const code = isQuota
+              ? "provider_quota"
+              : isProviderAuth
+                ? "provider_auth"
+                : modelUnavailable
+                  ? "model_not_found"
+                  : "provider_error";
+            const error = errBody || `${ai.providerLabel} HTTP ${res.status}`;
+            // Log the real provider failure (provider, model, status,
+            // code + truncated body, never the API key) so Supabase logs
+            // show the actual cause of every attempt.
+            console.error("[analyze-resume] provider rejected request", {
               attempt: ctx.attempt,
               provider: ai.providerLabel,
               model,
               status: res.status,
+              code,
+              body: errBody.slice(0, 500),
             });
+            if (isQuota) return { kind: "fatal", error, code, providerStatus: res.status };
+            if (isProviderAuth) return { kind: "fatal", error, code, providerStatus: res.status };
+            if (modelUnavailable) {
+              return { kind: "model_unavailable", error, providerStatus: res.status };
+            }
+            if (res.status >= 500) return { kind: "transient", error, providerStatus: res.status };
+            if (isProviderJsonValidationError(res.status, errBody)) {
+              // Generation failed JSON validation on this model
+              // (live 2026-12-25, gpt-oss-120b HTTP 400): retry with
+              // feedback, then the chain moves to the next model.
+              // Quota/auth above stay fatal and are never masked.
+              console.error("[analyze-resume] provider json validation failed, retrying chain", {
+                attempt: ctx.attempt,
+                provider: ai.providerLabel,
+                model,
+                status: res.status,
+              });
+              return {
+                kind: "content_rejected",
+                error: "the previous response was not valid JSON",
+                code: "provider_error",
+              };
+            }
+            return { kind: "fatal", error, code, providerStatus: res.status };
+          }
+
+          console.log("[analyze-resume] provider attempt succeeded", {
+            attempt: ctx.attempt,
+            provider: ai.providerLabel,
+            model,
+            status: res.status,
+          });
+
+          const completion = await res.json().catch(() => null);
+          const content = completion?.choices?.[0]?.message?.content;
+          if (typeof content !== "string" || !content.trim()) {
             return {
               kind: "content_rejected",
-              error: "the previous response was not valid JSON",
+              error: "the AI returned an empty response",
               code: "provider_error",
             };
           }
-          return { kind: "fatal", error, code, providerStatus: res.status };
-        }
 
-        console.log("[analyze-resume] provider attempt succeeded", {
-          attempt: ctx.attempt,
-          provider: ai.providerLabel,
-          model,
-          status: res.status,
-        });
+          const parsed = extractJsonObject(content) as {
+            bio?: unknown;
+            skills?: unknown;
+            current_role?: unknown;
+            experience_level?: unknown;
+            languages?: unknown;
+            city?: unknown;
+            country?: unknown;
+            experiences?: unknown;
+          } | null;
+          if (!parsed) {
+            // An unparsable retry must not lose a usable partial result
+            // an earlier attempt already produced.
+            if (cvAiResultUsable(bestPartial)) {
+              return { kind: "success", value: bestPartial };
+            }
+            return {
+              kind: "content_rejected",
+              error: "the AI response was not valid JSON",
+              code: "provider_error",
+            };
+          }
 
-        const completion = await res.json().catch(() => null);
-        const content = completion?.choices?.[0]?.message?.content;
-        if (typeof content !== "string" || !content.trim()) {
-          return {
-            kind: "content_rejected",
-            error: "the AI returned an empty response",
-            code: "provider_error",
+          const { bio, reason } = checkBio(parsed.bio, text);
+          const attemptResult: CvAiResult = {
+            bio,
+            skills: sanitizeSkills(parsed.skills),
+            currentRole: sanitizeCurrentRole(parsed.current_role),
+            experienceLevel: sanitizeExperienceLevel(parsed.experience_level),
+            languages: sanitizeCvLanguages(parsed.languages).filter((l: string) => {
+              const aliases: Record<string, string[]> = {
+                dutch: ["dutch", "nederlands"], english: ["english", "engels", "angielski"],
+                polish: ["polish", "pools", "polski"], german: ["german", "duits", "niemiecki"],
+              };
+              const names = aliases[l.toLowerCase()] ?? [l.toLowerCase()];
+              return names.some((n) => new RegExp(`\\b${n}\\b`, "i").test(text));
+            }),
+            city: text.toLowerCase().includes(sanitizeCvPlace(parsed.city).toLowerCase()) ? sanitizeCvPlace(parsed.city) : "",
+            country: sanitizeCvPlace(parsed.country),
+            experiences: sanitizeCvExperiences(parsed.experiences).filter(
+              (e: CvExperience) =>
+                text.toLowerCase().includes(e.company.toLowerCase().split(",")[0].trim()) ||
+                text.toLowerCase().includes(e.title.toLowerCase())
+            ),
           };
-        }
+          bestPartial = mergeCvAiResults(bestPartial, attemptResult);
 
-        const parsed = extractJsonObject(content) as {
-          bio?: unknown;
-          skills?: unknown;
-          current_role?: unknown;
-          experience_level?: unknown;
-          languages?: unknown;
-          city?: unknown;
-          country?: unknown;
-          experiences?: unknown;
-        } | null;
-        if (!parsed) {
-          // An unparsable retry must not lose a usable partial result
-          // an earlier attempt already produced.
-          if (cvAiResultUsable(bestPartial)) {
+          // Partial acceptance (2026-12-21): never discard a usable
+          // result. A good bio with empty experiences earns one retry
+          // on this model with explicit feedback, then is accepted.
+          // Only a result with no usable bio, skills or experiences
+          // is rejected. current_role and experience_level are
+          // returned for the client only: profiles has neither column
+          // (verified live schema), so they are never written there.
+          const decision = classifyCvAiAttempt(bestPartial, reason, ctx.modelAttempt);
+          if (decision.action === "accept") {
             return { kind: "success", value: bestPartial };
           }
           return {
             kind: "content_rejected",
-            error: "the AI response was not valid JSON",
-            code: "provider_error",
+            error: decision.feedback,
+            code: bio ? "provider_error" : "bio_rejected",
           };
         }
-
-        const { bio, reason } = checkBio(parsed.bio, text);
-        const attemptResult: CvAiResult = {
-          bio,
-          skills: sanitizeSkills(parsed.skills),
-          currentRole: sanitizeCurrentRole(parsed.current_role),
-          experienceLevel: sanitizeExperienceLevel(parsed.experience_level),
-          languages: sanitizeCvLanguages(parsed.languages).filter((l: string) => {
-            const aliases: Record<string, string[]> = {
-              dutch: ["dutch", "nederlands"], english: ["english", "engels", "angielski"],
-              polish: ["polish", "pools", "polski"], german: ["german", "duits", "niemiecki"],
-            };
-            const names = aliases[l.toLowerCase()] ?? [l.toLowerCase()];
-            return names.some((n) => new RegExp(`\\b${n}\\b`, "i").test(text));
-          }),
-          city: text.toLowerCase().includes(sanitizeCvPlace(parsed.city).toLowerCase()) ? sanitizeCvPlace(parsed.city) : "",
-          country: sanitizeCvPlace(parsed.country),
-          experiences: sanitizeCvExperiences(parsed.experiences).filter(
-            (e: CvExperience) =>
-              text.toLowerCase().includes(e.company.toLowerCase().split(",")[0].trim()) ||
-              text.toLowerCase().includes(e.title.toLowerCase())
-          ),
-        };
-        bestPartial = mergeCvAiResults(bestPartial, attemptResult);
-
-        // Partial acceptance (2026-12-21): never discard a usable
-        // result. A good bio with empty experiences earns one retry
-        // on this model with explicit feedback, then is accepted.
-        // Only a result with no usable bio, skills or experiences
-        // is rejected. current_role and experience_level are
-        // returned for the client only: profiles has neither column
-        // (verified live schema), so they are never written there.
-        const decision = classifyCvAiAttempt(bestPartial, reason, ctx.modelAttempt);
-        if (decision.action === "accept") {
-          return { kind: "success", value: bestPartial };
-        }
-        return {
-          kind: "content_rejected",
-          error: decision.feedback,
-          code: bio ? "provider_error" : "bio_rejected",
-        };
-      }
-    );
+      );
+      totalAttempts += chainResult.attempts;
+      if (chainResult.ok || cvAiResultUsable(bestPartial)) break;
+      // This provider failed with nothing usable (quota/auth stop
+      // only this provider): fall through to the backup provider.
+      console.error("[analyze-resume] provider failed, trying backup", {
+        provider: ai.providerLabel,
+        attempts: chainResult.attempts,
+      });
+    }
 
     // Chain exhausted but an attempt produced a usable partial
     // result (for example a good bio whose experiences stayed empty
     // on every model): accept it rather than failing the upload.
-    const acceptedResult: CvAiResult | null = chainResult.ok
+    const acceptedResult: CvAiResult | null = chainResult?.ok
       ? chainResult.value
       : cvAiResultUsable(bestPartial)
         ? bestPartial
@@ -2336,13 +2373,14 @@ Deno.serve(async (req) => {
 
     // Reaching here means the chain failed and no partial result
     // was usable, so chainResult is the failure variant.
-    const failure = chainResult.ok
-      ? { code: "provider_error", error: "AI analysis failed", attempts: 0, providerStatus: undefined, model: "" }
-      : chainResult;
+    const failure =
+      !chainResult || chainResult.ok
+        ? { code: "provider_error", error: "AI analysis failed", attempts: totalAttempts, providerStatus: undefined, model: "" }
+        : { ...chainResult, attempts: totalAttempts };
     console.error("[analyze-resume] all attempts failed", {
       code: failure.code,
       providerStatus: failure.providerStatus,
-      provider: ai.providerLabel,
+      provider: lastProviderLabel,
       model: failure.model,
       attempts: failure.attempts,
       error: failure.error.slice(0, 500),
