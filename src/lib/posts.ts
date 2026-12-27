@@ -1,7 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { VideoPost } from "@/lib/models";
 import { jobTypeLabels } from "@/lib/models";
-import { awaitCurrentUserId } from "@/lib/authCache";
+import { resolveFreshUserId } from "@/lib/authCache";
 import { captureVideoThumbnailFrame } from "@/lib/videoPoster";
 import { expiryForNewJob } from "@/lib/jobExpiry";
 import { formatStructuredPay, type StructuredPay } from "@/lib/jobPay";
@@ -314,10 +314,16 @@ export const dbRowToVideoPost = (
 };
 
 export async function uploadPostVideo(file: File, userId: string): Promise<{ url: string | null; error: string | null }> {
+  // Storage RLS requires the first path folder to equal auth.uid()
+  // from the live token. A stale caller/cached id after switching
+  // accounts makes every upload fail RLS, so resolve fresh here.
+  const ownerId = await resolveFreshUserId();
+  void userId; // caller id is advisory only; live session owns the path
+  if (!ownerId) return { url: null, error: "You must be signed in to upload a video." };
   // Extension and content type come from the prepared file's real
   // container, never from a raw name split or a codec-laden type.
   const { ext, contentType } = videoStorageMeta(file);
-  const path = `${userId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const path = `${ownerId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
   const { error } = await supabase.storage
     .from("post-videos")
     .upload(path, file, { contentType, upsert: false });
@@ -352,7 +358,7 @@ async function uploadPostVideoWithThumbnail(
   try {
     const blob = await captureVideoThumbnailFrame(prepared.file);
     if (blob) {
-      const thumbPath = `${userId}/${Date.now()}-thumb.jpg`;
+      const thumbPath = `${upload.url.split("/")[0]}/${Date.now()}-thumb.jpg`;
       const { error: thumbErr } = await supabase.storage
         .from("post-videos")
         .upload(thumbPath, blob, { contentType: "image/jpeg", upsert: false });
@@ -369,7 +375,7 @@ async function uploadPostVideoWithThumbnail(
 }
 
 export async function createPost(input: CreatePostInput): Promise<{ id: string | null; error: string | null }> {
-  const userId = await awaitCurrentUserId();
+  const userId = await resolveFreshUserId();
   if (!userId) return { id: null, error: "You must be signed in to post." };
 
   const upload = await uploadPostVideoWithThumbnail(input.videoFile, userId, input.onUploadProgress, input.videoPreparation);
@@ -468,7 +474,7 @@ export interface CreateFeedPostInput {
 export async function createFeedPost(
   input: CreateFeedPostInput
 ): Promise<{ id: string | null; error: string | null }> {
-  const userId = await awaitCurrentUserId();
+  const userId = await resolveFreshUserId();
   if (!userId) return { id: null, error: "You must be signed in to post." };
 
   const upload = await uploadPostVideoWithThumbnail(input.videoFile, userId, input.onUploadProgress, input.videoPreparation);
@@ -531,7 +537,7 @@ export interface CreateWorkplaceVideoInput {
 export async function createWorkplaceVideo(
   input: CreateWorkplaceVideoInput
 ): Promise<{ id: string | null; error: string | null }> {
-  const userId = await awaitCurrentUserId();
+  const userId = await resolveFreshUserId();
   if (!userId) return { id: null, error: "You must be signed in to post." };
 
   const upload = await uploadPostVideoWithThumbnail(input.videoFile, userId, input.onUploadProgress, input.videoPreparation);
@@ -991,7 +997,7 @@ export async function updatePost(
   id: string,
   input: UpdatePostInput
 ): Promise<{ error: string | null }> {
-  const userId = await awaitCurrentUserId();
+  const userId = await resolveFreshUserId();
   if (!userId) return { error: "You must be signed in to update a post." };
 
   const payText = input.pay ? formatStructuredPay(input.pay) : "";

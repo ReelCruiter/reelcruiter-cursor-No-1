@@ -119,6 +119,34 @@ export async function awaitCurrentUserId(): Promise<string | null> {
   return cachedUser?.id ?? null;
 }
 
+/**
+ * Resolve the user id from the live stored session, refreshing the
+ * cache. Storage RLS compares auth.uid() from the access token with
+ * the first folder of the object path, so an upload path built from
+ * a stale cached id (for example after switching accounts in the
+ * same browser) is rejected with "new row violates row-level
+ * security policy" even though the signed-in user is the owner.
+ * Upload paths must use this fresh id, never a caller-supplied one.
+ */
+export async function resolveFreshUserId(): Promise<string | null> {
+  try {
+    const { data, error } = await supabase.auth.getSession();
+    if (!error && data.session?.user?.id) {
+      setSession(data.session);
+      initialized = true;
+      return data.session.user.id;
+    }
+    if (!error && !data.session) {
+      setSession(null);
+      initialized = true;
+      return null;
+    }
+  } catch {
+    /* fall through to the cache */
+  }
+  return awaitCurrentUserId();
+}
+
 /** React hook: returns the current user + a "ready" flag. */
 export function useAuth() {
   const [session, setSessionState] = useState<Session | null>(cachedSession);
