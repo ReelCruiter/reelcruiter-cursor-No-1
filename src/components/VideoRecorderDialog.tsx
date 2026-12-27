@@ -9,6 +9,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import VideoLanguageGuidance from "@/components/VideoLanguageGuidance";
 import { Textarea } from "@/components/ui/textarea";
 import { Slider } from "@/components/ui/slider";
 import {
@@ -313,6 +314,7 @@ const VideoRecorderDialog = ({
               ? "Review your recording, then use it or retake."
               : `Record up to ${maxSeconds}s using your camera and microphone.`}
           </DialogDescription>
+          {status !== "preview" && <VideoLanguageGuidance />}
         </DialogHeader>
 
         <div className="space-y-3 py-2">
