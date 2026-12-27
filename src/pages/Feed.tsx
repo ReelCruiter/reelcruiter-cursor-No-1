@@ -446,6 +446,11 @@ const Feed = () => {
   const clearFilters = () => {
     useFeedSearchStore.getState().clearFilters();
     setSearch("");
+    // Clear the debounced copy too and return to the top: the
+    // refreshed list must be visible at once, not a blank page
+    // at the old scroll position until a tab is tapped.
+    setDebouncedSearch("");
+    window.scrollTo(0, 0);
   };
 
   const availableCities = useCitiesForCountry(filters.country);
@@ -551,7 +556,7 @@ const Feed = () => {
                 {chip.label}
                 <button
                   type="button"
-                  onClick={() => setFilters((f) => clearFilter(f, chip.key))}
+                  onClick={() => { setFilters((f) => clearFilter(f, chip.key)); window.scrollTo(0, 0); }}
                   className="w-5 h-5 rounded-full flex items-center justify-center hover:bg-primary/20"
                   aria-label={`Remove filter ${chip.label}`}
                 >

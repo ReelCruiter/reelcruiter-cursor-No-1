@@ -9,6 +9,10 @@ import {
   feedCountLabel,
   feedCountLabelFromCounts,
   feedLoadingLabel,
+  isJobListingPost,
+  postCardCtas,
+  postCardText,
+  cleanPostTitle,
 } from "./feedCards";
 import { withApplied, selectHasApplied } from "./appliedJobs";
 
@@ -138,5 +142,70 @@ describe("applied-state store helpers", () => {
     const state = { appliedIds: new Set(["job-9"]) };
     expect(selectHasApplied(state, "job-9")).toBe(true);
     expect(selectHasApplied(state, "job-1")).toBe(false);
+  });
+});
+
+
+describe("workplace card CTA and text (Muhammad screenshot 2026-12-27)", () => {
+  const workplace = {
+    postKind: "workplace",
+    tag: "hiring",
+    jobTitle:
+      "Example workplace video: Show candidates your team and workplace before the firs",
+    description:
+      "Example workplace video: Show candidates your team and workplace before the first interview. Create a free account on Reelcruiter and add at least one short video.",
+  };
+
+  it("workplace is not a job listing and never offers Apply", () => {
+    expect(isJobListingPost(workplace)).toBe(false);
+    expect(postKindOf({ tag: "hiring", is_workplace_video: true })).toBe("workplace");
+    const ctas = postCardCtas(workplace, { isOwnPost: false });
+    expect(ctas.map((c) => c.label)).toEqual(["View profile", "Message"]);
+    expect(ctas.map((c) => c.label)).not.toContain("Apply Now");
+    expect(postCardCtas(workplace, { isOwnPost: true }).map((c) => c.label)).toEqual([
+      "View your profile",
+    ]);
+  });
+
+  it("community and open-to-work offer profile/message, jobs keep apply states", () => {
+    for (const postKind of ["community", "open_to_work", "experience"]) {
+      expect(postCardCtas({ postKind }, { isOwnPost: false }).map((c) => c.kind)).toEqual([
+        "view_profile",
+        "message",
+      ]);
+    }
+    const job = { postKind: "hiring", tag: "hiring" };
+    expect(isJobListingPost(job)).toBe(true);
+    expect(postCardCtas(job, { isOwnPost: false, applyLabel: "Applied · Withdraw" })).toEqual([
+      { kind: "apply", label: "Applied · Withdraw" },
+    ]);
+    expect(postCardCtas(job, { isOwnPost: true })).toEqual([
+      { kind: "manage_job", label: "Manage Job" },
+    ]);
+    expect(
+      postCardCtas(job, { isOwnPost: false, isExpired: true, applyAction: "apply" }),
+    ).toEqual([{ kind: "expired", label: "Expired" }]);
+    expect(
+      postCardCtas(job, {
+        isOwnPost: false,
+        isExpired: true,
+        applyAction: "withdraw",
+        applyLabel: "Shortlisted · Withdraw",
+      }),
+    ).toEqual([{ kind: "apply", label: "Shortlisted · Withdraw" }]);
+  });
+
+  it("title and caption are not duplicated or cut mid-word", () => {
+    const text = postCardText(workplace);
+    expect(text.title).toBe("Example workplace video");
+    expect(text.description).toBe(
+      "Show candidates your team and workplace before the first interview. Create a free account on Reelcruiter and add at least one short video.",
+    );
+    expect(text.title).not.toContain("firs");
+    expect(cleanPostTitle(workplace.description, "workplace")).toBe("Example workplace video");
+    expect(postCardText({ postKind: "hiring", jobTitle: "Barista", description: "Barista wanted" })).toEqual({
+      title: "Barista",
+      description: "Barista wanted",
+    });
   });
 });

@@ -263,7 +263,7 @@ export function sortFeedPosts(posts: readonly VideoPost[], isHiring: boolean): V
 
 /** True when a post is a hiring job the expiry rule applies to. */
 export function isExpiringJobPost(post: Pick<VideoPost, "tag" | "postKind">): boolean {
-  return post.tag === "hiring" || post.postKind === "hiring";
+  return postKindOf(post) === "hiring";
 }
 
 /** Own posts are hidden, except your own job on the seeker side. */

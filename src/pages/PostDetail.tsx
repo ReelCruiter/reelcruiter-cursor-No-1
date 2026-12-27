@@ -4,7 +4,7 @@ import type { VideoPost } from "@/lib/models";
 import { formatJobTypeLabels, fetchPostByIdResult, dbRowToVideoPost, isEmployerPost } from "@/lib/posts";
 import { isUuidLike } from "@/lib/routeAliases";
 import { useParams, Link, useNavigate, useLocation } from "react-router-dom";
-import { Heart, MessageCircle, Bookmark, MapPin, Briefcase, Clock, Send, ArrowLeft, Play, Share2, Trash2, MoreHorizontal, ThumbsUp, Smile, Image as ImageIcon, ChevronDown, Users, Settings2 } from "lucide-react";
+import { Heart, MessageCircle, Bookmark, MapPin, Briefcase, Clock, Send, ArrowLeft, Play, Share2, Trash2, MoreHorizontal, ThumbsUp, Smile, Image as ImageIcon, ChevronDown, Users, Settings2, UserRound } from "lucide-react";
 import CurrencyIcon from "@/components/CurrencyIcon";
 import { resolvePayCurrencyCode } from "@/lib/currencies";
 import { useEffect, useRef, useState } from "react";
@@ -37,6 +37,7 @@ import {
 } from "@/lib/modeSwitch";
 import { resolvePostDetailView } from "@/lib/postDetailView";
 import { useAccountDisplay } from "@/lib/useAccountDisplay";
+import { isJobListingPost, postBadge, postCardCtas, postCardText, postKindOf } from "@/lib/feedCards";
 import ConfirmActionDialog from "@/components/ConfirmActionDialog";
 import {
   applyConfirmation,
@@ -70,7 +71,7 @@ const PostDetail = () => {
 
   const { savedIds, toggleSave, userId } = useSavedJobs();
   const { userId: currentUserId } = useAuth();
-  const isJobListing = post ? isEmployerPost(post) : false;
+  const isJobListing = post ? isJobListingPost(post) : false;
   const isOwnPost = !!currentUserId && !!post && post.userId === currentUserId;
   const [liked, setLiked] = useState(false);
   const [likeCount, setLikeCount] = useState(0);
@@ -84,7 +85,7 @@ const PostDetail = () => {
   const payLabel = post ? displayPay(post) : "";
   const setStatus = useAppliedJobsStore((s) => s.setStatus);
   const hydrateApplied = useAppliedJobsStore((s) => s.hydrate);
-  const [applicantCount, setApplicantCount] = useState<number>(0);
+  const [applicantCount, setApplicantCount] = useState<number | null>(null);
   const [videoReady, setVideoReady] = useState(false);
   const [comment, setComment] = useState("");
   const [comments, setComments] = useState<PostComment[]>([]);
@@ -349,7 +350,7 @@ const PostDetail = () => {
       if (pendingConfirm === "withdraw") {
         const previousStatus = applicationStatus;
         setStatus(id, "withdrawn");
-        setApplicantCount((c) => Math.max(0, c - 1));
+        setApplicantCount((c) => (c === null ? c : Math.max(0, c - 1)));
         const res = await withdrawApplication(id);
         if (!res.ok) {
           setStatus(id, previousStatus);
@@ -378,7 +379,7 @@ const PostDetail = () => {
         return;
       }
       setStatus(id, "new");
-      setApplicantCount((c) => c + 1);
+      setApplicantCount((c) => (c === null ? c : c + 1));
       const res = await applyToPost(id);
       if (!res.ok) {
         setStatus(id, null);
@@ -572,10 +573,14 @@ const PostDetail = () => {
     );
   }
 
-  const tagStyles =
-    post.tag === "job-seeker"
-      ? "bg-accent text-accent-foreground"
-      : "bg-hiring text-hiring-foreground";
+  const badge = postBadge(postKindOf(post));
+  const cardText = postCardText(post);
+  const ctas = postCardCtas(post, {
+    isOwnPost,
+    isExpired,
+    applyAction: applyState.action,
+    applyLabel: applyState.buttonLabel,
+  });
 
   return (
     <Layout>
@@ -609,8 +614,11 @@ const PostDetail = () => {
                 >
                   {post.userName}
                 </Link>
-                <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${tagStyles}`}>
-                  {post.tag === "job-seeker" ? "Job Seeker" : "Hiring"}
+                <span
+                  className="text-[10px] tracking-wide px-2 py-0.5 rounded-full font-bold"
+                  style={{ backgroundColor: badge.backgroundColor, color: badge.color }}
+                >
+                  {badge.label}
                 </span>
                 {post.userId === currentUserId && (
                   <span className="text-[10px] tracking-wide bg-primary/10 text-primary px-2 py-0.5 rounded-full font-bold">
@@ -654,25 +662,29 @@ const PostDetail = () => {
           <div className="p-5 sm:p-6 space-y-5">
             {/* Job title */}
             <h1 className="text-xl sm:text-2xl font-heading font-bold text-card-foreground leading-tight">
-              {post.jobTitle}
+              {cardText.title}
             </h1>
 
             {/* Meta */}
             <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm text-muted-foreground">
+            {joinLocation(post.location.city, post.location.country) && (
             <span className="flex items-center gap-1.5">
               <MapPin className="w-4 h-4" />
               <span className="flex flex-col leading-tight">
                 <span>{joinLocation(post.location.city, post.location.country)}</span>
-                {post.tag === "hiring" && post.fullAddress && (
+                {isJobListing && post.fullAddress && (
                   <span className="text-xs text-muted-foreground/80">{post.fullAddress}</span>
                 )}
               </span>
             </span>
-            <span className="flex items-center gap-1.5">
-              <Briefcase className="w-4 h-4" />
-              {formatJobTypeLabels(post.jobType)}
-            </span>
-            {payLabel && (
+            )}
+            {isJobListing && (
+              <span className="flex items-center gap-1.5">
+                <Briefcase className="w-4 h-4" />
+                {formatJobTypeLabels(post.jobType)}
+              </span>
+            )}
+            {isJobListing && payLabel && (
               <span className="flex items-center gap-1.5">
                 <CurrencyIcon currency={resolvePayCurrencyCode(post)} className="w-4 h-4" />
                 {payLabel}
@@ -687,9 +699,9 @@ const PostDetail = () => {
           </div>
 
           {/* Description */}
-          {post.description && (
+          {cardText.description && (
             <p className="text-card-foreground leading-relaxed whitespace-pre-line">
-              {post.description}
+              {cardText.description}
             </p>
           )}
 
@@ -715,7 +727,7 @@ const PostDetail = () => {
                 <MessageCircle className="w-5 h-5" />
                 {comments.length}
               </button>
-              {post.tag === "hiring" && (
+              {isJobListing && (
                 <button
                   onClick={handleToggleSave}
                   className={`flex items-center gap-1.5 text-sm font-medium transition-colors ${
@@ -758,7 +770,7 @@ const PostDetail = () => {
                 >
                   <Users className="w-4 h-4" />
                   <span className="font-medium text-foreground">
-                    {formatApplicantCount(applicantCount)}
+                    {applicantCount === null ? "Loading applicants…" : formatApplicantCount(applicantCount)}
                   </span>
                 </div>
                 {isExpired && !isOwnPost && (
@@ -809,6 +821,31 @@ const PostDetail = () => {
                   {isOwnPost ? "Manage Job" : applyState.buttonLabel}
                 </button>
                 )}
+              </div>
+            )}
+            {!isJobListing && (
+              <div className="flex gap-2">
+                {ctas.map((cta) => (
+                  <button
+                    key={cta.kind}
+                    type="button"
+                    onClick={() =>
+                      navigate(cta.kind === "message" ? `/messages?to=${post.userId}` : `/user/${post.userId}`)
+                    }
+                    className={`flex-1 flex items-center justify-center gap-1.5 text-sm font-semibold px-4 py-2.5 rounded-lg transition-colors ${
+                      cta.kind === "message"
+                        ? "bg-muted text-foreground hover:bg-muted/70"
+                        : "bg-primary text-primary-foreground hover:opacity-90"
+                    }`}
+                  >
+                    {cta.kind === "message" ? (
+                      <MessageCircle className="w-4 h-4" />
+                    ) : (
+                      <UserRound className="w-4 h-4" />
+                    )}
+                    {cta.label}
+                  </button>
+                ))}
               </div>
             )}
           </div>

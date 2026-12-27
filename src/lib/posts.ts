@@ -22,7 +22,7 @@ import {
   type FeedKindGroup,
 } from "@/lib/feedData";
 import { isJobAcceptingApplications } from "@/lib/applications";
-import { postKindOf, type FeedCounts, type FeedSegment } from "@/lib/feedCards";
+import { cleanPostTitle, postKindOf, type FeedCounts, type FeedSegment } from "@/lib/feedCards";
 import type { AuthorMeta, FeedFilters, SeekerPostMeta } from "@/lib/searchFilters";
 import { reportUploadStage, videoStorageMeta } from "@/lib/videoUpload";
 import {
@@ -490,10 +490,8 @@ export async function createFeedPost(
     .map((t) => (t.startsWith("#") ? t : `#${t}`))
     .join(" ");
   const description = [caption, hashtags].filter(Boolean).join("\n\n");
-  const titleSeed = caption.split("\n")[0].trim();
-  const jobTitle = (titleSeed || "Update").slice(0, 80);
-
   const kind = input.postKind || "community";
+  const jobTitle = cleanPostTitle(caption, kind);
   const { data, error } = await supabase
     .from("posts")
     .insert({
@@ -552,8 +550,7 @@ export async function createWorkplaceVideo(
     .map((t) => (t.startsWith("#") ? t : `#${t}`))
     .join(" ");
   const description = [caption, hashtags].filter(Boolean).join("\n\n");
-  const titleSeed = caption.split("\n")[0].trim();
-  const jobTitle = (titleSeed || "Workplace").slice(0, 80);
+  const jobTitle = cleanPostTitle(caption, "workplace");
 
   const { data, error } = await supabase
     .from("posts")

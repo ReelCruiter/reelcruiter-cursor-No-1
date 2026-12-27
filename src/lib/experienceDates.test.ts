@@ -43,6 +43,15 @@ describe("formatting", () => {
     expect(formatMonthYear("2023-03-15")).toBe("Mar 2023");
   });
 
+  it("year-only dates never show undefined or an invented month", () => {
+    expect(formatMonthYear("2022")).toBe("2022");
+    expect(formatMonthYear("undefined")).toBe("");
+    expect(formatMonthYear(null)).toBe("");
+    expect(
+      formatExperienceRange({ startDate: "2022", endDate: "2026", isCurrent: false }),
+    ).toBe("2022 to 2026");
+  });
+
   it("formats ranges with Present for current roles", () => {
     expect(
       formatExperienceRange({ startDate: "2023-03", endDate: null, isCurrent: true }),
