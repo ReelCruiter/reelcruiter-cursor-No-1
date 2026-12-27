@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import ResumeUploadBlock from "@/components/ResumeUploadBlock";
+import VideoLanguageGuidance from "@/components/VideoLanguageGuidance";
 import { cvSignupEncouragementCopy } from "@/lib/resumeCopy";
 import { dispatchWelcomeEmail } from "@/lib/notificationEmail";
 import { supabase } from "@/integrations/supabase/client";
@@ -296,6 +297,7 @@ export default function Onboarding() {
                 Open to work, hiring, or workplace videos get the most visibility. You can skip and
                 do this later.
               </p>
+              <VideoLanguageGuidance className="mt-2" />
             </div>
             <Button
               className="w-full h-12 rounded-full"

@@ -21,6 +21,7 @@ import MonthYearPicker from "@/components/MonthYearPicker";
 import { normalizeYearMonth } from "@/lib/experienceDates";
 import SecureVideo from "@/components/SecureVideo";
 import VideoRecorderDialog from "@/components/VideoRecorderDialog";
+import VideoLanguageGuidance from "@/components/VideoLanguageGuidance";
 import { useModalHistory } from "@/lib/useModalHistory";
 import {
   CAMERA_DID_NOT_OPEN_MESSAGE,
@@ -313,6 +314,7 @@ const ExperienceDialog = ({ trigger, initial }: Props) => {
           </div>
           <div className="space-y-2">
             <Label>Video</Label>
+            <VideoLanguageGuidance />
             {form.videoUrl ? (
               <div className="space-y-2">
                 <SecureVideo src={form.videoUrl} streamDirectly controls playsInline preload="metadata" className="w-full rounded-lg aspect-video bg-muted" />
