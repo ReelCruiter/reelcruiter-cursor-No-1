@@ -330,10 +330,9 @@ Deno.serve(async (req) => {
       url = `/user/${row.actor_id}`;
     }
 
-    // Land on the side this notification belongs to. Message
-    // pushes stay neutral, like message emails.
-    const modeParam =
-      row.type === "message" ? null : modeParamForRoleContext(row.role_context);
+    // Land on the side this notification belongs to, including
+    // messages: role_context is the recipient participant mode.
+    const modeParam = modeParamForRoleContext(row.role_context);
     if (modeParam) url = withModeParam(url, modeParam);
 
     const copy = pushCopy(row.type, actorName, row.message);

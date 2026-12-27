@@ -14,9 +14,13 @@ import {
   useConversations,
   useConversationMessages,
   openConversationWithUser,
+  conversationModeForUser,
+  fetchConversationInitiators,
+  oppositeMode,
   formatChatTime,
   formatRelativeShort,
   type ConversationListItem,
+  type ConversationRow,
 } from "@/lib/messaging";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -91,9 +95,9 @@ const SquareAvatar = ({ src, name, size = 56 }: { src?: string | null; name?: st
 );
 
 const Messages = () => {
-  const { mode } = useUserMode();
+  const { mode, switchMode } = useUserMode();
   const isHiring = mode === "hiring";
-  const { conversations, loading, currentUserId, hideConversation, refresh } = useConversations();
+  const { conversations, loading, currentUserId, hideConversation, refresh } = useConversations(mode);
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   // The open conversation lives in the URL (?c=<id>) and is
@@ -113,6 +117,7 @@ const Messages = () => {
   const [sending, setSending] = useState(false);
   const [filter, setFilter] = useState<Filter>("all");
   const [directChat, setDirectChat] = useState<ConversationListItem | null>(null);
+  const [wrongMode, setWrongMode] = useState<"hiring" | "job_seeker" | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -125,17 +130,19 @@ const Messages = () => {
   useEffect(() => {
     if (!selectedId || !currentUserId) {
       setDirectChat(null);
+      setWrongMode(null);
       return;
     }
     if (conversations.some((c) => c.id === selectedId)) {
       setDirectChat(null);
+      setWrongMode(null);
       return;
     }
     let cancelled = false;
     (async () => {
       const { data: conv } = await supabase
         .from("conversations")
-        .select("id, user1_id, user2_id, last_message, last_message_at, role_context")
+        .select("id, user1_id, user2_id, last_message, last_message_at, role_context, user1_mode, user2_mode")
         .eq("id", selectedId)
         .maybeSingle();
       if (!conv || cancelled) return;
@@ -148,8 +155,24 @@ const Messages = () => {
         .maybeSingle();
       if (cancelled) return;
 
-      const hiringSide =
-        profile?.active_mode === "hiring" || conv.role_context === "hiring";
+      const initiators =
+        !conv.user1_mode && !conv.user2_mode
+          ? await fetchConversationInitiators([conv.id])
+          : new Map<string, string>();
+      if (cancelled) return;
+      const myMode =
+        conversationModeForUser(conv as ConversationRow, currentUserId, initiators.get(conv.id) ?? null) ??
+        (mode ?? "job_seeker");
+      const otherMode =
+        conversationModeForUser(conv as ConversationRow, otherId, initiators.get(conv.id) ?? null) ??
+        oppositeMode(myMode);
+      if (myMode !== (mode ?? "job_seeker")) {
+        setWrongMode(myMode);
+        setDirectChat(null);
+        return;
+      }
+      setWrongMode(null);
+      const hiringSide = otherMode === "hiring";
       setDirectChat({
         id: conv.id,
         otherUserId: otherId,
@@ -163,17 +186,21 @@ const Messages = () => {
         lastMessage: conv.last_message,
         lastMessageAt: conv.last_message_at,
         unreadCount: 0,
+        role_context: conv.role_context as "hiring" | "job_seeker",
+        myMode,
+        otherMode,
       });
     })();
     return () => {
       cancelled = true;
     };
-  }, [selectedId, conversations, currentUserId]);
+  }, [selectedId, conversations, currentUserId, mode]);
 
   const { messages, loading: msgLoading, loadError: msgLoadError, hasOlder, loadingOlder, loadOlder, retryLoad, blocked, sendText, sendAttachment, refreshBlockStatus } = useConversationMessages(
-    selectedId,
+    wrongMode ? null : selectedId,
     currentUserId,
-    selected?.otherUserId ?? null
+    selected?.otherUserId ?? null,
+    selected?.myMode ?? mode
   );
 
   const filtered = useMemo(() => {
@@ -219,10 +246,21 @@ const Messages = () => {
         setSearchParams(searchParams, { replace: true });
         return;
       }
-      const { id, error } = await openConversationWithUser(currentUserId, to, mode ?? "job_seeker");
+      const toModeParam = searchParams.get("toMode");
+      const otherMode =
+        toModeParam === "hiring" || toModeParam === "job_seeker"
+          ? toModeParam
+          : oppositeMode(mode ?? "job_seeker");
+      const { id, error } = await openConversationWithUser(
+        currentUserId,
+        to,
+        mode ?? "job_seeker",
+        otherMode,
+      );
       if (error) toast.error(error);
       const params = new URLSearchParams(searchParams);
       params.delete("to");
+      params.delete("toMode");
       setSearchParams(params, { replace: true });
       if (id) {
         refresh();
@@ -484,7 +522,25 @@ const Messages = () => {
 
           {/* Chat Area — only visible once a conversation is selected */}
           <div className={`flex-1 flex-col min-w-0 relative ${selectedId ? "flex" : "hidden"}`}>
-            {selected ? (
+            {wrongMode ? (
+              <div className="my-auto flex flex-col items-center text-center px-6 py-16">
+                <p className="text-base font-heading font-bold mb-2">
+                  This chat is on your {wrongMode === "hiring" ? "employer" : "job seeker"} side
+                </p>
+                <p className="text-sm text-muted-foreground max-w-sm mb-5">
+                  Employer messages and job seeker messages are separate. Switch side to open this chat.
+                </p>
+                <Button
+                  type="button"
+                  onClick={async () => {
+                    const { error } = await switchMode(wrongMode);
+                    if (error) toast.error(error);
+                  }}
+                >
+                  Switch to {wrongMode === "hiring" ? "employer" : "job seeker"} side
+                </Button>
+              </div>
+            ) : selected ? (
               <>
                 {/* Sticky chat header */}
                 <div className="px-3 sm:px-5 py-3 border-b border-border/60 flex items-center gap-1 sm:gap-2 bg-card/80 backdrop-blur-md sticky top-0 z-10">

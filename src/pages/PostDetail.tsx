@@ -830,7 +830,7 @@ const PostDetail = () => {
                     key={cta.kind}
                     type="button"
                     onClick={() =>
-                      navigate(cta.kind === "message" ? `/messages?to=${post.userId}` : `/user/${post.userId}`)
+                      navigate(cta.kind === "message" ? `/messages?to=${post.userId}&toMode=${["hiring","workplace"].includes(postKindOf(post)) ? "hiring" : "job_seeker"}` : `/user/${post.userId}`)
                     }
                     className={`flex-1 flex items-center justify-center gap-1.5 text-sm font-semibold px-4 py-2.5 rounded-lg transition-colors ${
                       cta.kind === "message"

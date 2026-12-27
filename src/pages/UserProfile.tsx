@@ -547,7 +547,7 @@ const UserProfile = () => {
                   )}
                 </Button>
                 <Link
-                  to={`/messages?to=${userId}`}
+                  to={`/messages?to=${userId}&toMode=${isHiring ? "hiring" : "job_seeker"}`}
                   className="flex flex-1 min-w-[7rem] sm:flex-none sm:min-w-0 items-center justify-center gap-2 px-3 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:opacity-90 transition-opacity"
                 >
                   <MessageSquare className="w-4 h-4" />

@@ -13,10 +13,25 @@ import { hasActiveApplication } from "@/lib/profileFields";
 import { friendlySpamError } from "@/lib/spamLimits";
 import { extractChatAttachmentRef } from "@/lib/chatAttachmentRef";
 import {
+  conversationModeForUser,
+  conversationVisibleInMode,
+  countUnreadForMode,
+  oppositeMode,
+  participantModesFor,
+} from "@/lib/conversationModes";
+import {
   isVideoFile,
   prepareVideoAttachment,
   videoStorageMeta,
 } from "@/lib/videoUpload";
+
+export {
+  conversationModeForUser,
+  conversationVisibleInMode,
+  countUnreadForMode,
+  oppositeMode,
+  participantModesFor,
+} from "@/lib/conversationModes";
 
 const CHAT_BUCKET = "chat-attachments";
 export { extractChatAttachmentRef };
@@ -76,6 +91,8 @@ export interface ConversationRow {
   last_message_at: string;
   created_at: string;
   role_context: "hiring" | "job_seeker";
+  user1_mode?: UserMode | null;
+  user2_mode?: UserMode | null;
 }
 
 export interface ConversationListItem {
@@ -88,6 +105,26 @@ export interface ConversationListItem {
   lastMessage: string | null;
   lastMessageAt: string;
   unreadCount: number;
+  role_context: UserMode;
+  myMode: UserMode;
+  otherMode: UserMode;
+}
+
+/** First sender per legacy conversation, for mode inference. */
+export async function fetchConversationInitiators(
+  conversationIds: string[],
+): Promise<Map<string, string>> {
+  const map = new Map<string, string>();
+  if (!conversationIds.length) return map;
+  const { data } = await supabase
+    .from("messages")
+    .select("conversation_id, sender_id, created_at")
+    .in("conversation_id", conversationIds)
+    .order("created_at", { ascending: true });
+  (data ?? []).forEach((m) => {
+    if (!map.has(m.conversation_id)) map.set(m.conversation_id, m.sender_id);
+  });
+  return map;
 }
 
 const orderedPair = (a: string, b: string): [string, string] =>
@@ -102,18 +139,33 @@ async function unhideConversation(conversationId: string, userId: string) {
 }
 
 async function findConversationId(
-  u1: string,
-  u2: string,
-  roleContext?: UserMode
+  currentUserId: string,
+  otherUserId: string,
+  currentMode: UserMode,
+  otherMode: UserMode = oppositeMode(currentMode),
 ): Promise<string | null> {
-  let query = supabase
+  const [u1, u2] = orderedPair(currentUserId, otherUserId);
+  const modes = participantModesFor(currentUserId, currentMode, otherUserId, otherMode);
+  const { data } = await supabase
     .from("conversations")
-    .select("id")
+    .select("id, user1_id, user2_id, role_context, user1_mode, user2_mode")
     .eq("user1_id", u1)
     .eq("user2_id", u2);
-  if (roleContext) query = query.eq("role_context", roleContext);
-  const { data } = await query.maybeSingle();
-  return data?.id ?? null;
+  const exact = (data ?? []).find(
+    (c) => c.user1_mode === modes.user1_mode && c.user2_mode === modes.user2_mode,
+  );
+  if (exact) return exact.id;
+  // Pre-migration legacy row: role_context was the initiator
+  // side and the recipient was the opposite side, so a legacy
+  // cross-side thread matches either direction of this pair.
+  const legacy = (data ?? []).find(
+    (c) =>
+      !c.user1_mode &&
+      !c.user2_mode &&
+      ((c.role_context === currentMode && otherMode === oppositeMode(currentMode)) ||
+        (c.role_context === otherMode && currentMode === oppositeMode(otherMode))),
+  );
+  return legacy?.id ?? null;
 }
 
 /**
@@ -146,14 +198,15 @@ async function hasActiveApplicationFrom(
 export async function getOrCreateConversation(
   currentUserId: string,
   otherUserId: string,
-  roleContext: UserMode = "job_seeker"
+  roleContext: UserMode = "job_seeker",
+  otherRoleContext: UserMode = oppositeMode(roleContext)
 ): Promise<{ id: string | null; error: string | null }> {
   if (currentUserId === otherUserId) {
     return { id: null, error: "You can't message yourself" };
   }
   const [u1, u2] = orderedPair(currentUserId, otherUserId);
 
-  let existingId = await findConversationId(u1, u2, roleContext);
+  let existingId = await findConversationId(currentUserId, otherUserId, roleContext, otherRoleContext);
   if (existingId) {
     await unhideConversation(existingId, currentUserId);
     return { id: existingId, error: null };
@@ -172,18 +225,32 @@ export async function getOrCreateConversation(
     }
   }
 
-  const { data, error } = await supabase
+  const modes = participantModesFor(currentUserId, roleContext, otherUserId, otherRoleContext);
+  let { data, error } = await supabase
     .from("conversations")
-    .insert({ user1_id: u1, user2_id: u2, role_context: roleContext })
+    .insert({ user1_id: u1, user2_id: u2, role_context: roleContext, ...modes })
     .select("id")
     .single();
+  // Deploy-before-migration safety: if participant-mode columns
+  // are not live yet, create the legacy-shaped row instead of
+  // breaking chat. The migration backfills exact modes.
+  if (error && (error.code === "PGRST204" || error.code === "42703")) {
+    ({ data, error } = await supabase
+      .from("conversations")
+      .insert({ user1_id: u1, user2_id: u2, role_context: roleContext })
+      .select("id")
+      .single());
+  }
 
   if (error) {
     // Another thread may exist (legacy schema or concurrent create).
     if (error.code === "23505") {
-      existingId =
-        (await findConversationId(u1, u2, roleContext)) ??
-        (await findConversationId(u1, u2));
+      existingId = await findConversationId(
+        currentUserId,
+        otherUserId,
+        roleContext,
+        otherRoleContext,
+      );
       if (existingId) {
         await unhideConversation(existingId, currentUserId);
         return { id: existingId, error: null };
@@ -195,68 +262,41 @@ export async function getOrCreateConversation(
   return { id: data.id, error: null };
 }
 
-/** Prefer an existing thread when opening chat; only create when none exists. */
+/**
+ * Open the thread for this exact side pairing only. The same
+ * two people can have a separate employer-side thread and
+ * job-seeker-side thread; never merge or fall back to the
+ * other side's thread (Muhammad, 2026-12-27).
+ */
 export async function openConversationWithUser(
   currentUserId: string,
   otherUserId: string,
   preferredRole: UserMode = "job_seeker",
+  otherRole: UserMode = oppositeMode(preferredRole),
 ): Promise<{ id: string | null; error: string | null }> {
   if (currentUserId === otherUserId) {
     return { id: null, error: "You can't message yourself" };
   }
-  const [u1, u2] = orderedPair(currentUserId, otherUserId);
-
-  const { data: convs } = await supabase
-    .from("conversations")
-    .select("id, role_context, last_message_at")
-    .eq("user1_id", u1)
-    .eq("user2_id", u2)
-    .order("last_message_at", { ascending: false });
-
-  if (!convs?.length) {
-    return getOrCreateConversation(currentUserId, otherUserId, preferredRole);
+  const existingId = await findConversationId(
+    currentUserId,
+    otherUserId,
+    preferredRole,
+    otherRole,
+  );
+  if (existingId) {
+    await unhideConversation(existingId, currentUserId);
+    return { id: existingId, error: null };
   }
-
-  const roleMatch = convs.find((c) => c.role_context === preferredRole);
-  if (roleMatch) {
-    await unhideConversation(roleMatch.id, currentUserId);
-    return { id: roleMatch.id, error: null };
-  }
-
-  const { data: unread } = await supabase
-    .from("messages")
-    .select("conversation_id")
-    .eq("sender_id", otherUserId)
-    .eq("recipient_id", currentUserId)
-    .eq("read", false)
-    .in(
-      "conversation_id",
-      convs.map((c) => c.id),
-    )
-    .order("created_at", { ascending: false })
-    .limit(1);
-
-  if (unread?.[0]?.conversation_id) {
-    const id = unread[0].conversation_id;
-    await unhideConversation(id, currentUserId);
-    return { id, error: null };
-  }
-
-  await unhideConversation(convs[0].id, currentUserId);
-  return { id: convs[0].id, error: null };
+  return getOrCreateConversation(currentUserId, otherUserId, preferredRole, otherRole);
 }
 
 /**
- * Total unread message count for the current user across all conversations.
- * Used by the bottom navigation badge.
+ * Unread message count for the current side only. Employer-side
+ * unread never badges the job-seeker side and vice versa
+ * (Muhammad, 2026-12-27).
  */
-/**
- * Total unread message count for the current user.
- * Note: this counts ALL unread messages, not role-scoped — the navbar badge
- * just needs a single number, and counting per-role would require an extra
- * query on every message change (very expensive when realtime fires often).
- */
-export function useUnreadMessageCount(_roleContext?: UserMode | null) {
+export function useUnreadMessageCount(roleContext?: UserMode | null) {
+  const mode: UserMode = roleContext ?? "job_seeker";
   const [count, setCount] = useState(0);
   const [userId, setUserId] = useState<string | null>(null);
   // Step 3.3b: unique channel per hook instance. The sidebar and the
@@ -264,14 +304,37 @@ export function useUnreadMessageCount(_roleContext?: UserMode | null) {
   // second subscription throw, leaving one badge without live updates.
   const instanceId = useId().replace(/[^a-zA-Z0-9]/g, "");
 
-  const refresh = useCallback(async (uid: string) => {
-    const { count: c } = await supabase
-      .from("messages")
-      .select("id", { count: "exact", head: true })
-      .eq("recipient_id", uid)
-      .eq("read", false);
-    setCount(c ?? 0);
-  }, []);
+  const refresh = useCallback(
+    async (uid: string) => {
+      const { data: unread } = await supabase
+        .from("messages")
+        .select("conversation_id")
+        .eq("recipient_id", uid)
+        .eq("read", false);
+      const ids = (unread ?? []).map((m) => m.conversation_id);
+      if (!ids.length) {
+        setCount(0);
+        return;
+      }
+      const { data: convs } = await supabase
+        .from("conversations")
+        .select("id, user1_id, user2_id, role_context, user1_mode, user2_mode")
+        .in("id", Array.from(new Set(ids)));
+      const legacyIds = (convs ?? [])
+        .filter((c) => !c.user1_mode && !c.user2_mode)
+        .map((c) => c.id);
+      const initiators = await fetchConversationInitiators(legacyIds);
+      setCount(
+        countUnreadForMode(
+          ids,
+          (convs ?? []).map((c) => ({ ...c, initiatorId: initiators.get(c.id) ?? null })),
+          uid,
+          mode,
+        ),
+      );
+    },
+    [mode],
+  );
 
   useEffect(() => {
     let channel: ReturnType<typeof supabase.channel> | null = null;
@@ -315,10 +378,12 @@ export function useUnreadMessageCount(_roleContext?: UserMode | null) {
 /**
  * List of conversations for the current user, with the other participant's
  * profile, last message preview, and unread count. Excludes hidden ones.
- * Shows all role contexts — hiding by active mode caused missing threads while
- * the navbar still counted their unread messages.
+ * Only threads belonging to the current side are shown:
+ * employer messages and job-seeker messages are separate
+ * inboxes even for the same person (Muhammad, 2026-12-27).
  */
-export function useConversations() {
+export function useConversations(activeMode?: UserMode | null) {
+  const mode: UserMode = activeMode ?? "job_seeker";
   const [conversations, setConversations] = useState<ConversationListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
@@ -342,8 +407,14 @@ export function useConversations() {
     const hidden = new Map<string, string>();
     (hiddenRows ?? []).forEach((r: any) => hidden.set(r.conversation_id, r.deleted_at));
 
-    // Don't filter by role — users must see every thread with unread messages.
+    const legacyIds = (convs ?? [])
+      .filter((c) => !c.user1_mode && !c.user2_mode)
+      .map((c) => c.id);
+    const initiators = await fetchConversationInitiators(legacyIds);
     const visible = (convs ?? []).filter((c) => {
+      if (!conversationVisibleInMode(c, uid, mode, initiators.get(c.id) ?? null)) {
+        return false;
+      }
       const hAt = hidden.get(c.id);
       if (!hAt) return true;
       // Re-show conversation if a new message arrived after deletion
@@ -384,13 +455,17 @@ export function useConversations() {
       unreadMap.set(r.conversation_id, (unreadMap.get(r.conversation_id) ?? 0) + 1);
     });
 
-    const items: Array<ConversationListItem & { role_context: string }> = visible.map((c: any) => {
+    const items: ConversationListItem[] = visible.map((c) => {
       const otherId = c.user1_id === uid ? c.user2_id : c.user1_id;
       const p = profMap.get(otherId);
-      // If the other user is in hiring mode (or this conversation is on the
-      // hiring side), show their company name + logo instead of their photo.
-      const isHiringSide =
-        p?.active_mode === "hiring" || c.role_context === "hiring";
+      const myMode = conversationModeForUser(c, uid, initiators.get(c.id) ?? null) ?? mode;
+      const otherMode =
+        conversationModeForUser(c, otherId, initiators.get(c.id) ?? null) ??
+        oppositeMode(myMode);
+      // Show company name/logo only when the other person is in
+      // this thread as an employer, not merely because they last
+      // used the employer side elsewhere.
+      const isHiringSide = otherMode === "hiring";
       const displayName = isHiringSide
         ? p?.company_name || p?.full_name || "User"
         : p?.full_name || "User";
@@ -406,13 +481,15 @@ export function useConversations() {
         lastMessage: c.last_message,
         lastMessageAt: c.last_message_at,
         unreadCount: unreadMap.get(c.id) ?? 0,
-        role_context: c.role_context ?? "job_seeker",
+        role_context: c.role_context ?? myMode,
+        myMode,
+        otherMode,
       };
     });
 
     setConversations(items);
     setLoading(false);
-  }, []);
+  }, [mode]);
 
   useEffect(() => {
     let channel: ReturnType<typeof supabase.channel> | null = null;
@@ -478,7 +555,8 @@ export function useConversations() {
 export function useConversationMessages(
   conversationId: string | null,
   currentUserId: string | null,
-  otherUserId: string | null
+  otherUserId: string | null,
+  myMode?: UserMode | null
 ) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(false);
@@ -493,6 +571,10 @@ export function useConversationMessages(
   // Job seekers always send free. Reading is never gated.
   const senderIsEmployerRef = useRef(false);
   useEffect(() => {
+    if (myMode) {
+      senderIsEmployerRef.current = myMode === "hiring";
+      return;
+    }
     if (!currentUserId) return;
     let cancelled = false;
     void supabase
@@ -508,7 +590,7 @@ export function useConversationMessages(
     return () => {
       cancelled = true;
     };
-  }, [currentUserId]);
+  }, [currentUserId, myMode]);
   const replyGateError = (): string | null =>
     employerChatReplyAllowed(senderIsEmployerRef.current)
       ? null
@@ -539,9 +621,10 @@ export function useConversationMessages(
         .eq("recipient_id", currentUserId)
         .eq("actor_id", otherUserId)
         .eq("type", "message")
+        .eq("role_context", myMode ?? "job_seeker")
         .eq("read", false);
     }
-  }, [conversationId, currentUserId, otherUserId]);
+  }, [conversationId, currentUserId, otherUserId, myMode]);
 
   useEffect(() => {
     if (!conversationId) {

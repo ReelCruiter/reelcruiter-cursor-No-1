@@ -849,7 +849,7 @@ const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPos
                     if (cta.kind === "apply") return handleApply(e);
                     e.stopPropagation();
                     e.preventDefault();
-                    navigate(cta.kind === "message" ? `/messages?to=${post.userId}` : `/user/${post.userId}`);
+                    navigate(cta.kind === "message" ? `/messages?to=${post.userId}&toMode=${["hiring","workplace"].includes(postKindOf(post)) ? "hiring" : "job_seeker"}` : `/user/${post.userId}`);
                   }}
                   aria-label={
                     cta.kind === "apply" && applyState.kind === "rejected"

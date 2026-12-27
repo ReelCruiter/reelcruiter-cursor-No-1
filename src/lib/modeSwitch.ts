@@ -139,23 +139,22 @@ export function routeModeRequirement(pathname: string): UserMode | null {
 }
 
 /**
- * Mode-separated Alerts (Muhammad, 2026-12-20): the employer
- * side shows only employer notifications, the job-seeker side
- * only job-seeker notifications. Neutral events (no
- * role_context: messages, follows, likes, comments) belong to
- * both sides. A null active mode means the mode has not loaded
+ * Mode-separated Alerts (Muhammad, 2026-12-20; messages
+ * separated 2026-12-27): the employer side shows only
+ * employer notifications, the job-seeker side only job-seeker
+ * notifications. Message rows are stamped with the recipient
+ * participant mode, so they belong to one side only. Neutral
+ * events with no role_context belong to both sides. A null
+ * active mode means the mode has not loaded
  * yet; the app treats that as the job-seeker side.
  */
 export function notificationVisibleInMode(
   notification: { type?: string; role_context?: string | null },
   activeMode: UserMode | null,
 ): boolean {
-  // Message rows carry the conversation's role_context, which
-  // is the sender-side context (a seeker messaging an employer
-  // creates a job_seeker conversation), so mode-filtering them
-  // hides the employer's message alert in hiring view (audit
-  // 2026-12-25). Messages are neutral: show on both sides.
-  if (notification.type === "message") return true;
+  // Message rows carry the recipient participant mode from the
+  // conversation (user1_mode/user2_mode), so they filter like
+  // every other side-specific alert.
   const mode = activeMode ?? "job_seeker";
   if (notification.role_context === "hiring") return mode === "hiring";
   if (notification.role_context === "job_seeker") return mode === "job_seeker";
