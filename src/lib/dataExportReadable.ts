@@ -473,7 +473,7 @@ export function buildReadableExportHtml(input: ReadableExportInput): string {
 <body>
 <div class="wrap">
 <header>
-  <div class="brand">Reel<span>Cruiter</span></div>
+  <div class="brand">Reelcruiter</div>
   <h1>Your Reelcruiter data</h1>
   <p>Downloaded on ${escapeHtml(exported)}. This file has your account information.</p>
 </header>

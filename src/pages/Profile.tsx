@@ -108,7 +108,7 @@ const Profile = () => {
     }
   }, [searchParams, setSearchParams]);
 
-  const { followers, following } = useFollow(userId);
+  const { followers, following, countsReady } = useFollow(userId);
   const { savedIds } = useSavedJobs();
   const [appsCount, setAppsCount] = useState<number | null>(null);
   const [postsReady, setPostsReady] = useState(false);
@@ -307,18 +307,18 @@ const Profile = () => {
                 onClick={() => setListMode("followers")}
                 className="text-center hover:opacity-80 transition-opacity"
               >
-                <p className="text-base font-heading font-extrabold text-foreground leading-none">{followers}</p>
+                <p className="text-base font-heading font-extrabold text-foreground leading-none">{countsReady ? followers : "–"}</p>
                 <p className="text-[11px] text-muted-foreground mt-1 uppercase tracking-tag">Followers</p>
               </button>
               <button
                 onClick={() => setListMode("following")}
                 className="text-center hover:opacity-80 transition-opacity border-x border-border/60"
               >
-                <p className="text-base font-heading font-extrabold text-foreground leading-none">{following}</p>
+                <p className="text-base font-heading font-extrabold text-foreground leading-none">{countsReady ? following : "–"}</p>
                 <p className="text-[11px] text-muted-foreground mt-1 uppercase tracking-tag">Following</p>
               </button>
               <div className="text-center">
-                <p className="text-base font-heading font-extrabold text-foreground leading-none">{userPosts.length}</p>
+                <p className="text-base font-heading font-extrabold text-foreground leading-none">{postsReady ? userPosts.length : "–"}</p>
                 <p className="text-[11px] text-muted-foreground mt-1 uppercase tracking-tag">Posts</p>
               </div>
             </div>

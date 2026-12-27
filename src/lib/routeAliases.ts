@@ -32,6 +32,9 @@ const STATIC_ALIASES: Record<string, string> = {
   "/post-job": "/upload?tab=hiring",
   "/open-to-work": "/feed?segment=open_to_work",
   "/community": "/feed?segment=community",
+  "/confirm-email": "/verify-email",
+  "/confirm": "/verify-email",
+  "/email-confirmation": "/verify-email",
 };
 
 /** Alias patterns with one id segment, mapped to the real route. */

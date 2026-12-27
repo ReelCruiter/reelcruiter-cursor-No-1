@@ -51,7 +51,7 @@ import { toast } from "sonner";
 import InviteDialog from "@/components/InviteDialog";
 import ModeSwitcher from "@/components/ModeSwitcher";
 import { promptInstall, usePwaInstallStore } from "@/lib/pwaInstallStore";
-import { isAdminEmail } from "@/lib/admin";
+import { checkIsAdmin, isAdminEmail } from "@/lib/admin";
 import {
   detectInstallPlatform,
   isStandaloneMode,
@@ -72,7 +72,19 @@ const Settings = () => {
   // Support
   const [supportOpen, setSupportOpen] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
-  useEffect(() => { void supabase.auth.getUser().then(({data}) => setIsAdmin(isAdminEmail(data.user?.email))); }, []);
+  // Admin entry in BOTH modes: server is_admin() check, with the
+  // known owner emails as a fallback if the RPC is unreachable.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const [{ isAdmin: rpcAdmin }, { data }] = await Promise.all([
+        checkIsAdmin(supabase as never),
+        supabase.auth.getUser(),
+      ]);
+      if (!cancelled) setIsAdmin(rpcAdmin || isAdminEmail(data.user?.email));
+    })();
+    return () => { cancelled = true; };
+  }, []);
     const [message, setMessage] = useState("");
   const [supportFiles, setSupportFiles] = useState<File[]>([]);
   const [supportLoading, setSupportLoading] = useState(false);
@@ -148,14 +160,22 @@ const Settings = () => {
   const saveNotificationsPref = async (enabled: boolean) => {
     setNotificationsEnabledState(enabled);
     setNotifBusy(true);
-    const { error } = await setNotificationsEnabled(enabled);
-    setNotifBusy(false);
-    if (error) {
+    try {
+      const { error } = await setNotificationsEnabled(enabled);
+      if (error) {
+        setNotificationsEnabledState(!enabled);
+        toast.error(error);
+        return;
+      }
+      toast.success(enabled ? "Notifications enabled" : "Notifications turned off");
+    } catch {
       setNotificationsEnabledState(!enabled);
-      toast.error(error);
-      return;
+      toast.error("Notifications could not be changed. Please try again.");
+    } finally {
+      // Never leave the switch stuck disabled (2026-12-27 audit).
+      setNotifBusy(false);
+      setNotifPrefsLoading(false);
     }
-    toast.success(enabled ? "Notifications enabled" : "Notifications turned off");
   };
 
   const handleLogout = async () => {

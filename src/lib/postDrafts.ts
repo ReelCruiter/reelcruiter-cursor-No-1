@@ -31,6 +31,15 @@ const draftKey = (userId: string | null, draftId: string) =>
 const videoKey = (userId: string | null, draftId: string) =>
   `${userId ?? "anon"}::${draftId}`;
 
+/** Remove a stored draft (fields + video) for every identity variant. */
+export function clearStoredDraft(draftId: string): void {
+  const uid = getCurrentUserId();
+  for (const id of [uid, null]) {
+    try { localStorage.removeItem(draftKey(id, draftId)); } catch { /* ignore */ }
+    void deleteVideo(videoKey(id, draftId));
+  }
+}
+
 // ---------------- IndexedDB (videos) ----------------
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
@@ -189,6 +198,10 @@ export function usePostDraft<T extends object>(
 
   const fieldsRef = useRef(fields);
   fieldsRef.current = fields;
+  // After a successful post/save the draft is cleared. A debounced
+  // persist scheduled before the clear must never rewrite it, or
+  // the next Create a post visit restores a duplicate (2026-12-27).
+  const clearedRef = useRef(false);
 
   // Restore the video file from IndexedDB on mount.
   useEffect(() => {
@@ -210,6 +223,7 @@ export function usePostDraft<T extends object>(
   // Debounced persistence of fields.
   useEffect(() => {
     const t = window.setTimeout(() => {
+      if (clearedRef.current) return;
       try {
         if (fieldsDifferFromInitial(fieldsRef.current, initial)) {
           localStorage.setItem(lsKey, JSON.stringify(fieldsRef.current));
@@ -222,15 +236,18 @@ export function usePostDraft<T extends object>(
   }, [fields, lsKey, initial]);
 
   const setField = useCallback(<K extends keyof T>(key: K, value: T[K]) => {
+    clearedRef.current = false;
     setFieldsState((prev) => ({ ...prev, [key]: value }));
   }, []);
 
   const setFields = useCallback((patch: Partial<T>) => {
+    clearedRef.current = false;
     setFieldsState((prev) => ({ ...prev, ...patch }));
   }, []);
 
   const setVideo = useCallback(
     (f: File | null) => {
+      if (f) clearedRef.current = false;
       setVideoState(f);
       if (f) void putVideo(vKey, f);
       else void deleteVideo(vKey);
@@ -239,14 +256,18 @@ export function usePostDraft<T extends object>(
   );
 
   const clear = useCallback(() => {
+    clearedRef.current = true;
+    fieldsRef.current = initial;
     try {
       localStorage.removeItem(lsKey);
+      localStorage.removeItem(draftKey(null, draftId));
     } catch { /* best effort: ignore failure */ }
     void deleteVideo(vKey);
+    void deleteVideo(videoKey(null, draftId));
     setFieldsState(initial);
     setVideoState(null);
     setRestoredFromDraft(false);
-  }, [lsKey, vKey, initial]);
+  }, [lsKey, vKey, initial, draftId]);
 
   return { fields, setField, setFields, video, setVideo, clear, ready, restoredFromDraft };
 }

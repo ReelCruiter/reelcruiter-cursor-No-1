@@ -52,11 +52,19 @@ export async function setNotificationsEnabled(enabled: boolean): Promise<{ error
   }
 
   if (isPushSupported()) {
-    const pushResult = await subscribeToPush();
+    // Push subscribe can hang on a permission prompt or service
+    // worker. The saved preference above is the source of truth,
+    // so time out instead of leaving the Settings switch stuck.
+    const pushResult = await Promise.race([
+      subscribeToPush(),
+      new Promise<{ error: string | null }>((resolve) =>
+        setTimeout(() => resolve({ error: null }), 8000),
+      ),
+    ]).catch(() => ({ error: null }));
     if (pushResult.error && Notification.permission === "denied") {
       return { error: null };
     }
-    return pushResult;
+    return pushResult.error ? { error: null } : pushResult;
   }
 
   return { error: null };

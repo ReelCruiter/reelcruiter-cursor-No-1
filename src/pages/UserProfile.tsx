@@ -208,7 +208,7 @@ const UserProfile = () => {
     window.scrollTo(0, 0);
   }, [userId]);
 
-  const { followers, following, isFollowing, isSelf, currentUserId, loading, follow, unfollow } = useFollow(userId);
+  const { followers, following, countsReady, isFollowing, isSelf, currentUserId, loading, follow, unfollow } = useFollow(userId);
 
   useEffect(() => {
     if (!userId) return;
@@ -582,15 +582,15 @@ const UserProfile = () => {
 
           <div className="grid grid-cols-3 mt-5 border-t border-border/60 pt-4">
             <button onClick={() => setListMode("followers")} className="text-center hover:opacity-80 transition-opacity">
-              <p className="text-base font-heading font-extrabold text-foreground leading-none">{followers}</p>
+              <p className="text-base font-heading font-extrabold text-foreground leading-none">{countsReady ? followers : "–"}</p>
               <p className="text-[11px] text-muted-foreground mt-1 uppercase tracking-tag">Followers</p>
             </button>
             <button onClick={() => setListMode("following")} className="text-center hover:opacity-80 transition-opacity border-x border-border/60">
-              <p className="text-base font-heading font-extrabold text-foreground leading-none">{following}</p>
+              <p className="text-base font-heading font-extrabold text-foreground leading-none">{countsReady ? following : "–"}</p>
               <p className="text-[11px] text-muted-foreground mt-1 uppercase tracking-tag">Following</p>
             </button>
             <div className="text-center">
-              <p className="text-base font-heading font-extrabold text-foreground leading-none">{userPosts.length}</p>
+              <p className="text-base font-heading font-extrabold text-foreground leading-none">{loadingProfile ? "–" : userPosts.length}</p>
               <p className="text-[11px] text-muted-foreground mt-1 uppercase tracking-tag">Posts</p>
             </div>
           </div>

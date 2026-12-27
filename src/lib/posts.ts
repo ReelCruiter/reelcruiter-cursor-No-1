@@ -713,7 +713,16 @@ function applyFeedFilters(q: any, query: FeedQuery, group: FeedKindGroup): any {
     .eq("hidden_from_feed", false)
     .or(groupOrFilter(group))
     .or(expiryGuardOr());
-  if (query.userId) out = out.neq("user_id", query.userId);
+  if (query.userId) {
+    // Seeker side keeps your own employer job visible (card shows
+    // Manage Job, never Apply); every other own post stays hidden.
+    out = query.isHiring
+      ? out.neq("user_id", query.userId)
+      : out.or(
+          `user_id.neq.${query.userId},post_kind.eq.hiring,` +
+          `and(post_kind.is.null,tag.eq.hiring,is_workplace_video.eq.false)`,
+        );
+  }
   const f = query.filters;
   if (f.country) out = out.eq("country", f.country);
   if (f.city) out = out.eq("city", f.city);

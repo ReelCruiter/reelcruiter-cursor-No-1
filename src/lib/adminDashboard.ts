@@ -290,3 +290,29 @@ export function toCsv(rows: AdminRow[], columns: [string, string][]): string {
     ...rows.map((row) => columns.map(([key]) => esc(row[key])).join(",")),
   ].join("\n");
 }
+
+/** Admins tab count comes from admin_users rows, not legacy profiles.is_admin. */
+export function adminTabCount(adminRows: readonly unknown[]): number {
+  return adminRows.length;
+}
+
+/** Plain video label: intro video and post videos are different things. */
+export function userVideoLabel(
+  user: AdminRow,
+  postVideoUserIds: ReadonlySet<string>,
+): string {
+  const intro = Boolean(user.intro_video_url);
+  const post = Boolean(user.user_id && postVideoUserIds.has(String(user.user_id)));
+  if (intro && post) return "Has intro and post video";
+  if (intro) return "Has intro video";
+  if (post) return "Has post video, no intro video";
+  return "No video yet";
+}
+
+export function postVideoUserIdsFromRows(
+  rows: readonly { user_id?: string | null; video_url?: string | null }[],
+): Set<string> {
+  const ids = new Set<string>();
+  for (const r of rows) if (r.user_id && r.video_url) ids.add(r.user_id);
+  return ids;
+}
