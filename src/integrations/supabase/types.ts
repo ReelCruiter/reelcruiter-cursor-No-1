@@ -105,7 +105,9 @@ export type Database = {
           last_message_at: string
           role_context: string
           user1_id: string
+          user1_mode: string
           user2_id: string
+          user2_mode: string
         }
         Insert: {
           created_at?: string
@@ -114,7 +116,9 @@ export type Database = {
           last_message_at?: string
           role_context?: string
           user1_id: string
+          user1_mode?: string
           user2_id: string
+          user2_mode?: string
         }
         Update: {
           created_at?: string
@@ -123,7 +127,9 @@ export type Database = {
           last_message_at?: string
           role_context?: string
           user1_id?: string
+          user1_mode?: string
           user2_id?: string
+          user2_mode?: string
         }
         Relationships: []
       }

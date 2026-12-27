@@ -275,6 +275,7 @@ function emailCopy(
   jobLocation: string | null = null,
   jobType: string | null = null,
   payLabel: string | null = null,
+  recipientRoleContext: string | null = null,
 ) {
   const actor = escapeHtml(actorName);
   const job = jobTitle ? escapeHtml(jobTitle) : null;
@@ -283,6 +284,12 @@ function emailCopy(
     : null;
   const seekerJobsUrl = withModeParam(`${SITE_URL}/feed?segment=jobs`, "seeker");
   const hiringJobsUrl = withModeParam(`${SITE_URL}/my-jobs`, "hiring");
+  const inboxUrl =
+    recipientRoleContext === "hiring"
+      ? withModeParam(`${SITE_URL}/messages`, "hiring")
+      : recipientRoleContext === "job_seeker"
+        ? withModeParam(`${SITE_URL}/messages`, "seeker")
+        : `${SITE_URL}/messages`;
   const jobMeta = [jobLocation, jobType, payLabel]
     .map((value) => value?.trim())
     .filter(Boolean)
@@ -297,7 +304,7 @@ function emailCopy(
         body: withFooter([
           `${actorName} sent you a message on Reelcruiter.`,
           preview ? `Preview: "${preview}"` : "",
-          `Open your inbox: ${SITE_URL}/messages`,
+          `Open your inbox: ${inboxUrl}`,
         ]),
         html: emailHtmlTemplate({
           preheader: `${actor} sent you a message on Reelcruiter.`,
@@ -307,7 +314,7 @@ function emailCopy(
           paragraphs: [`${actor} sent you a message on Reelcruiter.`],
           quote: preview ? escapeHtml(preview) : null,
           ctaLabel: "Open your inbox",
-          ctaUrl: `${SITE_URL}/messages`,
+          ctaUrl: inboxUrl,
         }),
       };
     case "application":
@@ -578,7 +585,7 @@ async function processOne(
 
   const { data: notification, error: notifError } = await admin
     .from("notifications")
-    .select("id, recipient_id, actor_id, type, post_id, message, created_at")
+    .select("id, recipient_id, actor_id, type, post_id, message, created_at, role_context")
     .eq("id", notificationId)
     .maybeSingle();
 
@@ -716,6 +723,7 @@ async function processOne(
     jobLocation,
     jobType,
     payLabel,
+    row.role_context ?? null,
   );
   if (!copy) {
     await markDone(admin, notificationId, "no copy for type");

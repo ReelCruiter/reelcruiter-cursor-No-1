@@ -135,7 +135,7 @@ const Applications = () => {
                     )}
                     {a.employerId && (
                       <Button asChild size="sm" variant="outline">
-                        <Link to={`/messages?to=${a.employerId}`}>
+                        <Link to={`/messages?to=${a.employerId}&toMode=hiring`}>
                           <MessageSquare className="w-3.5 h-3.5 mr-1.5" /> Message
                         </Link>
                       </Button>

@@ -58,6 +58,8 @@ export interface NotificationEmailContext {
   jobType?: string | null;
   /** Job card detail, for example "€15 per hour". */
   payLabel?: string | null;
+  /** Recipient side for message links: hiring or job_seeker. */
+  recipientRoleContext?: string | null;
 }
 
 export interface NotificationEmailCopy {
@@ -265,6 +267,12 @@ export function notificationEmailCopy(
     : null;
   const seekerJobsUrl = withModeParam(`${siteUrl}/feed?segment=jobs`, "seeker");
   const hiringJobsUrl = withModeParam(`${siteUrl}/my-jobs`, "hiring");
+  const inboxUrl =
+    ctx.recipientRoleContext === "hiring"
+      ? withModeParam(`${siteUrl}/messages`, "hiring")
+      : ctx.recipientRoleContext === "job_seeker"
+        ? withModeParam(`${siteUrl}/messages`, "seeker")
+        : `${siteUrl}/messages`;
 
   switch (type) {
     case "message":
@@ -273,7 +281,7 @@ export function notificationEmailCopy(
         body: withFooter(siteUrl, [
           `${actorName} sent you a message on Reelcruiter.`,
           preview ? `Preview: "${preview}"` : "",
-          `Open your inbox: ${siteUrl}/messages`,
+          `Open your inbox: ${inboxUrl}`,
         ]),
         html: emailHtmlTemplate({
           siteUrl,
@@ -284,7 +292,7 @@ export function notificationEmailCopy(
           paragraphs: [`${actor} sent you a message on Reelcruiter.`],
           quote: preview ? escapeHtml(preview) : null,
           ctaLabel: "Open your inbox",
-          ctaUrl: `${siteUrl}/messages`,
+          ctaUrl: inboxUrl,
         }),
       };
     case "application":

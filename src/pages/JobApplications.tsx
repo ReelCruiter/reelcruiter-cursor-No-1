@@ -611,7 +611,7 @@ const JobApplications = () => {
                             </Link>
                           </Button>
                           <Button asChild size="sm" variant="outline" className="h-8">
-                            <Link to={`/messages?to=${a.applicantId}`}>
+                            <Link to={`/messages?to=${a.applicantId}&toMode=job_seeker`}>
                               <MessageSquare className="w-3.5 h-3.5" /> Message
                             </Link>
                           </Button>
