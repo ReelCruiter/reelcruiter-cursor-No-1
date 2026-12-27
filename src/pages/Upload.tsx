@@ -40,7 +40,13 @@ import SearchableCombobox from "@/components/SearchableCombobox";
 import OptionalDatePicker from "@/components/OptionalDatePicker";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { createPost, createFeedPost, createWorkplaceVideo, fetchPostById, updatePost, parseJobTypesFromDb } from "@/lib/posts";
+import { createPost, createFeedPost, createWorkplaceVideo, fetchPostById, updatePost, updateFeedPost, parseJobTypesFromDb, type DbPostRow } from "@/lib/posts";
+import {
+  captionFieldsFromPost,
+  editablePostKind,
+  editPostHeading,
+  openToWorkFieldsFromPost,
+} from "@/lib/postEdit";
 import { communityPostVisibilityCopy } from "@/lib/communityPostCopy";
 import {
   OPEN_TO_WORK_INITIAL,
@@ -85,6 +91,7 @@ const VideoPicker = ({ file, onChange, existingVideoUrl, kind, disabled = false 
   const galleryRef = useRef<HTMLInputElement>(null);
   const [recorderOpen, setRecorderOpen] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [replacingExisting, setReplacingExisting] = useState(false);
 
   // Mobile/tablet → native camera capture; desktop → in-browser webcam recorder.
   const isMobile =
@@ -191,7 +198,7 @@ const VideoPicker = ({ file, onChange, existingVideoUrl, kind, disabled = false 
             Replace
           </button>
         </div>
-      ) : existingVideoUrl ? (
+      ) : existingVideoUrl && !replacingExisting ? (
         <div className="bg-card border border-border/60 rounded-2xl p-4 card-shadow flex items-center gap-3">
           <div className="w-12 h-12 rounded-xl bg-primary/10 text-primary flex items-center justify-center flex-shrink-0">
             <CheckCircle2 className="w-5 h-5" />
@@ -203,7 +210,7 @@ const VideoPicker = ({ file, onChange, existingVideoUrl, kind, disabled = false 
           <button
             type="button"
             disabled={disabled}
-            onClick={() => onChange(null)}
+            onClick={() => setReplacingExisting(true)}
             className="text-xs font-medium text-muted-foreground hover:text-foreground disabled:opacity-50"
           >
             Replace
@@ -315,10 +322,14 @@ const formatSalaryRange = (f: OpenToWorkFields): string => {
   return `${range}${periodSuffix}`;
 };
 
-const OpenToWorkForm = () => {
+const OpenToWorkForm = ({ editPost }: { editPost?: DbPostRow }) => {
   const navigate = useNavigate();
+  const isEditing = !!editPost;
   const { fields, setField, video, setVideo, clear, restoredFromDraft } =
-    usePostDraft<OpenToWorkFields>("open_to_work", OPEN_TO_WORK_INITIAL);
+    usePostDraft<OpenToWorkFields>(
+      isEditing ? `open_to_work::edit::${editPost.id}` : "open_to_work",
+      editPost ? openToWorkFieldsFromPost(editPost) : OPEN_TO_WORK_INITIAL,
+    );
   const upload = useVideoUpload<string>();
   const submitting = upload.isRunning;
   // Compression starts at pick time, while the form is filled in.
@@ -327,14 +338,35 @@ const OpenToWorkForm = () => {
   const cities = useCitiesForCountry(fields.country);
 
   const performPost = async (reporter: UploadProgressReporter) => {
-    if (!video) return { ok: false as const, error: "Please add a video." };
+    if (!video && !editPost?.video_url) return { ok: false as const, error: "Please add a video." };
     const preferredLocation = [fields.city, fields.country].filter(Boolean).join(", ");
+    if (editPost) {
+      const { error } = await updateFeedPost(editPost.id, {
+        kind: "open_to_work",
+        caption: fields.caption.trim(),
+        hashtags: fields.hashtags.trim(),
+        desiredRole: fields.desiredRole.trim(),
+        city: fields.city,
+        country: fields.country,
+        // Keep an originally stored preferred location when the
+        // optional city/country fields were never filled in.
+        preferredLocation: preferredLocation || editPost.preferred_location || "",
+        jobTypes: fields.jobTypes,
+        immediateStart: fields.immediate,
+        salaryExpectation: formatSalaryRange(fields),
+        videoFile: video,
+        onUploadProgress: reporter,
+        videoPreparation: prep.preparation,
+      });
+      if (error) return { ok: false as const, error };
+      return { ok: true as const, value: editPost.id };
+    }
     const { id, error } = await createFeedPost({
       caption: fields.caption.trim(),
       hashtags: fields.hashtags.trim(),
       city: fields.city || undefined,
       country: fields.country || undefined,
-      videoFile: video,
+      videoFile: video!,
       tag: "job-seeker",
       postKind: "open_to_work",
       desiredRole: fields.desiredRole.trim() || undefined,
@@ -353,7 +385,7 @@ const OpenToWorkForm = () => {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!video) return toast.error("Please add a video.");
+    if (!video && !editPost?.video_url) return toast.error("Please add a video.");
     if (!fields.caption.trim()) return toast.error("Add a short caption.");
     if (prep.status === "error") {
       return toast.error(
@@ -364,8 +396,8 @@ const OpenToWorkForm = () => {
     await upload.run((reporter) => performRef.current(reporter), {
       onSuccess: () => {
         clear();
-        toast.success(POST_VIDEO_SUCCESS);
-        navigate("/feed", { replace: true });
+        toast.success(video ? POST_VIDEO_SUCCESS : "Changes saved");
+        navigate(editPost ? `/post/${editPost.id}` : "/feed", { replace: true });
       },
     });
   };
@@ -381,7 +413,7 @@ const OpenToWorkForm = () => {
 
       {restoredFromDraft && <DraftRestoredBanner onClear={clear} />}
 
-      <VideoPicker file={video} onChange={setVideo} kind="open_to_work" disabled={submitting} />
+      <VideoPicker file={video} onChange={setVideo} existingVideoUrl={editPost?.video_url} kind="open_to_work" disabled={submitting} />
 
       <FormSection title="Caption">
         <Textarea
@@ -553,7 +585,7 @@ const OpenToWorkForm = () => {
         className="w-full py-3 bg-primary text-primary-foreground rounded-xl font-semibold text-sm hover:opacity-90 transition-opacity disabled:opacity-60 flex items-center justify-center gap-2"
       >
         {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-        {submitting ? "Posting..." : "Post Open to Work"}
+        {submitting ? (isEditing ? "Saving..." : "Posting...") : isEditing ? "Save changes" : "Post Open to Work"}
       </button>
     </form>
   );
@@ -567,23 +599,45 @@ interface CommunityFields {
 }
 const COMMUNITY_INITIAL: CommunityFields = { caption: "", hashtags: "" };
 
-const CommunityForm = ({ tag }: { tag: "job-seeker" | "hiring" }) => {
+const CommunityForm = ({
+  tag,
+  editPost,
+}: {
+  tag: "job-seeker" | "hiring";
+  editPost?: DbPostRow;
+}) => {
   const navigate = useNavigate();
+  const isEditing = !!editPost;
   const profileVisibilityNote = communityPostVisibilityCopy(tag === "hiring" ? "hiring" : "job_seeker");
   // Scope draft to tag so seeker/employer drafts don't collide on the same device.
   const { fields, setField, video, setVideo, clear, restoredFromDraft } =
-    usePostDraft<CommunityFields>(`community::${tag}`, COMMUNITY_INITIAL);
+    usePostDraft<CommunityFields>(
+      isEditing ? `community::edit::${editPost.id}` : `community::${tag}`,
+      editPost ? captionFieldsFromPost(editPost) : COMMUNITY_INITIAL,
+    );
   const upload = useVideoUpload<string>();
   const submitting = upload.isRunning;
   // Compression starts at pick time, while the form is filled in.
   const prep = useVideoPreparation(video);
 
   const performPost = async (reporter: UploadProgressReporter) => {
-    if (!video) return { ok: false as const, error: "Please add a video." };
+    if (!video && !editPost?.video_url) return { ok: false as const, error: "Please add a video." };
+    if (editPost) {
+      const { error } = await updateFeedPost(editPost.id, {
+        kind: "community",
+        caption: fields.caption.trim(),
+        hashtags: fields.hashtags.trim(),
+        videoFile: video,
+        onUploadProgress: reporter,
+        videoPreparation: prep.preparation,
+      });
+      if (error) return { ok: false as const, error };
+      return { ok: true as const, value: editPost.id };
+    }
     const { id, error } = await createFeedPost({
       caption: fields.caption.trim(),
       hashtags: fields.hashtags.trim(),
-      videoFile: video,
+      videoFile: video!,
       tag,
       postKind: "community",
       onUploadProgress: reporter,
@@ -597,7 +651,7 @@ const CommunityForm = ({ tag }: { tag: "job-seeker" | "hiring" }) => {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!video) return toast.error("Please add a video.");
+    if (!video && !editPost?.video_url) return toast.error("Please add a video.");
     if (!fields.caption.trim()) return toast.error("Add a short caption.");
     if (prep.status === "error") {
       return toast.error(
@@ -608,8 +662,8 @@ const CommunityForm = ({ tag }: { tag: "job-seeker" | "hiring" }) => {
     await upload.run((reporter) => performRef.current(reporter), {
       onSuccess: () => {
         clear();
-        toast.success(POST_VIDEO_SUCCESS);
-        navigate("/feed", { replace: true });
+        toast.success(video ? POST_VIDEO_SUCCESS : "Changes saved");
+        navigate(editPost ? `/post/${editPost.id}` : "/feed", { replace: true });
       },
     });
   };
@@ -623,6 +677,7 @@ const CommunityForm = ({ tag }: { tag: "job-seeker" | "hiring" }) => {
       <VideoPicker
         file={video}
         onChange={setVideo}
+        existingVideoUrl={editPost?.video_url}
         kind={tag === "hiring" ? "community_employer" : "community_job_seeker"}
         disabled={submitting}
       />
@@ -667,7 +722,7 @@ const CommunityForm = ({ tag }: { tag: "job-seeker" | "hiring" }) => {
         className="w-full py-3 bg-primary text-primary-foreground rounded-xl font-semibold text-sm hover:opacity-90 transition-opacity disabled:opacity-60 flex items-center justify-center gap-2"
       >
         {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-        {submitting ? "Posting..." : "Post to Community"}
+        {submitting ? (isEditing ? "Saving..." : "Posting...") : isEditing ? "Save changes" : "Post to Community"}
       </button>
     </form>
   );
@@ -1118,21 +1173,37 @@ const HiringForm = ({ editId }: { editId?: string }) => {
 interface WorkplaceFields { caption: string; hashtags: string; }
 const WORKPLACE_INITIAL: WorkplaceFields = { caption: "", hashtags: "" };
 
-const WorkplaceVideoForm = () => {
+const WorkplaceVideoForm = ({ editPost }: { editPost?: DbPostRow }) => {
   const navigate = useNavigate();
+  const isEditing = !!editPost;
   const { fields, setField, video, setVideo, clear, restoredFromDraft } =
-    usePostDraft<WorkplaceFields>("workplace", WORKPLACE_INITIAL);
+    usePostDraft<WorkplaceFields>(
+      isEditing ? `workplace::edit::${editPost.id}` : "workplace",
+      editPost ? captionFieldsFromPost(editPost) : WORKPLACE_INITIAL,
+    );
   const upload = useVideoUpload<string>();
   const submitting = upload.isRunning;
   // Compression starts at pick time, while the form is filled in.
   const prep = useVideoPreparation(video);
 
   const performPost = async (reporter: UploadProgressReporter) => {
-    if (!video) return { ok: false as const, error: "Please add a video." };
+    if (!video && !editPost?.video_url) return { ok: false as const, error: "Please add a video." };
+    if (editPost) {
+      const { error } = await updateFeedPost(editPost.id, {
+        kind: "workplace",
+        caption: fields.caption.trim(),
+        hashtags: fields.hashtags.trim(),
+        videoFile: video,
+        onUploadProgress: reporter,
+        videoPreparation: prep.preparation,
+      });
+      if (error) return { ok: false as const, error };
+      return { ok: true as const, value: editPost.id };
+    }
     const { id, error } = await createWorkplaceVideo({
       caption: fields.caption.trim(),
       hashtags: fields.hashtags.trim(),
-      videoFile: video,
+      videoFile: video!,
       onUploadProgress: reporter,
       videoPreparation: prep.preparation,
     });
@@ -1144,7 +1215,7 @@ const WorkplaceVideoForm = () => {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!video) return toast.error("Please add a video.");
+    if (!video && !editPost?.video_url) return toast.error("Please add a video.");
     if (!fields.caption.trim()) return toast.error("Add a short caption.");
     if (prep.status === "error") {
       return toast.error(
@@ -1155,8 +1226,8 @@ const WorkplaceVideoForm = () => {
     await upload.run((reporter) => performRef.current(reporter), {
       onSuccess: () => {
         clear();
-        toast.success(POST_VIDEO_SUCCESS);
-        navigate("/profile");
+        toast.success(video ? POST_VIDEO_SUCCESS : "Changes saved");
+        navigate(editPost ? `/post/${editPost.id}` : "/profile");
       },
     });
   };
@@ -1172,7 +1243,7 @@ const WorkplaceVideoForm = () => {
 
       {restoredFromDraft && <DraftRestoredBanner onClear={clear} />}
 
-      <VideoPicker file={video} onChange={setVideo} kind="workplace" disabled={submitting} />
+      <VideoPicker file={video} onChange={setVideo} existingVideoUrl={editPost?.video_url} kind="workplace" disabled={submitting} />
 
       <FormSection title="Caption">
         <Textarea
@@ -1214,7 +1285,7 @@ const WorkplaceVideoForm = () => {
         className="w-full py-3 bg-primary text-primary-foreground rounded-xl font-semibold text-sm hover:opacity-90 transition-opacity disabled:opacity-60 flex items-center justify-center gap-2"
       >
         {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Building2 className="w-4 h-4" />}
-        {submitting ? "Posting..." : "Post Workplace Video"}
+        {submitting ? (isEditing ? "Saving..." : "Posting...") : isEditing ? "Save changes" : "Post Workplace Video"}
       </button>
     </form>
   );
@@ -1230,9 +1301,41 @@ const UploadPage = () => {
   // While mode is loading, default to seeker tabs but don't gate the whole
   // page on a spinner — that previously caused the form tree to mount AFTER
   // the user might have already started typing, throwing away their input.
-  const isHiring = mode === "hiring" || !!editId;
+  const isHiring = mode === "hiring";
   const [tab, setTab] = useState<string>(isHiring ? "hiring" : "open_to_work");
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(2);
+  const [editPost, setEditPost] = useState<DbPostRow | null>(null);
+  const [editLoading, setEditLoading] = useState(!!editId);
+  const [editError, setEditError] = useState<string | null>(null);
+  const editKind = editPost ? editablePostKind(editPost) : null;
+  const editHeading = editKind ? editPostHeading(editKind) : null;
+
+  // An edit link must open the form for the post's real kind.
+  // Workplace/community/open-to-work posts used to fall into the
+  // job form, which then blocked saving on job-only location.
+  useEffect(() => {
+    if (!editId) {
+      setEditPost(null);
+      setEditLoading(false);
+      setEditError(null);
+      return;
+    }
+    let cancelled = false;
+    setEditLoading(true);
+    setEditError(null);
+    void fetchPostById(editId).then((post) => {
+      if (cancelled) return;
+      setEditLoading(false);
+      if (!post) {
+        setEditError("Post not found. It may have been deleted.");
+        return;
+      }
+      setEditPost(post);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [editId]);
 
   const handleTabChange = (value: string) => {
     setTab(value);
@@ -1241,10 +1344,7 @@ const UploadPage = () => {
 
   useEffect(() => {
     if (modeLoading) return;
-    if (editId) {
-      setTab("hiring");
-      return;
-    }
+    if (editId) return;
     if (tabParam && isUploadTabForMode(tabParam, isHiring)) {
       setTab(tabParam);
       return;
@@ -1265,11 +1365,11 @@ const UploadPage = () => {
     <Layout>
       <div className="container pt-8 pb-28 lg:pb-8 max-w-2xl">
         <h1 className="text-3xl font-heading font-bold text-foreground">
-          {editId ? "Edit job" : "Create a post"}
+          {editId ? editHeading?.title ?? "Edit post" : "Create a post"}
         </h1>
         <p className="text-muted-foreground mt-1 mb-6">
           {editId
-            ? "Update your job post details."
+            ? editHeading?.subtitle ?? "Loading your post..."
             : isHiring
             ? "Post a job, share workplace videos, or connect with the community."
             : "Tell employers you're open to work, or share with the community."}
@@ -1277,6 +1377,28 @@ const UploadPage = () => {
 
         <UploadStepIndicator currentStep={wizardStep} />
 
+        {editId ? (
+          editLoading ? (
+            <div className="flex justify-center py-20">
+              <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+            </div>
+          ) : editError || !editPost || !editKind ? (
+            <div className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">
+              {editError ?? "Post not found. It may have been deleted."}
+            </div>
+          ) : editKind === "hiring" ? (
+            <HiringForm editId={editId} />
+          ) : editKind === "workplace" ? (
+            <WorkplaceVideoForm editPost={editPost} />
+          ) : editKind === "open_to_work" ? (
+            <OpenToWorkForm editPost={editPost} />
+          ) : (
+            <CommunityForm
+              tag={editPost.tag === "hiring" ? "hiring" : "job-seeker"}
+              editPost={editPost}
+            />
+          )
+        ) : (
         <Tabs value={tab} onValueChange={handleTabChange} className="w-full">
           <TabsList className={`grid ${isHiring ? "grid-cols-3" : "grid-cols-2"} w-full mb-6 bg-muted p-1 gap-1`}>
             {isHiring ? (
@@ -1332,6 +1454,7 @@ const UploadPage = () => {
             </>
           )}
         </Tabs>
+        )}
       </div>
     </Layout>
   );
