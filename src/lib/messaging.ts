@@ -327,7 +327,7 @@ export function useUnreadMessageCount(roleContext?: UserMode | null) {
       setCount(
         countUnreadForMode(
           ids,
-          (convs ?? []).map((c) => ({ ...c, initiatorId: initiators.get(c.id) ?? null })),
+          ((convs ?? []) as ConversationRow[]).map((c) => ({ ...c, initiatorId: initiators.get(c.id) ?? null })),
           uid,
           mode,
         ),
@@ -411,7 +411,7 @@ export function useConversations(activeMode?: UserMode | null) {
       .filter((c) => !c.user1_mode && !c.user2_mode)
       .map((c) => c.id);
     const initiators = await fetchConversationInitiators(legacyIds);
-    const visible = (convs ?? []).filter((c) => {
+    const visible = ((convs ?? []) as ConversationRow[]).filter((c) => {
       if (!conversationVisibleInMode(c, uid, mode, initiators.get(c.id) ?? null)) {
         return false;
       }
@@ -481,7 +481,7 @@ export function useConversations(activeMode?: UserMode | null) {
         lastMessage: c.last_message,
         lastMessageAt: c.last_message_at,
         unreadCount: unreadMap.get(c.id) ?? 0,
-        role_context: c.role_context ?? myMode,
+        role_context: (c.role_context as UserMode) ?? myMode,
         myMode,
         otherMode,
       };
