@@ -108,4 +108,72 @@ describe("icon generation", () => {
     const script = read("scripts/generate-icons.mjs");
     expect(script).toContain("icon-maskable-512.png");
   });
+
+  it("uses the final sign-in logo paths in favicon.svg and Logo.tsx", () => {
+    // Muhammad finalised the sign-in page mark on 2026-12-27: navy
+    // rounded square, white R, orange play triangle inside the R
+    // bowl ending at the bowl edge. The older raster logo had the
+    // triangle sticking out past the R; these exact paths are the
+    // guard against it coming back.
+    const rPath =
+      "M14 34V14h9.5c4.2 0 7 2.8 7 6.8 0 3.2-1.8 5.4-4.6 6.2L31 34h-4.2l-4.8-6.4H18.2V34H14zm4.2-10.2h5c2 0 3.2-1.1 3.2-2.8 0-1.8-1.2-2.8-3.2-2.8h-5v5.6z";
+    const playPath = "M23.5 17l7 4-7 4v-8z";
+    const favicon = read("public/favicon.svg");
+    const logo = read("src/components/Logo.tsx");
+    for (const source of [favicon, logo]) {
+      expect(source).toContain(rPath);
+      expect(source).toContain(playPath);
+    }
+    expect(favicon).toContain('fill="#1a2744"');
+    expect(favicon).toContain('fill="#f5a623"');
+  });
+
+  it("ships raster icons at the sizes the manifest and pages promise", () => {
+    const pngSize = (relative: string) => {
+      const buf = readFileSync(join(root, relative));
+      // PNG IHDR: width and height are big-endian uint32 at 16/20.
+      return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+    };
+    expect(pngSize("public/favicon-32.png")).toEqual({ width: 32, height: 32 });
+    expect(pngSize("public/favicon-48.png")).toEqual({ width: 48, height: 48 });
+    expect(pngSize("public/apple-touch-icon.png")).toEqual({
+      width: 180,
+      height: 180,
+    });
+    expect(pngSize("public/icon-192.png")).toEqual({ width: 192, height: 192 });
+    expect(pngSize("public/icon-512.png")).toEqual({ width: 512, height: 512 });
+    expect(pngSize("public/reelcruiter-logo.png")).toEqual({
+      width: 512,
+      height: 512,
+    });
+    expect(pngSize("src/assets/reelcruiter-logo.png")).toEqual({
+      width: 1254,
+      height: 1254,
+    });
+  });
+
+  it("regenerates every raster logo from favicon.svg at build time", () => {
+    const script = read("scripts/generate-icons.mjs");
+    expect(script).toContain('"favicon.svg"');
+    for (const name of [
+      "favicon-32.png",
+      "favicon-48.png",
+      "apple-touch-icon.png",
+      "icon-192.png",
+      "icon-512.png",
+      "icon-maskable-512.png",
+      "reelcruiter-logo.png",
+      "favicon.ico",
+    ]) {
+      expect(script).toContain(name);
+    }
+    // Apple touch icon stays opaque for the iOS home screen.
+    expect(script).toContain("flatten");
+  });
+
+  it("bumps the service worker caches so installed apps refresh icons", () => {
+    const sw = read("public/sw.js");
+    expect(sw).toContain('const SHELL_CACHE = "reelcruiter-shell-v3"');
+    expect(sw).toContain('const ASSET_CACHE = "reelcruiter-assets-v3"');
+  });
 });
