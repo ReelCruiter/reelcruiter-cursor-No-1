@@ -1,4 +1,5 @@
 import LegalLayout from "@/components/LegalLayout";
+import { FOUNDER_STORY_SHORT } from "@/lib/landingContent";
 
 export default function About() {
   return (
@@ -15,6 +16,13 @@ export default function About() {
       <p>
         The platform is free for job seekers and employers. No app download is required. Everything
         works in your mobile browser.
+      </p>
+      <h2>{FOUNDER_STORY_SHORT.heading}</h2>
+      {FOUNDER_STORY_SHORT.paragraphs.map((paragraph) => (
+        <p key={paragraph}>{paragraph}</p>
+      ))}
+      <p>
+        <strong>{FOUNDER_STORY_SHORT.signoff}</strong>
       </p>
     </LegalLayout>
   );

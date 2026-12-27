@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   EXAMPLE_VIDEO_LABEL,
+  FOUNDER_STORY_SHORT,
+  REELCRUITER_CORE_LINE,
   LANDING_DEMOS,
   LANDING_FAQS,
   LANDING_HERO,
@@ -10,6 +12,7 @@ import {
   LANDING_STEPS,
   countWords,
   landingCopyStrings,
+  landingVisibleWordCount,
   landingWordCount,
 } from "./landingContent";
 
@@ -93,21 +96,38 @@ describe("landing content (Step 3.5)", () => {
   });
 
   it("carries the approved founder story and time-saving final CTA", () => {
-    // Expanded 2026-12-26: Muhammad said the short version did not
-    // explain the story. Specifics must stay: London manager who
-    // hired people, then job seeker refused after a pressured
-    // interview, then video before interview.
-    const story = LANDING_FOUNDER_STORY.paragraphs.join(" ");
-    expect(story).toContain("ten years in London");
+    // Rewritten with Muhammad 2026-12-27: generic hospitality in
+    // London (no former employer identity), no current job label,
+    // corrected logic (he only understood his own rejections
+    // later), and the fair point that neither side is to blame.
+    const visible = LANDING_FOUNDER_STORY.visibleParagraphs.join(" ");
+    const more = LANDING_FOUNDER_STORY.moreParagraphs.join(" ");
+    const story = `${visible} ${more}`;
+    expect(story).toContain("ten years, I worked in hospitality in London");
     expect(story).toContain("HR and Operations Manager");
-    expect(story).toContain("I hired many people");
-    expect(story).toContain("moved to Amsterdam and looked for work myself");
-    expect(story).toContain("hotel shift manager job");
+    expect(story).toContain("I hired people");
+    expect(story).toContain("I did not see it then");
+    expect(story).toContain("never showed up for work");
+    expect(story).toContain("not really their mistake either");
+    expect(story).toContain("short-staffed, everyone is rushed");
+    expect(story).toContain("moved to Amsterdam and had to start again");
     expect(story).toContain("instead of being myself");
     expect(story).toContain("they refused me");
-    expect(story).toContain("A CV can hide a good person");
-    expect(story).toContain("before any interview");
-    expect(story).toContain("one nervous interview does not hide a good hire");
+    expect(story).toContain("That is why Reelcruiter is important");
+    expect(story).toContain("not always someone’s mistake");
+    expect(story).toContain("too little real information");
+    expect(story).toContain("decision stays human");
+    // Identity and job-label rules Muhammad set 2026-12-27.
+    expect(story).not.toMatch(/bakery|cafe|café/i);
+    expect(story).not.toMatch(/warehouse/i);
+    expect(story).toContain("I work full time and build Reelcruiter in my free time");
+    // Only about the first quarter shows before Read more.
+    const visibleWords = countWords(visible);
+    const storyWords = countWords(story);
+    expect(visibleWords / storyWords).toBeGreaterThan(0.2);
+    expect(visibleWords / storyWords).toBeLessThan(0.32);
+    expect(LANDING_FOUNDER_STORY.readMoreLabel).toBe("Read more");
+    expect(LANDING_FOUNDER_STORY.readLessLabel).toBe("Read less");
     expect(LANDING_FOUNDER_STORY.signoff).toBe("Muhammad Abbas, Founder of Reelcruiter");
     expect(LANDING_FINAL_CTA.headline).toBe("Save time on both sides.");
     expect(LANDING_FINAL_CTA.line).toContain("may not need multiple interviews");
@@ -115,6 +135,29 @@ describe("landing content (Step 3.5)", () => {
     expect(byQ["Why video?"]).toContain("Reelcruiter keeps the decision human.");
     expect(byQ["Can I share my profile?"]).toContain("any platform");
     expect(byQ["Can I share my profile?"]).not.toMatch(/sign up/i);
+  });
+
+  it("short core story for About carries the same core as the landing", () => {
+    // Muhammad 2026-12-27: same core everywhere, length suited to
+    // the place. About gets the short version, other brief places
+    // get the one line. Welcome email stays story-free by rule.
+    const short = FOUNDER_STORY_SHORT.paragraphs.join(" ");
+    expect(short).toContain("ten years");
+    expect(short).toContain("hospitality in London");
+    expect(short).toContain("better-looking CV");
+    expect(short).toContain("short-staffed");
+    expect(short).toContain("never showed up");
+    expect(short).toContain("moved to Amsterdam");
+    expect(short).toContain("probably let good people go");
+    expect(short).toContain("not always anyone’s mistake");
+    expect(short).toContain("too little real information");
+    expect(short).toContain("their workplace, and their team");
+    expect(short).toContain("real person and the real place");
+    expect(short).toContain("decision stays human");
+    expect(short).not.toMatch(/bakery|cafe|café|warehouse/i);
+    expect(FOUNDER_STORY_SHORT.signoff).toBe("Muhammad Abbas, Founder of Reelcruiter");
+    expect(REELCRUITER_CORE_LINE).toContain("more than a CV and one interview");
+    expect(countWords(short)).toBeLessThan(220);
   });
 
   it("employer demo caption matches the employer video", () => {
@@ -127,20 +170,23 @@ describe("landing content (Step 3.5)", () => {
     );
   });
 
-  it("keeps total landing copy short (spec: cut text by at least half)", () => {
-    // The pre-3.5 page carried several hundred words of body copy
-    // (problem cards, benefit lists, testimonials, 6 FAQs).
-    // 2026-12-26 approved official wording adds Why video and
-    // share-profile FAQs plus the founder story block. Later that
-    // day Muhammad asked for the founder story expanded because
-    // people did not get it, adding about 90 words. Still far
-    // below the pre-3.5 page.
-    expect(landingWordCount()).toBeLessThanOrEqual(430);
+  it("keeps the landing copy a visitor sees first short", () => {
+    // The founder story is long by Muhammad's choice 2026-12-27,
+    // but only about a quarter of it shows before Read more, so
+    // the page a visitor first sees stays close to the old size.
+    expect(landingVisibleWordCount()).toBeLessThanOrEqual(480);
+    // Full copy including the expanded story stays bounded too.
+    expect(landingWordCount()).toBeLessThanOrEqual(1000);
   });
 
   it("contains no invented stats or testimonial-style claims", () => {
     const all = landingCopyStrings().join(" ");
-    expect(all).not.toMatch(/\d+\s*%/);
+    // The only percentages allowed are the two checked, sourced
+    // figures in the founder story, with sources named on page.
+    const percentages = all.match(/\d+\s*%/g) ?? [];
+    expect(percentages).toEqual(["46%", "88%"]);
+    expect(all).toContain("Leadership IQ");
+    expect(all).toContain("Harvard Business School and Accenture");
     expect(all).not.toMatch(/\b(thousands|millions|hundreds of)\b/i);
     expect(all).not.toMatch(/"/);
   });
