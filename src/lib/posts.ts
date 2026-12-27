@@ -30,6 +30,7 @@ import {
   type VideoPreparationHandle,
 } from "@/lib/videoPreparation";
 import type { UploadProgressReporter } from "@/lib/videoUploadProgress";
+import { buildFeedPostUpdate, type FeedPostUpdateInput } from "@/lib/postEdit";
 
 export interface CreatePostInput {
   tag: "job-seeker" | "hiring";
@@ -1057,6 +1058,49 @@ export async function updatePost(
     delete updates.expires_at;
     ({ error } = await supabase.from("posts").update(updates as any).eq("id", id));
   }
+  if (!error) input.onUploadProgress?.completeStage();
+  return { error: error?.message || null };
+}
+export interface UpdateFeedPostInput extends FeedPostUpdateInput {
+  videoFile?: File | null;
+  onUploadProgress?: UploadProgressReporter;
+  videoPreparation?: VideoPreparationHandle | null;
+}
+
+/**
+ * Edit a workplace/community/open-to-work post in place.
+ * Unlike updatePost (jobs), this never writes job title fields,
+ * category, pay, openings, deadline, address, or a required
+ * location, so an old workplace post with no city/country can
+ * have its caption edited and video replaced without the job
+ * form blocking on "Please add a location."
+ */
+export async function updateFeedPost(
+  id: string,
+  input: UpdateFeedPostInput,
+): Promise<{ error: string | null }> {
+  const userId = await resolveFreshUserId();
+  if (!userId) return { error: "You must be signed in to update a post." };
+  if (!input.caption.trim()) return { error: "Add a short caption." };
+
+  const updates = buildFeedPostUpdate(input);
+  if (input.videoFile) {
+    const upload = await uploadPostVideoWithThumbnail(
+      input.videoFile,
+      userId,
+      input.onUploadProgress,
+      input.videoPreparation,
+    );
+    if (upload.error || !upload.videoUrl) {
+      return { error: upload.error || "Video upload failed" };
+    }
+    updates.video_url = upload.videoUrl;
+    updates.thumbnail_url = upload.thumbnailUrl;
+  } else {
+    input.onUploadProgress?.setStage("finishing");
+  }
+
+  const { error } = await supabase.from("posts").update(updates as never).eq("id", id);
   if (!error) input.onUploadProgress?.completeStage();
   return { error: error?.message || null };
 }
