@@ -18,6 +18,9 @@ import {
   lastDaysSeries,
   matchesSearch,
   mergeAdminUsers,
+  adminTabCount,
+  postVideoUserIdsFromRows,
+  userVideoLabel,
   payLabel,
   reportReasonLabel,
   toCsv,
@@ -152,6 +155,7 @@ export default function Admin() {
   const [myPerms, setMyPerms] = useState<Record<AdminPermission, boolean>>(
     () => defaultPermissions("owner"));
   const [adminRows, setAdminRows] = useState<Row[]>([]);
+  const [postVideoUserIds, setPostVideoUserIds] = useState<Set<string>>(new Set());
   const [roleDraft, setRoleDraft] = useState<Record<string, {
     role: AdminRole; permissions: PermissionMap; expires: string;
   }>>({});
@@ -162,7 +166,7 @@ export default function Admin() {
 
   const load = useCallback(async () => {
     const jobsOnly = kindOrFilter("hiring");
-    const [profiles, auth, statsRes, jobsRes, appsRes, reportsRes, supportRes, contactRes, auditRes] =
+    const [profiles, auth, statsRes, jobsRes, appsRes, reportsRes, supportRes, contactRes, auditRes, postVideosRes] =
       await Promise.all([
         (async (): Promise<Loaded<Row[]>> => {
           const rpc = await db.rpc("admin_profiles_overview");
@@ -187,6 +191,7 @@ export default function Admin() {
         list("contact_inquiries",
           "id,name,email,subject,message,status,admin_notes,replied_at,created_at"),
         list("admin_audit_log", "id,admin_user_id,action,target_type,target_id,details,created_at"),
+        list("posts", "id,user_id,video_url,post_kind,created_at"),
       ]);
     setUsers(mergeAdminUsers(profiles.value, auth.data ?? []));
     setStats(statsRes.data ?? {});
@@ -198,6 +203,7 @@ export default function Admin() {
       ...contactRes.value.map((m): Row => ({ ...m, kind: "contact_inquiries" })),
     ].sort((a, b) => +new Date(b.created_at) - +new Date(a.created_at)));
     setAudit(auditRes.value);
+    setPostVideoUserIds(postVideoUserIdsFromRows(postVideosRes.value));
     const mine = await db.rpc("admin_my_permissions");
     if (!mine.error && mine.data) {
       const role = (mine.data.role ?? "admin") as AdminRole;
@@ -446,7 +452,7 @@ export default function Admin() {
               : t.id === "support" ? openSupport.length
               : t.id === "jobs" ? jobs.length
               : t.id === "applications" ? apps.length
-              : t.id === "admins" ? users.filter((u) => u.is_admin).length
+              : t.id === "admins" ? adminTabCount(adminRows)
               : null;
             return (
               <Button
@@ -594,7 +600,7 @@ export default function Admin() {
                       <div className="text-muted-foreground">
                         Joined {formatDate(u.created_at)} · Last sign in {formatDateTime(u.lastSignInAt)}
                         {u.resume_url ? " · Has CV" : " · No CV"}
-                        {u.intro_video_url ? " · Has video" : " · No video"}
+                        {` · ${userVideoLabel(u, postVideoUserIds)}`}
                       </div>
                     </div>
                   </div>

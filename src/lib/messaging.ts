@@ -11,6 +11,7 @@ import { canUseEmployerFeature, employerChatReplyAllowed } from "@/lib/entitleme
 import { recordEmployerUsage } from "@/lib/employerUsage";
 import { hasActiveApplication } from "@/lib/profileFields";
 import { friendlySpamError } from "@/lib/spamLimits";
+import { extractChatAttachmentRef } from "@/lib/chatAttachmentRef";
 import {
   isVideoFile,
   prepareVideoAttachment,
@@ -18,6 +19,7 @@ import {
 } from "@/lib/videoUpload";
 
 const CHAT_BUCKET = "chat-attachments";
+export { extractChatAttachmentRef };
 const SIGNED_TTL_SECONDS = 60 * 60; // 1 hour
 
 /**
@@ -26,32 +28,29 @@ const SIGNED_TTL_SECONDS = 60 * 60; // 1 hour
  * input if it already looks like a path.
  */
 export function extractChatAttachmentPath(urlOrPath: string): string | null {
-  if (!urlOrPath) return null;
-  if (!urlOrPath.includes("://")) return urlOrPath.replace(/^\/+/, "");
-  try {
-    const u = new URL(urlOrPath);
-    const m = u.pathname.match(
-      /\/storage\/v1\/object\/(?:public|sign|authenticated)\/([^/]+)\/(.+)$/
-    );
-    if (!m || m[1] !== CHAT_BUCKET) return null;
-    return decodeURIComponent(m[2]);
-  } catch {
-    return null;
-  }
+  return extractChatAttachmentRef(urlOrPath)?.path ?? null;
 }
+
 
 /**
  * Generate a fresh signed URL for a chat attachment. Falls back to the
  * original URL if we can't parse a storage path (e.g. external link).
  */
 export async function getChatAttachmentUrl(urlOrPath: string): Promise<string> {
-  const path = extractChatAttachmentPath(urlOrPath);
-  if (!path) return urlOrPath;
-  const { data, error } = await supabase.storage
-    .from(CHAT_BUCKET)
-    .createSignedUrl(path, SIGNED_TTL_SECONDS);
-  if (error || !data?.signedUrl) return urlOrPath;
-  return data.signedUrl;
+  const ref = extractChatAttachmentRef(urlOrPath);
+  if (!ref) return urlOrPath;
+  // Legacy attachments may live in another bucket (for example
+  // post-videos): sign in the bucket the stored URL names first,
+  // then the chat bucket. If neither signs, throw so the UI shows
+  // a clear unavailable state instead of a broken raw path.
+  const buckets = [...new Set([ref.bucket, CHAT_BUCKET])];
+  for (const bucket of buckets) {
+    const { data, error } = await supabase.storage
+      .from(bucket)
+      .createSignedUrl(ref.path, SIGNED_TTL_SECONDS);
+    if (!error && data?.signedUrl) return data.signedUrl;
+  }
+  throw new Error("attachment unavailable");
 }
 
 export interface ChatMessage {

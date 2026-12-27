@@ -266,6 +266,20 @@ export function isExpiringJobPost(post: Pick<VideoPost, "tag" | "postKind">): bo
   return post.tag === "hiring" || post.postKind === "hiring";
 }
 
+/** Own posts are hidden, except your own job on the seeker side. */
+export function isOwnPostHiddenFromFeed(
+  post: Pick<VideoPost, "userId" | "tag" | "postKind">,
+  userId: string | null,
+  isHiring: boolean,
+): boolean {
+  if (!userId || post.userId !== userId) return false;
+  // Same account, seeker side: show your employer job so the feed
+  // is not confusingly empty. The card shows Manage Job, never
+  // Apply, for your own job.
+  if (!isHiring && postKindOf(post) === "hiring") return false;
+  return true;
+}
+
 /**
  * The exact pre-pagination Feed pipeline over an in-memory list:
  * drop hidden and own posts, drop expired hiring jobs, apply the
@@ -288,7 +302,7 @@ export function filterFeedPostsClient(
   const kinds = segmentKinds(input.isHiring, input.segment);
   const tokens = tokeniseQuery(input.search);
   const visible = dedupePostsById(
-    posts.filter((p) => !p.hiddenFromFeed && p.userId !== input.userId)
+    posts.filter((p) => !p.hiddenFromFeed && !isOwnPostHiddenFromFeed(p, input.userId, input.isHiring))
   ).filter((p) => {
     if (!kinds.has(postKindOf(p))) return false;
     if (!isExpiringJobPost(p)) return true;

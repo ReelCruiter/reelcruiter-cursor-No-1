@@ -53,7 +53,8 @@ import { useUserMode } from "@/lib/userMode";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import UploadStepIndicator from "@/components/UploadStepIndicator";
 import VideoRecorderDialog from "@/components/VideoRecorderDialog";
-import { usePostDraft } from "@/lib/postDrafts";
+import { clearStoredDraft, usePostDraft } from "@/lib/postDrafts";
+import { getCurrentUserId } from "@/lib/authCache";
 import { asVideoFile, checkVideoDuration, VIDEO_DURATION_HINT } from "@/lib/videoUpload";
 import { POST_VIDEO_SUCCESS, type UploadProgressReporter } from "@/lib/videoUploadProgress";
 import { useVideoUpload } from "@/lib/useVideoUpload";
@@ -845,7 +846,20 @@ const HiringForm = ({ editId }: { editId?: string }) => {
 
     await upload.run((reporter) => performRef.current(reporter), {
       onSuccess: () => {
-        if (!isEditing) clear();
+        clear();
+        // Editing must never seed a duplicate create draft: if a
+        // stored create draft is this same job, remove it too.
+        if (isEditing) {
+          try {
+            const raw = localStorage.getItem(
+              `hr_draft_v1::${getCurrentUserId() ?? "anon"}::hiring`,
+            ) || localStorage.getItem("hr_draft_v1::anon::hiring");
+            const stored = raw ? JSON.parse(raw) : null;
+            if (stored?.jobTitle?.trim() === fields.jobTitle.trim()) {
+              clearStoredDraft("hiring");
+            }
+          } catch { /* best effort */ }
+        }
         toast.success(video ? POST_VIDEO_SUCCESS : "Changes saved");
         navigate("/my-jobs");
       },

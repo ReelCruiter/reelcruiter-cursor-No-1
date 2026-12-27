@@ -4,6 +4,7 @@ import EmptyState from "@/components/EmptyState";
 import { FeedSkeleton } from "@/components/skeletons/FeedSkeleton";
 import { jobTypes, jobTypeLabels } from "@/lib/models";
 import { withoutPosts } from "@/lib/feedCards";
+import { isOwnPostHiddenFromFeed } from "@/lib/feedData";
 import { countries } from "@/lib/locations";
 import { useCitiesForCountry } from "@/lib/useCitiesForCountry";
 import { jobCategories } from "@/lib/categories";
@@ -322,8 +323,8 @@ const Feed = () => {
   // which the store may hold for the Profile page. Order is
   // already priority kind first, then newest first.
   const filtered = useMemo(
-    () => allPosts.filter((p) => !p.hiddenFromFeed && p.userId !== userId),
-    [allPosts, userId]
+    () => allPosts.filter((p) => !p.hiddenFromFeed && !isOwnPostHiddenFromFeed(p, userId, isHiring)),
+    [allPosts, userId, isHiring]
   );
 
   // Search mode reveals matches in pages of 20; browse mode
@@ -345,13 +346,14 @@ const Feed = () => {
     const myCountry = myProfile.country?.toLowerCase();
     if (!myCity && !myCountry) return [];
     return filtered
+      .filter((p) => p.userId !== userId)
       .filter((p) => {
         const c = p.location.city?.toLowerCase();
         const co = p.location.country?.toLowerCase();
         return (myCity && c === myCity) || (myCountry && co === myCountry);
       })
       .slice(0, 3);
-  }, [filtered, myProfile.city, myProfile.country, isHiring]);
+  }, [filtered, myProfile.city, myProfile.country, isHiring, userId]);
 
   // Step 3.1: recommended posts are shown in their own section, so the
   // main list below excludes them: no card ever appears twice.

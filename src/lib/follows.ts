@@ -43,6 +43,7 @@ export const useFollow = (targetUserId: string | null | undefined) => {
   const [isFollowing, setIsFollowing] = useState(false);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [countsReady, setCountsReady] = useState(false);
 
   const refresh = useCallback(async () => {
     if (!targetUserId) return;
@@ -59,6 +60,7 @@ export const useFollow = (targetUserId: string | null | undefined) => {
     ]);
     setFollowers(followerCount ?? 0);
     setFollowing(followingCount ?? 0);
+    setCountsReady(true);
     setCurrentUserId(uid);
     if (uid && uid !== targetUserId) {
       const { data } = await supabase
@@ -153,6 +155,7 @@ export const useFollow = (targetUserId: string | null | undefined) => {
   return {
     followers,
     following,
+    countsReady,
     isFollowing,
     currentUserId,
     loading,
