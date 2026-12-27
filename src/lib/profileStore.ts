@@ -12,7 +12,7 @@ import {
 import { emptyExperiences as mockExperiences, emptyPosts as mockPosts } from "./models";
 import type { Experience, VideoPost } from "./models";
 import { supabase } from "@/integrations/supabase/client";
-import { awaitCurrentUserId, getCurrentUser } from "@/lib/authCache";
+import { awaitCurrentUserId, getCurrentUser, resolveFreshUserId } from "@/lib/authCache";
 import {
   dbRowToVideoPost,
   fetchAuthorMeta,
@@ -294,7 +294,11 @@ export async function uploadPreparedIntroVideo(
     return { url: "", error: VIDEO_TOO_LARGE_MESSAGE };
   }
   reportUploadStage(reporter, file.size);
-  const path = `${userId}/intro/${Date.now()}.${preparedVideoExtension(file)}`;
+  // Live session owns the storage path (RLS: first folder = auth.uid()).
+  const ownerId = await resolveFreshUserId();
+  if (!ownerId) return { url: "", error: "You must be signed in to upload a video." };
+  void userId;
+  const path = `${ownerId}/intro/${Date.now()}.${preparedVideoExtension(file)}`;
   const contentType = baseVideoMimeType(file.type);
   const upload =
     deps.upload ??

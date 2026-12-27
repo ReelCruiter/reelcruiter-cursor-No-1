@@ -8,7 +8,7 @@ vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     auth: {
       getUser: async () => ({ data: { user: null } }),
-      getSession: async () => ({ data: { session: null } }),
+      getSession: async () => ({ data: { session: { user: { id: "user-1" } } } }),
       onAuthStateChange: () => ({
         data: { subscription: { unsubscribe: () => {} } },
       }),

@@ -8,7 +8,7 @@ vi.mock("@/integrations/supabase/client", () => ({
     },
     from: () => ({}),
     auth: {
-      getSession: async () => ({ data: { session: null } }),
+      getSession: async () => ({ data: { session: { user: { id: "user-1" } } } }),
       onAuthStateChange: () => ({
         data: { subscription: { unsubscribe: () => {} } },
       }),
@@ -51,6 +51,18 @@ describe("prepared video storage metadata", () => {
       { contentType: string },
     ];
     expect(opts.contentType).toBe("video/mp4");
+  });
+
+  it("uses the live session owner folder, not a stale caller id", async () => {
+    // Regression 2026-12-27: after switching accounts in one browser,
+    // a stale cached id built the storage path while the token belonged
+    // to the new account, so RLS rejected every video upload.
+    const file = makeFile(1024, "clip.mp4", "video/mp4");
+    const result = await uploadPostVideo(file, "stale-other-user");
+    expect(result.error).toBeNull();
+    expect(result.url?.startsWith("user-1/")).toBe(true);
+    const [path] = uploadMock.mock.calls[0] as unknown as [string];
+    expect(path.startsWith("user-1/")).toBe(true);
   });
 
   it("experience videos use the same storage metadata", async () => {
