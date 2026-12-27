@@ -86,10 +86,17 @@ export function normalizeYearMonth(value: string | null | undefined): string {
   return toYearMonth(year, month);
 }
 
-/** "Jan 2023" for display; falls back to the raw text when unreadable. */
+/**
+ * "Jan 2023" for display. Year-only values stay year-only ("2022",
+ * never "undefined 2022" or an invented January), and unreadable
+ * values show nothing instead of raw junk like "undefined".
+ */
 export function formatMonthYear(value: string | null | undefined): string {
-  const { year, month } = parseYearMonth(value);
-  if (!year || !month) return (value ?? "").trim();
+  const text = (value ?? "").trim();
+  if (!text || /^(undefined|null|nan)$/i.test(text)) return "";
+  if (/^\d{4}$/.test(text) && valid(Number(text), 1)) return text;
+  const { year, month } = parseYearMonth(text);
+  if (!year || !month) return "";
   return `${MONTH_SHORT[Number(month) - 1]} ${year}`;
 }
 

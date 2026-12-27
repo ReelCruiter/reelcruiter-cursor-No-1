@@ -20,6 +20,7 @@ import { useSavedJobs } from "@/lib/savedJobs";
 import { fetchReceivedApplicationsCount, jobListingStatus } from "@/lib/applications";
 import { brandPostForEmployer, employerProfileByline } from "@/lib/posts";
 import type { Experience } from "@/lib/models";
+import { postKindOf } from "@/lib/feedCards";
 import { toast } from "sonner";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { useUserMode } from "@/lib/userMode";
@@ -31,7 +32,7 @@ import { PROFILE_INTRO_VIDEO_GUIDANCE } from "@/lib/uploadVideoGuidance";
 import ProfileVideosEmptyState from "@/components/ProfileVideosEmptyState";
 import { accountDisplayName } from "@/lib/avatarDisplay";
 import { getCurrentUser } from "@/lib/authCache";
-import { experienceDisplayTitle } from "@/lib/experienceDates";
+import { experienceDisplayTitle, formatMonthYear } from "@/lib/experienceDates";
 import { primaryTab } from "@/lib/navTabs";
 
 const normalizeUrl = (u: string) => {
@@ -196,7 +197,7 @@ const Profile = () => {
 
   // Scope each post to a single profile section based on its kind.
   const kindOf = (p: typeof userPosts[number]) =>
-    p.postKind || (p.tag === "hiring" ? "hiring" : "community");
+    postKindOf(p);
   const openToWorkPosts = userPosts.filter((p) => kindOf(p) === "open_to_work");
   // Step 3.4: expired jobs stay visible (with Expired state) so the
   // employer can extend them; filled/paused stay hidden.
@@ -662,17 +663,12 @@ const TabBtn = ({
 );
 
 const ExperienceCard = ({ experience, onDelete }: { experience: Experience; onDelete: () => void }) => {
-  const formatDate = (d: string) => {
-    if (!d) return "";
-    const [y, m] = d.split("-");
-    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    return `${months[parseInt(m) - 1]} ${y}`;
-  };
+  const formatDate = (d: string | null | undefined) => formatMonthYear(d);
 
   const dateRange = (
     <>
       <span>{formatDate(experience.startDate)}</span>
-      <span className="mx-1">to</span>
+      {(formatDate(experience.startDate) && (experience.isCurrent || formatDate(experience.endDate))) && <span className="mx-1">to</span>}
       {experience.isCurrent ? (
         <span className="inline-flex items-center gap-1 text-accent font-medium">
           <CheckCircle className="w-3 h-3" /> Present

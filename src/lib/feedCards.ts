@@ -18,12 +18,14 @@ export type FeedPostKind =
 
 interface KindFields {
   postKind?: string | null;
+  post_kind?: string | null;
   tag?: string | null;
+  is_workplace_video?: boolean | null;
 }
 
 /** Resolve a post's kind, falling back to the legacy tag. */
 export function postKindOf(post: KindFields): FeedPostKind {
-  const k = post.postKind;
+  const k = post.postKind ?? post.post_kind;
   if (
     k === "hiring" ||
     k === "open_to_work" ||
@@ -33,7 +35,121 @@ export function postKindOf(post: KindFields): FeedPostKind {
   ) {
     return k;
   }
+  if (post.is_workplace_video === true) return "workplace";
   return post.tag === "hiring" ? "hiring" : "community";
+}
+
+/**
+ * Only a real hiring post is a job listing. Workplace videos are
+ * employer posts too, but nobody can apply to a workplace video:
+ * showing Apply Now there was Muhammad's 2026-12-27 screenshot bug.
+ */
+export function isJobListingPost(post: KindFields): boolean {
+  return postKindOf(post) === "hiring";
+}
+
+export type PostCardCtaKind =
+  | "apply"
+  | "manage_job"
+  | "expired"
+  | "view_profile"
+  | "message";
+
+export interface PostCardCta {
+  kind: PostCardCtaKind;
+  label: string;
+}
+
+/**
+ * Card call-to-action rules for every post kind.
+ * Jobs: Apply / Applied states / Manage Job / Expired.
+ * Workplace, community, open-to-work and experience posts are not
+ * jobs, so they offer View profile and Message instead of Apply.
+ */
+export function postCardCtas(
+  post: KindFields,
+  opts: {
+    isOwnPost: boolean;
+    isExpired?: boolean;
+    applyAction?: "apply" | "withdraw" | "reapply";
+    applyLabel?: string;
+  },
+): PostCardCta[] {
+  if (isJobListingPost(post)) {
+    if (opts.isOwnPost) return [{ kind: "manage_job", label: "Manage Job" }];
+    if (opts.isExpired && opts.applyAction !== "withdraw") {
+      return [{ kind: "expired", label: "Expired" }];
+    }
+    return [{ kind: "apply", label: opts.applyLabel || "Apply Now" }];
+  }
+  if (opts.isOwnPost) return [{ kind: "view_profile", label: "View your profile" }];
+  return [
+    { kind: "view_profile", label: "View profile" },
+    { kind: "message", label: "Message" },
+  ];
+}
+
+const cleanText = (value: string | null | undefined) =>
+  (value ?? "").replace(/\s+/g, " ").trim();
+
+const fallbackTitle = (kind: FeedPostKind) =>
+  kind === "workplace"
+    ? "Our workplace"
+    : kind === "open_to_work"
+      ? "Open to work"
+      : kind === "experience"
+        ? "Experience"
+        : "Community post";
+
+/** Short clean title from a caption, never a mid-word 80-char cut. */
+export function cleanPostTitle(caption: string | null | undefined, kind: FeedPostKind): string {
+  const text = cleanText(caption);
+  if (!text) return fallbackTitle(kind);
+  const clause = text.match(/^(.{3,60}?)(?::|\.|!|\?|\n)/)?.[1]?.trim();
+  if (clause) return clause;
+  if (text.length <= 60) return text;
+  return fallbackTitle(kind);
+}
+
+export interface PostCardText {
+  title: string;
+  description: string;
+}
+
+/**
+ * Title + caption for a card without repeating the same text twice.
+ * Workplace/community/open-to-work rows store the caption in both
+ * job_title (first 80 chars, often cut mid-word) and description.
+ * The card shows a short title once and the rest of the caption once.
+ */
+export function postCardText(post: KindFields & {
+  jobTitle?: string | null;
+  description?: string | null;
+}): PostCardText {
+  const kind = postKindOf(post);
+  const title = cleanText(post.jobTitle);
+  const description = (post.description ?? "").trim();
+  if (kind === "hiring") {
+    return { title: title || "Job", description };
+  }
+  const caption = cleanText(description);
+  if (!caption) return { title: title || fallbackTitle(kind), description: "" };
+  const titleIsCaptionPrefix =
+    title.length > 0 &&
+    (caption.toLowerCase().startsWith(title.toLowerCase()) ||
+      title.toLowerCase().startsWith(caption.slice(0, Math.min(40, caption.length)).toLowerCase()));
+  if (!titleIsCaptionPrefix && title && title.length <= 60) {
+    return { title, description };
+  }
+  const shortTitle = cleanPostTitle(caption, kind);
+  let rest = caption;
+  if (caption.toLowerCase().startsWith(shortTitle.toLowerCase())) {
+    rest = caption.slice(shortTitle.length).replace(/^[\s:.\-–—]+/, "").trim();
+  }
+  return {
+    title: shortTitle,
+    description: rest && rest.toLowerCase() !== shortTitle.toLowerCase() ? rest : "",
+  };
 }
 
 export interface PostBadge {

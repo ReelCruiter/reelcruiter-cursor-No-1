@@ -1,6 +1,7 @@
 import { resumeFileNameFromPath } from "@/lib/resumeFileMeta";
 import Layout from "@/components/Layout";
 import type { Experience, VideoPost } from "@/lib/models";
+import { postKindOf } from "@/lib/feedCards";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import {
   ArrowLeft,
@@ -273,7 +274,7 @@ const UserProfile = () => {
   const fallback = userPosts[0];
   const role = profile?.role || (fallback?.tag === "hiring" ? "hiring" : "job_seeker");
   const kindOf = (p: VideoPost) =>
-    p.postKind || (p.tag === "hiring" ? "hiring" : "community");
+    postKindOf(p);
   const openToWorkPosts = userPosts.filter((p) => kindOf(p) === "open_to_work");
   // Step 3.4: expired jobs stay visible with an Expired state; filled
   // and paused jobs stay hidden from the public profile.

@@ -1,4 +1,4 @@
-import { Heart, MessageCircle, Play, Pause, Bookmark, MapPin, Briefcase, Clock, Send, Volume2, VolumeX, Share2, Settings2 } from "lucide-react";
+import { Heart, MessageCircle, Play, Pause, Bookmark, MapPin, Briefcase, Clock, Send, Volume2, VolumeX, Share2, Settings2, UserRound } from "lucide-react";
 import CurrencyIcon from "@/components/CurrencyIcon";
 import { resolvePayCurrencyCode } from "@/lib/currencies";
 import { formatLocationLabel, joinLocation } from "@/lib/avatarDisplay";
@@ -17,11 +17,10 @@ import { useAppliedJobsStore } from "@/lib/appliedJobsStore";
 import { candidateApplyState } from "@/lib/appliedJobs";
 import { displayPay } from "@/lib/jobPay";
 import { jobListingStatus } from "@/lib/applications";
-import { postKindOf, postBadge } from "@/lib/feedCards";
+import { postKindOf, postBadge, isJobListingPost, postCardCtas, postCardText } from "@/lib/feedCards";
 import { useAuth } from "@/lib/authCache";
 import { useUserMode } from "@/lib/userMode";
 import { modeSwitchToast, modeSwitchToastOptions } from "@/lib/modeSwitch";
-import { isEmployerPost } from "@/lib/posts";
 import { formatRelativeTime } from "@/lib/time";
 import { toast } from "sonner";
 import PostActionsMenu from "@/components/PostActionsMenu";
@@ -193,7 +192,7 @@ const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPos
     setVideoUnsupported(false);
   }, [post.videoUrl]);
   const isOwnPost = !!currentUserId && post.userId === currentUserId;
-  const isJobListing = isEmployerPost(post);
+  const isJobListing = isJobListingPost(post);
   // Step 3.4: expired jobs stay visible on profiles/saved lists with a
   // clear Expired state instead of an Apply button.
   const listingStatus = isJobListing ? jobListingStatus(post) : "active";
@@ -562,6 +561,13 @@ const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPos
   // Step 3.1 (Claude A): exact badge colours, text labels kept.
   const kind = postKindOf(post);
   const badge = postBadge(kind);
+  const cardText = postCardText(post);
+  const ctas = postCardCtas(post, {
+    isOwnPost,
+    isExpired,
+    applyAction: applyState.action,
+    applyLabel: applyState.buttonLabel,
+  });
 
   // Step 3.1: tapping the card (outside the video and any button/link)
   // opens the post. Video taps still toggle play/pause (Step 2.4).
@@ -652,7 +658,7 @@ const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPos
           </button>
         )}
         {/* Save button — only for hiring posts (job listings) */}
-        {post.tag === "hiring" && (
+        {isJobListing && (
           <button
             onClick={handleToggleSave}
             aria-label={saved ? "Remove from saved" : "Save job"}
@@ -694,7 +700,7 @@ const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPos
         {/* Job title — opens the post (video tap now toggles play/pause) */}
         <Link to={`/post/${post.id}`} className="block">
           <h4 className="font-heading font-extrabold text-lg sm:text-xl text-card-foreground leading-tight tracking-tight hover:text-primary transition-colors">
-            {post.jobTitle}
+            {cardText.title}
           </h4>
         </Link>
 
@@ -736,17 +742,19 @@ const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPos
           </div>
         ) : (
           <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            <span className="flex items-center gap-1">
-              <MapPin className="w-3 h-3" />
-              {joinLocation(post.location.city, post.location.country)}
-            </span>
-            {!titleHasType && (
+            {joinLocation(post.location.city, post.location.country) && (
+              <span className="flex items-center gap-1">
+                <MapPin className="w-3 h-3" />
+                {joinLocation(post.location.city, post.location.country)}
+              </span>
+            )}
+            {isJobListing && !titleHasType && (
               <span className="flex items-center gap-1">
                 <Briefcase className="w-3 h-3" />
                 {typeLabel}
               </span>
             )}
-            {payLabel && (
+            {isJobListing && payLabel && (
               <span className="flex items-center gap-1">
                 <CurrencyIcon currency={resolvePayCurrencyCode(post)} className="w-3 h-3" />
                 {payLabel}
@@ -766,9 +774,11 @@ const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPos
         )}
 
         {/* Description */}
-        <p className="text-sm text-card-foreground leading-relaxed line-clamp-2">
-          {post.description}
-        </p>
+        {cardText.description && (
+          <p className="text-sm text-card-foreground leading-relaxed line-clamp-2">
+            {cardText.description}
+          </p>
+        )}
 
         {/* Actions */}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pt-2 border-t border-border">
@@ -788,7 +798,7 @@ const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPos
             <MessageCircle className="w-4 h-4" />
             {commentCount}
           </button>
-          {post.tag === "hiring" && (
+          {isJobListing && (
             <button
               onClick={handleToggleSave}
               className={`flex items-center gap-1.5 text-sm transition-colors ${
@@ -808,49 +818,72 @@ const VideoPostCard = ({ post, stats, signedPoster: signedPosterProp }: VideoPos
             Share
           </button>
 
-          <span className="ml-auto text-xs text-muted-foreground bg-muted px-2 py-0.5 rounded-full max-w-[45%] truncate">
-            {post.category}
-          </span>
-
-          {/* Apply button for hiring posts — full width on its own row to avoid overflow on small screens */}
-          {isJobListing && isExpired && !isOwnPost && applyState.action !== "withdraw" ? (
-            <button
-              type="button"
-              disabled
-              aria-label="This job has expired"
-              className="basis-full flex items-center justify-center gap-1.5 text-sm font-semibold px-4 py-2 rounded-lg bg-muted text-muted-foreground cursor-not-allowed"
-            >
-              <Clock className="w-3.5 h-3.5" />
-              Expired
-            </button>
-          ) : isJobListing && (
-            <button
-              type="button"
-              onClick={isOwnPost ? handleManageJob : handleApply}
-              aria-label={
-                isOwnPost
-                  ? "Manage Job"
-                  : applyState.kind === "rejected"
-                  ? `Not selected. Apply again to ${post.jobTitle || "this job"}`
-                  : applyState.kind === "withdrawn"
-                  ? `You withdrew. Apply again to ${post.jobTitle || "this job"}`
-                  : applyState.buttonLabel
-              }
-              className={`basis-full flex items-center justify-center gap-1.5 text-sm font-semibold px-4 py-2 rounded-lg transition-colors ${
-                isOwnPost
-                  ? "bg-primary text-primary-foreground hover:opacity-90"
-                  : applyState.kind === "rejected"
-                  ? "bg-destructive/10 text-destructive border border-destructive/30 hover:bg-destructive/15"
-                  : applied
-                  ? "bg-accent/20 text-accent border border-accent/30"
-                  : // Step 3.1: orange is reserved for action buttons — Apply is the card's main action.
-                    "bg-accent text-accent-foreground hover:opacity-90"
-              }`}
-            >
-              {isOwnPost ? <Settings2 className="w-3.5 h-3.5" /> : <Send className="w-3.5 h-3.5" />}
-              {isOwnPost ? "Manage Job" : applyState.buttonLabel}
-            </button>
+          {post.category && (
+            <span className="ml-auto text-xs text-muted-foreground bg-muted px-2 py-0.5 rounded-full max-w-[45%] truncate">
+              {post.category}
+            </span>
           )}
+
+          {/* Main action: jobs get Apply/Manage/Expired. Workplace,
+              community and open-to-work posts are not jobs, so they
+              get View profile and Message, never Apply Now. */}
+          <div className="basis-full flex gap-2">
+            {ctas.map((cta) =>
+              cta.kind === "expired" ? (
+                <button
+                  key={cta.kind}
+                  type="button"
+                  disabled
+                  aria-label="This job has expired"
+                  className="flex-1 flex items-center justify-center gap-1.5 text-sm font-semibold px-4 py-2 rounded-lg bg-muted text-muted-foreground cursor-not-allowed"
+                >
+                  <Clock className="w-3.5 h-3.5" />
+                  {cta.label}
+                </button>
+              ) : (
+                <button
+                  key={cta.kind}
+                  type="button"
+                  onClick={(e) => {
+                    if (cta.kind === "manage_job") return handleManageJob(e);
+                    if (cta.kind === "apply") return handleApply(e);
+                    e.stopPropagation();
+                    e.preventDefault();
+                    navigate(cta.kind === "message" ? `/messages?to=${post.userId}` : `/user/${post.userId}`);
+                  }}
+                  aria-label={
+                    cta.kind === "apply" && applyState.kind === "rejected"
+                      ? `Not selected. Apply again to ${post.jobTitle || "this job"}`
+                      : cta.kind === "apply" && applyState.kind === "withdrawn"
+                        ? `You withdrew. Apply again to ${post.jobTitle || "this job"}`
+                        : cta.label
+                  }
+                  className={`flex-1 flex items-center justify-center gap-1.5 text-sm font-semibold px-4 py-2 rounded-lg transition-colors ${
+                    cta.kind === "manage_job" || cta.kind === "view_profile"
+                      ? "bg-primary text-primary-foreground hover:opacity-90"
+                      : cta.kind === "message"
+                        ? "bg-muted text-foreground hover:bg-muted/70"
+                        : applyState.kind === "rejected"
+                          ? "bg-destructive/10 text-destructive border border-destructive/30 hover:bg-destructive/15"
+                          : applied
+                            ? "bg-accent/20 text-accent border border-accent/30"
+                            : "bg-accent text-accent-foreground hover:opacity-90"
+                  }`}
+                >
+                  {cta.kind === "manage_job" ? (
+                    <Settings2 className="w-3.5 h-3.5" />
+                  ) : cta.kind === "view_profile" ? (
+                    <UserRound className="w-3.5 h-3.5" />
+                  ) : cta.kind === "message" ? (
+                    <MessageCircle className="w-3.5 h-3.5" />
+                  ) : (
+                    <Send className="w-3.5 h-3.5" />
+                  )}
+                  {cta.label}
+                </button>
+              ),
+            )}
+          </div>
         </div>
       </div>
 

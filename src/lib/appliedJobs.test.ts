@@ -16,14 +16,19 @@ describe("candidateApplyState (Step 3.3b)", () => {
     expect(candidateApplyState(undefined).kind).toBe("none");
   });
 
-  it("active applications show Applied and offer withdraw", () => {
-    for (const status of ["new", "viewed", "shortlisted"] as const) {
-      expect(candidateApplyState(status)).toEqual({
-        kind: "active",
-        buttonLabel: "Applied · Withdraw",
-        action: "withdraw",
-      });
-    }
+  it("active applications show their real status and offer withdraw", () => {
+    expect(candidateApplyState("new")).toEqual({
+      kind: "active",
+      buttonLabel: "Applied · Withdraw",
+      action: "withdraw",
+    });
+    expect(candidateApplyState("viewed").buttonLabel).toBe("Viewed · Withdraw");
+    // Alert says shortlisted, so the button must say Shortlisted too.
+    expect(candidateApplyState("shortlisted")).toEqual({
+      kind: "active",
+      buttonLabel: "Shortlisted · Withdraw",
+      action: "withdraw",
+    });
   });
 
   it("a rejected application shows Not selected with Apply again, never Applied", () => {

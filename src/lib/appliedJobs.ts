@@ -69,6 +69,12 @@ export function candidateApplyState(
   if (status === "withdrawn") {
     return { kind: "withdrawn", buttonLabel: "You withdrew · Apply again", action: "reapply" };
   }
+  if (status === "shortlisted") {
+    return { kind: "active", buttonLabel: "Shortlisted · Withdraw", action: "withdraw" };
+  }
+  if (status === "viewed") {
+    return { kind: "active", buttonLabel: "Viewed · Withdraw", action: "withdraw" };
+  }
   if (status) {
     return { kind: "active", buttonLabel: "Applied · Withdraw", action: "withdraw" };
   }

@@ -8,6 +8,7 @@ import {
   userVideoLabel,
 } from "./adminDashboard";
 import { isOwnPostHiddenFromFeed } from "./feedData";
+import { postCardCtas } from "./feedCards";
 import { resolveRouteAlias } from "./routeAliases";
 import { extractChatAttachmentRef } from "./chatAttachmentRef";
 import { buildInviteDialogJobs, inviteCardState } from "./jobInvites";
@@ -79,7 +80,9 @@ describe("2026-12-27 audit fixes", () => {
     expect(isOwnPostHiddenFromFeed(ownPost, "me", false)).toBe(true);
     expect(isOwnPostHiddenFromFeed(job, "other", false)).toBe(false);
     // Card prevents applying to your own job.
-    expect(read("src/components/VideoPostCard.tsx")).toContain("Manage Job");
+    expect(postCardCtas(job, { isOwnPost: true })).toEqual([
+      { kind: "manage_job", label: "Manage Job" },
+    ]);
   });
 
   it("invite is available for a non-applicant candidate", () => {
