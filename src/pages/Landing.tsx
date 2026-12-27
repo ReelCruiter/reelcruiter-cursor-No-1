@@ -1,5 +1,6 @@
+import { useState } from "react";
 import { Link, Navigate } from "react-router-dom";
-import { ArrowRight, MessageCircle, UserPlus, Video } from "lucide-react";
+import { ArrowRight, ChevronDown, MessageCircle, UserPlus, Video } from "lucide-react";
 import Logo from "@/components/Logo";
 import { Button } from "@/components/ui/button";
 import {
@@ -42,6 +43,53 @@ function OrangeCta({ label, href }: { label: string; href: string }) {
         <ArrowRight className="ml-2 h-4 w-4" aria-hidden />
       </Link>
     </Button>
+  );
+}
+
+/**
+ * Founder story with about the first quarter visible. The rest
+ * stays in the DOM (hidden until expanded) so search engines and
+ * the disclosure pattern both see the full text, while visitors
+ * who do not want a long read only see the opening.
+ */
+function FounderStory() {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <div className="rounded-2xl border border-border bg-card p-6 text-center shadow-sm sm:p-8">
+      <h2 className="font-heading text-2xl font-bold tracking-tight text-foreground">
+        {LANDING_FOUNDER_STORY.heading}
+      </h2>
+      {LANDING_FOUNDER_STORY.visibleParagraphs.map((paragraph) => (
+        <p key={paragraph} className="mt-4 leading-relaxed text-muted-foreground">
+          {paragraph}
+        </p>
+      ))}
+      <div id="founder-story-more" hidden={!expanded}>
+        {LANDING_FOUNDER_STORY.moreParagraphs.map((paragraph) => (
+          <p key={paragraph} className="mt-4 leading-relaxed text-muted-foreground">
+            {paragraph}
+          </p>
+        ))}
+        <p className="mt-4 text-xs leading-relaxed text-muted-foreground/80">
+          {LANDING_FOUNDER_STORY.sources}
+        </p>
+      </div>
+      <Button
+        type="button"
+        variant="ghost"
+        aria-expanded={expanded}
+        aria-controls="founder-story-more"
+        onClick={() => setExpanded((value) => !value)}
+        className="mt-4 h-10 rounded-full px-5 font-semibold text-accent-foreground hover:bg-accent/10"
+      >
+        {expanded ? LANDING_FOUNDER_STORY.readLessLabel : LANDING_FOUNDER_STORY.readMoreLabel}
+        <ChevronDown
+          className={`ml-1.5 h-4 w-4 transition-transform duration-300 ${expanded ? "rotate-180" : ""}`}
+          aria-hidden
+        />
+      </Button>
+      <p className="mt-2 text-sm font-semibold text-foreground">{LANDING_FOUNDER_STORY.signoff}</p>
+    </div>
   );
 }
 
@@ -171,19 +219,9 @@ export default function Landing() {
         </div>
       </section>
 
-      {/* Founder story, approved exact text 2026-12-26 */}
+      {/* Founder story, approved with Muhammad 2026-12-27 */}
       <section className="container max-w-2xl pb-4 lg:pb-8">
-        <div className="rounded-2xl border border-border bg-card p-6 text-center shadow-sm sm:p-8">
-          <h2 className="font-heading text-2xl font-bold tracking-tight text-foreground">
-            {LANDING_FOUNDER_STORY.heading}
-          </h2>
-          {LANDING_FOUNDER_STORY.paragraphs.map((paragraph) => (
-            <p key={paragraph} className="mt-4 leading-relaxed text-muted-foreground">
-              {paragraph}
-            </p>
-          ))}
-          <p className="mt-4 text-sm font-semibold text-foreground">{LANDING_FOUNDER_STORY.signoff}</p>
-        </div>
+        <FounderStory />
       </section>
 
       {/* Final CTA */}

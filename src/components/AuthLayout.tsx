@@ -1,5 +1,6 @@
 import Logo from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { REELCRUITER_CORE_LINE } from "@/lib/landingContent";
 
 interface AuthLayoutProps {
   title: string;
@@ -35,8 +36,8 @@ export default function AuthLayout({ title, subtitle, children, footer }: AuthLa
               Video works both ways
             </h2>
             <p className="mt-4 text-primary-foreground/80 text-lg leading-relaxed">
-              Reelcruiter connects job seekers and employers through short professional videos.
-              Both sides get to present themselves clearly before the first conversation.
+              Reelcruiter connects job seekers and employers through short professional videos.{" "}
+              {REELCRUITER_CORE_LINE}
             </p>
           </div>
           <ul className="space-y-5 mt-8">
