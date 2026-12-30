@@ -102,6 +102,7 @@ export interface ConversationListItem {
   otherUserAvatar: string | null;
   /** True when the counterpart is on the hiring side. */
   otherUserIsHiring: boolean;
+  otherLastActiveAt: string | null;
   lastMessage: string | null;
   lastMessageAt: string;
   unreadCount: number;
@@ -434,7 +435,7 @@ export function useConversations(activeMode?: UserMode | null) {
     const [{ data: profiles }, { data: unreadRows }] = await Promise.all([
       supabase
         .from("public_profiles")
-        .select("user_id, full_name, avatar_url, company_name, company_logo_url, active_mode")
+        .select("user_id, full_name, avatar_url, company_name, company_logo_url, active_mode, last_active_at")
         .in("user_id", otherIds),
       supabase
         .from("messages")
@@ -478,6 +479,7 @@ export function useConversations(activeMode?: UserMode | null) {
         otherUserName: displayName,
         otherUserAvatar: displayAvatar,
         otherUserIsHiring: isHiringSide,
+        otherLastActiveAt: p?.last_active_at ?? null,
         lastMessage: c.last_message,
         lastMessageAt: c.last_message_at,
         unreadCount: unreadMap.get(c.id) ?? 0,

@@ -236,13 +236,16 @@ describe("availability start date", () => {
   });
 
   it("keeps from_date candidates in filtered seeker results", () => {
+    const futureDate = new Date(Date.now() + 9 * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
     const seeker = {
       full_name: "Test Seeker",
       bio: "",
       location: "Zaandam, Netherlands",
       languages: [],
       availability: "from_date",
-      availability_date: "2026-12-30",
+      availability_date: futureDate,
       intro_video_url: null,
     };
     const filters = { ...EMPTY_FILTERS, availability: "two_weeks" };
