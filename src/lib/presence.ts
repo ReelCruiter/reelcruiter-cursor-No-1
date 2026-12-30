@@ -19,13 +19,44 @@ export function isActiveNow(iso: string | null | undefined): boolean {
   return Date.now() - new Date(iso).getTime() < ACTIVE_NOW_MS;
 }
 
-export function formatLastActive(iso: string | null | undefined): string | null {
+export function formatLastActive(
+  iso: string | null | undefined,
+  now: number = Date.now(),
+): string | null {
   if (!iso) return null;
 
-  const diff = (Date.now() - new Date(iso).getTime()) / 1000;
-  if (diff < 60) return "Active now";
-  if (diff < 3600) return `Last message ${Math.floor(diff / 60)} min ago`;
-  if (diff < 86400) return `Last message ${Math.floor(diff / 3600)} hours ago`;
-  if (diff < 86400 * 7) return `Last message ${Math.floor(diff / 86400)} days ago`;
+  const at = new Date(iso).getTime();
+  if (!Number.isFinite(at)) return null;
+
+  const diff = Math.max(0, (now - at) / 1000);
+  if (diff * 1000 < ACTIVE_NOW_MS) return "Active now";
+  if (diff < 3600) {
+    const minutes = Math.floor(diff / 60);
+    return `Last active ${minutes} min ago`;
+  }
+  if (diff < 86400) {
+    const hours = Math.floor(diff / 3600);
+    return `Last active ${hours} ${hours === 1 ? "hour" : "hours"} ago`;
+  }
+  if (diff < 86400 * 7) {
+    const days = Math.floor(diff / 86400);
+    return `Last active ${days} ${days === 1 ? "day" : "days"} ago`;
+  }
   return `Last active on ${new Date(iso).toLocaleDateString()}`;
+}
+
+/**
+ * Presence for a conversation header/list. A conversation row is created
+ * before the first message and its last_message_at starts at creation time,
+ * so that timestamp must never be presented as the other person's activity.
+ * Only profiles.last_active_at describes when that person used the app.
+ */
+export function formatConversationPresence(
+  lastMessage: string | null | undefined,
+  otherLastActiveAt: string | null | undefined,
+  now: number = Date.now(),
+): string | null {
+  const presence = formatLastActive(otherLastActiveAt, now);
+  if (presence) return presence;
+  return lastMessage ? null : "No messages yet";
 }

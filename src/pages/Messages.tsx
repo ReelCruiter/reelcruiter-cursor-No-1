@@ -39,6 +39,7 @@ import { chatMessageDisplay } from "@/lib/maskContactDetails";
 import { initialsForName } from "@/lib/avatarDisplay";
 import { resolveAvatarUrl } from "@/lib/avatarImage";
 import { chatContactUnlocked } from "@/lib/entitlements";
+import { formatConversationPresence, isActiveNow } from "@/lib/presence";
 import { MESSAGES_PANEL_HEIGHT_CLASS, newThreadHintFor } from "@/lib/messagesLayout";
 import { unblockUser } from "@/lib/safety";
 import { Button } from "@/components/ui/button";
@@ -150,7 +151,7 @@ const Messages = () => {
       const otherId = conv.user1_id === currentUserId ? conv.user2_id : conv.user1_id;
       const { data: profile } = await supabase
         .from("public_profiles")
-        .select("full_name, avatar_url, company_name, company_logo_url, active_mode")
+        .select("full_name, avatar_url, company_name, company_logo_url, active_mode, last_active_at")
         .eq("user_id", otherId)
         .maybeSingle();
       if (cancelled) return;
@@ -183,6 +184,7 @@ const Messages = () => {
           ? profile?.company_logo_url || profile?.avatar_url || null
           : profile?.avatar_url || null,
         otherUserIsHiring: hiringSide,
+        otherLastActiveAt: profile?.last_active_at ?? null,
         lastMessage: conv.last_message,
         lastMessageAt: conv.last_message_at,
         unreadCount: 0,
@@ -452,16 +454,10 @@ const Messages = () => {
                   {filtered.map((conv, idx) => {
                     const isVid = isVideoPreview(conv.lastMessage);
                     const active = selectedId === conv.id;
-                    const recentlyActive =
-                      Date.now() - new Date(conv.lastMessageAt).getTime() < 5 * 60 * 1000;
-                    const activeLabel = (() => {
-                      const diff = (Date.now() - new Date(conv.lastMessageAt).getTime()) / 1000;
-                      if (diff < 60) return "Active now";
-                      if (diff < 3600) return `Last message ${Math.floor(diff / 60)} min ago`;
-                      if (diff < 86400) return `Last message ${Math.floor(diff / 3600)} hours ago`;
-                      if (diff < 86400 * 7) return `Last message ${Math.floor(diff / 86400)} days ago`;
-                      return `Last active on ${new Date(conv.lastMessageAt).toLocaleDateString()}`;
-                    })();
+                    const activeLabel = formatConversationPresence(
+                      conv.lastMessage,
+                      conv.otherLastActiveAt,
+                    );
                     const preview = conv.lastMessage || "Say hi 👋";
                     return (
                       <motion.button
@@ -487,17 +483,21 @@ const Messages = () => {
                             <span className="conversation-name font-heading font-extrabold text-[15px] leading-tight text-foreground" title={conv.otherUserName}>
                               {conv.otherUserName}
                             </span>
-                            <span className="flex items-center gap-1 flex-shrink-0 text-[12px] font-medium text-muted-foreground pt-0.5">
-                              <CheckCheck
-                                className={`w-4 h-4 ${conv.unreadCount === 0 ? "text-primary" : "text-muted-foreground/60"}`}
-                                strokeWidth={2.25}
-                              />
-                              <span>{formatRelativeShort(conv.lastMessageAt)}</span>
-                            </span>
+                            {conv.lastMessage && (
+                              <span className="flex items-center gap-1 flex-shrink-0 text-[12px] font-medium text-muted-foreground pt-0.5">
+                                <CheckCheck
+                                  className={`w-4 h-4 ${conv.unreadCount === 0 ? "text-primary" : "text-muted-foreground/60"}`}
+                                  strokeWidth={2.25}
+                                />
+                                <span>{formatRelativeShort(conv.lastMessageAt)}</span>
+                              </span>
+                            )}
                           </div>
-                          <p className="text-[12px] text-muted-foreground mt-0.5 truncate">
-                            {activeLabel}
-                          </p>
+                          {activeLabel && (
+                            <p className="text-[12px] text-muted-foreground mt-0.5 truncate">
+                              {activeLabel}
+                            </p>
+                          )}
                           <p
                             className={`text-[14px] mt-1 line-clamp-2 flex items-start gap-1.5 ${
                               conv.unreadCount > 0 ? "text-foreground font-semibold" : "text-foreground/85"
@@ -560,7 +560,7 @@ const Messages = () => {
                         name={selected.otherUserName}
                         className="w-10 h-10 ring-2 ring-background group-hover:ring-primary/40 transition-all"
                       />
-                      {Date.now() - new Date(selected.lastMessageAt).getTime() < 5 * 60 * 1000 && (
+                      {isActiveNow(selected.otherLastActiveAt) && (
                         <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-green-500 ring-2 ring-card" />
                       )}
                     </div>
@@ -571,16 +571,16 @@ const Messages = () => {
                       >
                         {selected.otherUserName}
                       </p>
-                      <p className="text-[11px] text-muted-foreground flex items-center gap-1">
-                        <span className={`inline-block w-1.5 h-1.5 rounded-full ${
-                          Date.now() - new Date(selected.lastMessageAt).getTime() < 5 * 60 * 1000
-                            ? "bg-green-500"
-                            : "bg-muted-foreground/50"
-                        }`} />
-                        {Date.now() - new Date(selected.lastMessageAt).getTime() < 5 * 60 * 1000
-                          ? "Active now"
-                          : `Last message ${formatRelativeShort(selected.lastMessageAt)} ago`}
-                      </p>
+                      {formatConversationPresence(selected.lastMessage, selected.otherLastActiveAt) && (
+                        <p className="text-[11px] text-muted-foreground flex items-center gap-1">
+                          <span className={`inline-block w-1.5 h-1.5 rounded-full ${
+                            isActiveNow(selected.otherLastActiveAt)
+                              ? "bg-green-500"
+                              : "bg-muted-foreground/50"
+                          }`} />
+                          {formatConversationPresence(selected.lastMessage, selected.otherLastActiveAt)}
+                        </p>
+                      )}
                     </div>
                   </Link>
                   <button
